@@ -1,0 +1,9 @@
+{
+  "gameMinutesPerSecond": 4,
+  "waiterDailyWage": 12,
+  "chefDailyWage": 20,
+  "wagePerBonusPoint": 2,
+  "timeoutPenaltyPercent": 25,
+  "maxTimeoutPenalty": 60,
+  "levelExperience": [100, 350, 850, 1700, 4200, 7600, 12500, 19800, 34000, 48000, 42000, 66000]
+}

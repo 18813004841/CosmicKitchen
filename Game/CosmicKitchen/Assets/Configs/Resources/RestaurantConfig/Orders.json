@@ -1,0 +1,12 @@
+{
+  "background": "Restaurant/Orders/SlotBackground",
+  "firstPosition": {
+    "x": 1020,
+    "y": 588
+  },
+  "size": {
+    "x": 84,
+    "y": 86
+  },
+  "spacing": 104
+}

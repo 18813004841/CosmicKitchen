@@ -1,0 +1,11 @@
+{
+  "sprite": "Restaurant/HUD/TopBar",
+  "position": {
+    "x": 540,
+    "y": 82
+  },
+  "size": {
+    "x": 1080,
+    "y": 160
+  }
+}

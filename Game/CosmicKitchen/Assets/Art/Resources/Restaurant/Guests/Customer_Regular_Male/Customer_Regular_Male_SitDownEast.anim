@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!74 &7400000
+AnimationClip:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Customer_Regular_Male_SitDownEast
+  serializedVersion: 7
+  m_Legacy: 0
+  m_Compressed: 0
+  m_UseHighQualityCurve: 1
+  m_RotationCurves: []
+  m_CompressedRotationCurves: []
+  m_EulerCurves: []
+  m_PositionCurves: []
+  m_ScaleCurves: []
+  m_FloatCurves: []
+  m_PPtrCurves:
+  - curve:
+    - time: 0
+      value: {fileID: 21300000, guid: 47b4371cfd6c4df5aa2c03ae3883e296, type: 3}
+    - time: 0.166667
+      value: {fileID: 21300000, guid: 307b4ab6f0544e05a460808dd872f0dd, type: 3}
+    - time: 0.333333
+      value: {fileID: 21300000, guid: 9f29ce48dcad4f5e84e7c0cb6632afcb, type: 3}
+    - time: 0.5
+      value: {fileID: 21300000, guid: 06e5fb43cb15445f8fe76e5d84c3bc63, type: 3}
+    attribute: m_Sprite
+    path:
+    classID: 212
+    script: {fileID: 0}
+    flags: 2
+  m_SampleRate: 6
+  m_WrapMode: 0
+  m_Bounds:
+    m_Center: {x: 0, y: 0, z: 0}
+    m_Extent: {x: 0, y: 0, z: 0}
+  m_ClipBindingConstant:
+    genericBindings:
+    - serializedVersion: 2
+      path: 0
+      attribute: 0
+      script: {fileID: 0}
+      typeID: 212
+      customType: 23
+      isPPtrCurve: 1
+      isIntCurve: 0
+      isSerializeReferenceCurve: 0
+    pptrCurveMapping:
+    - {fileID: 21300000, guid: 47b4371cfd6c4df5aa2c03ae3883e296, type: 3}
+    - {fileID: 21300000, guid: 307b4ab6f0544e05a460808dd872f0dd, type: 3}
+    - {fileID: 21300000, guid: 9f29ce48dcad4f5e84e7c0cb6632afcb, type: 3}
+    - {fileID: 21300000, guid: 06e5fb43cb15445f8fe76e5d84c3bc63, type: 3}
+  m_AnimationClipSettings:
+    serializedVersion: 2
+    m_StartTime: 0
+    m_StopTime: 0.666667
+    m_LoopTime: 0
+  m_EditorCurves: []
+  m_EulerEditorCurves: []
+  m_Events: []

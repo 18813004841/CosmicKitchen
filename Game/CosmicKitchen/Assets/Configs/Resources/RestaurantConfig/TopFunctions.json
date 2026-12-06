@@ -1,0 +1,64 @@
+{
+  "rows": [
+    {
+      "table": "Ingredients",
+      "background": "Restaurant/HUD/Functions/ButtonBackground",
+      "position": {
+        "x": 470,
+        "y": 80
+      },
+      "size": {
+        "x": 122,
+        "y": 115
+      }
+    },
+    {
+      "table": "Menu",
+      "background": "Restaurant/HUD/Functions/ButtonBackground",
+      "position": {
+        "x": 601,
+        "y": 80
+      },
+      "size": {
+        "x": 122,
+        "y": 115
+      }
+    },
+    {
+      "table": "Staff",
+      "background": "Restaurant/HUD/Functions/ButtonBackground",
+      "position": {
+        "x": 732,
+        "y": 80
+      },
+      "size": {
+        "x": 122,
+        "y": 115
+      }
+    },
+    {
+      "table": "Bank",
+      "background": "Restaurant/HUD/Functions/ButtonBackground",
+      "position": {
+        "x": 863,
+        "y": 80
+      },
+      "size": {
+        "x": 122,
+        "y": 115
+      }
+    },
+    {
+      "table": "Shop",
+      "background": "Restaurant/HUD/Functions/ButtonBackground",
+      "position": {
+        "x": 994,
+        "y": 80
+      },
+      "size": {
+        "x": 122,
+        "y": 115
+      }
+    }
+  ]
+}
