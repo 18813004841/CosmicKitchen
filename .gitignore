@@ -1,0 +1,30 @@
+# Tuanjie/Unity generated data and local editor state
+/Game/CosmicKitchen/Library/
+/Game/CosmicKitchen/Temp/
+/Game/CosmicKitchen/Obj/
+/Game/CosmicKitchen/obj/
+/Game/CosmicKitchen/Logs/
+/Game/CosmicKitchen/UserSettings/
+/Game/CosmicKitchen/MemoryCaptures/
+/Game/CosmicKitchen/Recordings/
+
+# Local player builds
+/Game/CosmicKitchen/[Bb]uild/
+/Game/CosmicKitchen/[Bb]uilds/
+
+# Generated IDE projects and local IDE state
+/Game/CosmicKitchen/*.csproj
+/Game/CosmicKitchen/*.sln
+/Game/CosmicKitchen/*.slnx
+/Game/CosmicKitchen/*.user
+/Game/CosmicKitchen/.vs/
+/Game/CosmicKitchen/.idea/
+
+# Local runtime and licensing logs
+/Game/CosmicKitchen/sysinfo.txt
+/SafeNet Sentinel/**/*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
