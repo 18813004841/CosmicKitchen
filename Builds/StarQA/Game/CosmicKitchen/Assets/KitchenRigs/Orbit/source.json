@@ -1,0 +1,251 @@
+{
+  "bones": [
+    {
+      "name": "base"
+    },
+    {
+      "name": "face",
+      "parent": "base",
+      "y": 68
+    },
+    {
+      "name": "left",
+      "parent": "base",
+      "x": -46,
+      "y": 17
+    },
+    {
+      "name": "right",
+      "parent": "base",
+      "x": 46,
+      "y": 17
+    }
+  ],
+  "slots": [
+    {
+      "name": "base",
+      "bone": "base",
+      "attachment": "body"
+    },
+    {
+      "name": "left",
+      "bone": "left",
+      "attachment": "paw"
+    },
+    {
+      "name": "right",
+      "bone": "right",
+      "attachment": "paw"
+    },
+    {
+      "name": "face",
+      "bone": "face",
+      "attachment": "head"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "base": {
+          "body": {
+            "width": 98,
+            "height": 90,
+            "y": 0
+          }
+        },
+        "left": {
+          "paw": {
+            "width": 38,
+            "height": 60,
+            "y": -16
+          }
+        },
+        "right": {
+          "paw": {
+            "width": 38,
+            "height": 60,
+            "y": -16
+          }
+        },
+        "face": {
+          "head": {
+            "width": 144,
+            "height": 124,
+            "y": 0
+          }
+        }
+      }
+    }
+  ],
+  "animations": {
+    "Idle": {
+      "bones": {
+        "base": {
+          "translate": [
+            {},
+            {
+              "time": 0.5,
+              "y": 6
+            },
+            {
+              "time": 1,
+              "y": 10
+            },
+            {
+              "time": 1.5,
+              "y": 6
+            },
+            {
+              "time": 2
+            }
+          ]
+        },
+        "face": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": -4
+            },
+            {
+              "time": 1,
+              "value": 4
+            },
+            {
+              "time": 2,
+              "value": -4
+            }
+          ]
+        },
+        "left": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": -12
+            },
+            {
+              "time": 1,
+              "value": -24
+            },
+            {
+              "time": 2,
+              "value": -12
+            }
+          ]
+        },
+        "right": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 12
+            },
+            {
+              "time": 1,
+              "value": 24
+            },
+            {
+              "time": 2,
+              "value": 12
+            }
+          ]
+        }
+      }
+    },
+    "Wave": {
+      "bones": {
+        "base": {
+          "translate": [
+            {},
+            {
+              "time": 0.5,
+              "y": 6
+            },
+            {
+              "time": 1,
+              "y": 10
+            },
+            {
+              "time": 1.5,
+              "y": 6
+            },
+            {
+              "time": 2
+            }
+          ]
+        },
+        "face": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": -4
+            },
+            {
+              "time": 1,
+              "value": 4
+            },
+            {
+              "time": 2,
+              "value": -4
+            }
+          ]
+        },
+        "left": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": -12
+            },
+            {
+              "time": 1,
+              "value": -24
+            },
+            {
+              "time": 2,
+              "value": -12
+            }
+          ]
+        },
+        "right": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 12
+            },
+            {
+              "time": 0.25,
+              "value": 130
+            },
+            {
+              "time": 0.5,
+              "value": 100
+            },
+            {
+              "time": 0.75,
+              "value": 145
+            },
+            {
+              "time": 1,
+              "value": 100
+            },
+            {
+              "time": 1.25,
+              "value": 145
+            },
+            {
+              "time": 1.5,
+              "value": 100
+            },
+            {
+              "time": 1.75,
+              "value": 130
+            },
+            {
+              "time": 2,
+              "value": 12
+            }
+          ]
+        }
+      }
+    }
+  }
+}

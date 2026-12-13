@@ -1,0 +1,61 @@
+﻿
+PASS 18 rigs 218 slots 118 clips {
+  worstHeight: 0.008321220945077812,
+  worstTilt: 0.00010000000003174137
+}
+﻿
+﻿
+﻿STAR CHECK Jinjin 150 57
+Stage 1 Meteor / 25 turns, XP 150
+Stage 2 Spore / 27 turns, XP 337
+Stage 3 Orbit / 29 turns, XP 550
+Stage 4 Lava / 31 turns, XP 776
+Stage 5 Tide / 33 turns, XP 1028
+Stage 6 Aurora / 39 turns, XP 1325
+Stage 7 Crystal / 41 turns, XP 1643
+Stage 8 Void / 43 turns, XP 1985
+Stage 9 Galaxy / 45 turns, XP 2369
+Stage 10 Core / 47 turns, XP 2795
+Stage 11 Meteor / 25 turns, XP 3020
+Lv1 Luma random target stage1: 100/100 in 26 turns
+Lv1 Yan random target stage1: 100/100 in 27 turns
+Lv1 Jinjin random target stage1: 100/100 in 27 turns
+Lv1 Bobo random target stage1: 100/100 in 27 turns
+Lv1 AuntGu random target stage1: 100/100 in 27 turns
+50000 draws (all unlocked) 25087,14949,7478,2012,474
+Bobo first seen six foods after 27 wins
+Jinjin first seen six foods after 18 wins
+AuntGu first seen six foods after 29 wins
+Yan first seen six foods after 7 wins
+Luma first seen six foods after 16 wins
+Lv45 Yan stage 1, remaining HP 724 / 724, XP 150
+Lv45 Yan stage 2, remaining HP 724 / 724, XP 337
+Lv45 Yan stage 3, remaining HP 724 / 724, XP 550
+Lv45 Yan stage 4, remaining HP 724 / 724, XP 776
+Lv45 Yan stage 5, remaining HP 724 / 724, XP 1028
+Lv45 Yan stage 6, remaining HP 724 / 724, XP 1325
+Lv45 Yan stage 7, remaining HP 724 / 724, XP 1643
+Lv45 Yan stage 8, remaining HP 724 / 724, XP 1985
+Lv45 Yan stage 9, remaining HP 724 / 724, XP 2369
+Lv45 Yan stage 10, remaining HP 724 / 724, XP 2795
+Lv45 Yan stage 11, remaining HP 724 / 724, XP 3020
+First pool six unlocks, 50 trials min/median/max 20/44/87
+Core first rank from empty roster, mean draws 206.8
+60 seconds in battle, completed 2, net -56 coins
+PASS star progression, combat, rewards, saves and 100 stages
+PASS room styles, migration, purchase, reuse and prosperity
+PASS guest turns, staff aisle directions and lift exit
+PASS shop, discovery, shortages, paid refill, offline limits
+PASS cards, payroll, deployment, speed, handoff, save
+PASS player cooking, 60 recipes
+Lv5 0.28h guests 60 lost 0 recipes 7
+Lv10 1.53h guests 417 lost 0 recipes 25
+Lv15 3.86h guests 1192 lost 0 recipes 39
+Lv20 7.34h guests 2482 lost 0 recipes 50
+Lv25 12.24h guests 4431 lost 23 recipes 57
+Lv30 19.19h guests 7210 lost 74 recipes 60
+Lv35 28.86h guests 11108 lost 295 recipes 60
+Lv40 41.94h guests 16270 lost 727 recipes 60
+Lv45 59.56h guests 23042 lost 1701 recipes 60
+PASS
+﻿
