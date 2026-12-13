@@ -1,0 +1,35 @@
+2026-12-06 17:19:30 [74896] Failed to mount fridge (error 0xffff)
+2026-12-06 17:19:30 [74896] Failed to remount user fridge (error 0xffff)
+2026-12-06 17:19:30 [74896] Disabling fingerprint due disabled storage
+2026-12-06 17:19:30 [74896] Fridge is not supported in this machine
+2026-12-06 17:19:30 [74896] Failure in adding the v2c available in license file '1089601537148627103_provisional.v2c' (error 0x7000002b)
+2026-12-06 17:19:30 [74896] Fridge is not supported in this machine
+2026-12-06 17:19:30 [74896] Failure in adding the v2c available in license file '1104867801697282006_provisional.v2c' (error 0x7000002b)
+2026-12-06 19:14:04 [85116] Failed to mount fridge (error 0xffff)
+2026-12-06 19:14:04 [85116] Failed to remount user fridge (error 0xffff)
+2026-12-06 19:14:04 [85116] Disabling fingerprint due disabled storage
+2026-12-06 19:14:04 [85116] Fridge is not supported in this machine
+2026-12-06 19:14:04 [85116] Failure in adding the v2c available in license file '1089601537148627103_provisional.v2c' (error 0x7000002b)
+2026-12-06 19:14:04 [85116] Fridge is not supported in this machine
+2026-12-06 19:14:04 [85116] Failure in adding the v2c available in license file '1104867801697282006_provisional.v2c' (error 0x7000002b)
+2026-12-06 19:21:17 [43812] Failed to mount fridge (error 0xffff)
+2026-12-06 19:21:17 [43812] Failed to remount user fridge (error 0xffff)
+2026-12-06 19:21:17 [43812] Disabling fingerprint due disabled storage
+2026-12-06 19:21:17 [43812] Fridge is not supported in this machine
+2026-12-06 19:21:17 [43812] Failure in adding the v2c available in license file '1089601537148627103_provisional.v2c' (error 0x7000002b)
+2026-12-06 19:21:17 [43812] Fridge is not supported in this machine
+2026-12-06 19:21:17 [43812] Failure in adding the v2c available in license file '1104867801697282006_provisional.v2c' (error 0x7000002b)
+2026-12-06 19:36:06 [78384] Failed to mount fridge (error 0xffff)
+2026-12-06 19:36:06 [78384] Failed to remount user fridge (error 0xffff)
+2026-12-06 19:36:06 [78384] Disabling fingerprint due disabled storage
+2026-12-06 19:36:06 [78384] Fridge is not supported in this machine
+2026-12-06 19:36:06 [78384] Failure in adding the v2c available in license file '1089601537148627103_provisional.v2c' (error 0x7000002b)
+2026-12-06 19:36:06 [78384] Fridge is not supported in this machine
+2026-12-06 19:36:06 [78384] Failure in adding the v2c available in license file '1104867801697282006_provisional.v2c' (error 0x7000002b)
+2026-12-06 22:28:38 [47456] Failed to mount fridge (error 0xffff)
+2026-12-06 22:28:38 [47456] Failed to remount user fridge (error 0xffff)
+2026-12-06 22:28:38 [47456] Disabling fingerprint due disabled storage
+2026-12-06 22:28:38 [47456] Fridge is not supported in this machine
+2026-12-06 22:28:38 [47456] Failure in adding the v2c available in license file '1089601537148627103_provisional.v2c' (error 0x7000002b)
+2026-12-06 22:28:38 [47456] Fridge is not supported in this machine
+2026-12-06 22:28:38 [47456] Failure in adding the v2c available in license file '1104867801697282006_provisional.v2c' (error 0x7000002b)
