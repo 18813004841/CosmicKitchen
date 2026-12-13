@@ -1,0 +1,16 @@
+{
+    "name": "UnityTcp.PlayModeHost",
+    "rootNamespace": "UnityTcp.PlayModeHost",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

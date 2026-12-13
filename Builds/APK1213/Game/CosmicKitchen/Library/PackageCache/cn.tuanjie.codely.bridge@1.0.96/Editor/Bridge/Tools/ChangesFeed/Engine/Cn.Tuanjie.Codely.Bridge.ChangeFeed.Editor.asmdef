@@ -1,0 +1,23 @@
+{
+    "name": "Cn.Tuanjie.Codely.Bridge.ChangeFeed.Editor",
+    "rootNamespace": "Codely.ChangesFeed.Engine",
+    "references": [
+        "UnityTcp.Editor",
+        "Codely.Common"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Codely.Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "ENABLE_AGENT_AUTHORING"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
