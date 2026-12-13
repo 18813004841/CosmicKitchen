@@ -1,8 +1,0 @@
-com.DefaultCompany.CosmicKitchen.launcher-pngs-0 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\launcher\build\generated\res\pngs\release
-com.DefaultCompany.CosmicKitchen.launcher-resValues-1 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\launcher\build\generated\res\resValues\release
-com.DefaultCompany.CosmicKitchen.launcher-packageReleaseResources-2 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\launcher\build\intermediates\incremental\release\packageReleaseResources\merged.dir
-com.DefaultCompany.CosmicKitchen.launcher-packageReleaseResources-3 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\launcher\build\intermediates\incremental\release\packageReleaseResources\stripped.dir
-com.DefaultCompany.CosmicKitchen.launcher-release-4 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\launcher\build\intermediates\merged_res\release\mergeReleaseResources
-com.DefaultCompany.CosmicKitchen.launcher-main-5 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\launcher\src\main\res
-com.DefaultCompany.CosmicKitchen.launcher-release-6 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\launcher\src\release\res
-com.DefaultCompany.CosmicKitchen.launcher-release-7 D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\build\intermediates\packaged_res\release\packageReleaseResources
