@@ -1,0 +1,18 @@
+<lint-module
+    format="1"
+    dir="D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary"
+    name=":tuanjieLibrary"
+    type="LIBRARY"
+    maven="Gradle:tuanjieLibrary:unspecified"
+    agpVersion="8.5.1"
+    buildFolder="build"
+    bootClassPath="D:\WorkSpace\GAPEN\Tools\Tuanjie\1.11.1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platforms\android-35\android.jar;D:\WorkSpace\GAPEN\Tools\Tuanjie\1.11.1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\build-tools\34.0.0\core-lambda-stubs.jar"
+    javaSourceLevel="17"
+    compileTarget="android-35"
+    neverShrinking="true">
+  <lintOptions
+      absolutePaths="true"
+      checkReleaseBuilds="true"
+      explainIssues="true"/>
+  <variant name="release"/>
+</lint-module>

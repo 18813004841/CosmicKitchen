@@ -1,0 +1,9 @@
+<libraries>
+  <library
+      name=":@@:tuanjieLibrary::release"
+      project=":tuanjieLibrary"/>
+  <library
+      name="__local_aars__:D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\libs\unity-classes.jar:unspecified@jar"
+      jars="D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\libs\unity-classes.jar"
+      resolved="__local_aars__:D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\libs\unity-classes.jar:unspecified"/>
+</libraries>

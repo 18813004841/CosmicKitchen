@@ -1,0 +1,70 @@
+[
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-hdpi_app_icon_round.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-hdpi/app_icon_round.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-xxhdpi_app_icon_round.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-xxhdpi/app_icon_round.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-mdpi_app_icon.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-mdpi/app_icon.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-xhdpi_app_icon_round.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-xhdpi/app_icon_round.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-xxxhdpi_app_icon.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-xxxhdpi/app_icon.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-ldpi_app_icon_round.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-ldpi/app_icon_round.png"
+    },
+    {
+        "merged": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-release-4:\\mipmap-anydpi-v26_app_icon_round.xml.flat",
+        "source": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-main-5:\\mipmap-anydpi-v26\\app_icon_round.xml"
+    },
+    {
+        "merged": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-release-4:\\mipmap-mdpi_app_icon.png.flat",
+        "source": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-main-5:\\mipmap-mdpi\\app_icon.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-hdpi_app_icon.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-hdpi/app_icon.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-xxxhdpi_app_icon_round.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-xxxhdpi/app_icon_round.png"
+    },
+    {
+        "merged": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-release-4:\\mipmap-anydpi-v26_app_icon.xml.flat",
+        "source": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-main-5:\\mipmap-anydpi-v26\\app_icon.xml"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-ldpi_app_icon.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-ldpi/app_icon.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-xxhdpi_app_icon.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-xxhdpi/app_icon.png"
+    },
+    {
+        "merged": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-release-4:\\mipmap-mdpi_ic_launcher_foreground.png.flat",
+        "source": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-main-5:\\mipmap-mdpi\\ic_launcher_foreground.png"
+    },
+    {
+        "merged": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-release-4:\\mipmap-mdpi_ic_launcher_background.png.flat",
+        "source": "C:\\Users\\18813\\.gradle\\daemon\\8.7\\com.DefaultCompany.CosmicKitchen.launcher-main-5:\\mipmap-mdpi\\ic_launcher_background.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-xhdpi_app_icon.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-xhdpi/app_icon.png"
+    },
+    {
+        "merged": "com.DefaultCompany.CosmicKitchen.launcher-release-4:/mipmap-mdpi_app_icon_round.png.flat",
+        "source": "com.DefaultCompany.CosmicKitchen.launcher-main-5:/mipmap-mdpi/app_icon_round.png"
+    }
+]

@@ -1,0 +1,7 @@
+#Sun Dec 13 15:53:39 GMT+08:00 2026
+base.1=D\:\\WorkSpace\\CosmicKitchen\\Builds\\APK1213\\Game\\CosmicKitchen\\Library\\Bee\\Android\\Prj\\IL2CPP\\Gradle\\launcher\\build\\intermediates\\global_synthetics_dex\\release\\mergeReleaseGlobalSynthetics\\classes.dex
+path.1=classes.dex
+base.0=D\:\\WorkSpace\\CosmicKitchen\\Builds\\APK1213\\Game\\CosmicKitchen\\Library\\Bee\\Android\\Prj\\IL2CPP\\Gradle\\launcher\\build\\intermediates\\dex\\release\\mergeDexRelease\\classes.dex
+renamed.1=classes2.dex
+renamed.0=classes.dex
+path.0=classes.dex

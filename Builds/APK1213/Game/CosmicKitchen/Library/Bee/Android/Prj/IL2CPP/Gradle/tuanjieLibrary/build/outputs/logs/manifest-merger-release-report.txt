@@ -1,0 +1,136 @@
+-- Merging decision tree log ---
+manifest
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:2:1-26:12
+INJECTED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:2:1-26:12
+	package
+		INJECTED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml
+	xmlns:tools
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:2:70-116
+	xmlns:android
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:2:11-69
+uses-permission#android.permission.INTERNET
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:3:3-65
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:3:20-62
+uses-feature#0x00030000
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:4:3-52
+	android:glEsVersion
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:4:17-49
+uses-feature#android.hardware.vulkan.version
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:5:3-91
+	android:required
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:5:64-88
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:5:17-63
+uses-feature#android.hardware.touchscreen
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:6:3-88
+	android:required
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:6:61-85
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:6:17-60
+uses-feature#android.hardware.touchscreen.multitouch
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:7:3-99
+	android:required
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:7:72-96
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:7:17-71
+uses-feature#android.hardware.touchscreen.multitouch.distinct
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:8:3-108
+	android:required
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:8:81-105
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:8:17-80
+application
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:9:3-25:17
+	android:enableOnBackInvokedCallback
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:9:16-58
+meta-data#tuanjie.splash-mode
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:10:5-71
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:10:51-68
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:10:16-50
+meta-data#tuanjie.splash-enable
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:11:5-76
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:11:53-73
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:11:16-52
+meta-data#tuanjie.launch-fullscreen
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:12:5-80
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:12:57-77
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:12:16-56
+meta-data#tuanjie.allow-resizable-window
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:13:5-86
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:13:62-83
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:13:16-61
+meta-data#unity.render-outside-safearea
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:14:5-84
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:14:61-81
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:14:16-60
+meta-data#notch.config
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:15:5-81
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:15:44-78
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:15:16-43
+meta-data#tuanjie.auto-report-fully-drawn
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:16:5-86
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:16:63-83
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:16:16-62
+activity#com.unity3d.player.UnityPlayerActivity
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:5-24:16
+	android:screenOrientation
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:113-149
+	android:launchMode
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:150-181
+	android:hardwareAccelerated
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:399-434
+	android:exported
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:435-458
+	android:resizeableActivity
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:364-398
+	android:configChanges
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:182-363
+	android:theme
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:69-112
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:17:15-68
+intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:18:7-21:23
+category#android.intent.category.LAUNCHER
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:19:9-69
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:19:19-66
+action#android.intent.action.MAIN
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:20:9-61
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:20:17-58
+meta-data#unityplayer.UnityActivity
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:22:7-82
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:22:59-79
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:22:18-58
+meta-data#notch_support
+ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:23:7-70
+	android:value
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:23:47-67
+	android:name
+		ADDED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml:23:18-46
+uses-sdk
+INJECTED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml
+INJECTED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from D:\WorkSpace\CosmicKitchen\Builds\APK1213\Game\CosmicKitchen\Library\Bee\Android\Prj\IL2CPP\Gradle\tuanjieLibrary\src\main\AndroidManifest.xml
