@@ -1,0 +1,964 @@
+// Standalone Windows preview. Shares the simulation, page layout and button actions with Unity.
+using System;
+using System.IO;
+using System.Linq;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace CosmicKitchen
+{
+    static class Mathf
+    {
+        public static float Min(float a,float b) => Math.Min(a,b);
+        public static float Max(float a,float b) => Math.Max(a,b);
+        public static float Clamp(float a,float low,float high) => Max(low,Min(a,high));
+        public static int CeilToInt(float a) => (int)Math.Ceiling(a);
+    }
+
+    public sealed partial class RestaurantMainScene
+    {
+        float height=1280;
+        float bottom => height-168;
+
+        readonly JavaScriptSerializer json=new JavaScriptSerializer();
+        string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CosmicKitchen","preview-v2.json");
+        readonly Dictionary<string,Bitmap> images=new Dictionary<string,Bitmap>();
+        readonly List<KeyValuePair<RectangleF,Action>> buttons=new List<KeyValuePair<RectangleF,Action>>();
+        Diner game;
+        Graphics canvas;
+
+        long Now => replayClock>0?replayClock:DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        static Stream Resource(string name)
+        {
+            var a=Assembly.GetExecutingAssembly();
+            return a.GetManifestResourceStream(a.GetManifestResourceNames().First(x=>string.Equals(name,x,StringComparison.OrdinalIgnoreCase)));
+        }
+        T Read<T>(string name)
+        {
+            using(var reader=new StreamReader(Resource(name))) return json.Deserialize<T>(reader.ReadToEnd());
+        }
+        void Bind() { game.Bind(Read<RecipeBook>("Menu.json").rows,Read<Pantry>("Ingredients.json").rows); game.Configure(Read<Expedition>("Expedition.json")); }
+        readonly DataContractJsonSerializer serializer=new DataContractJsonSerializer(typeof(Diner));
+        string Serialize()
+        {
+            using(var stream=new MemoryStream())
+            {
+                serializer.WriteObject(stream,game);
+                return Encoding.UTF8.GetString(stream.ToArray());
+            }
+        }
+        Diner Restore(string data)
+        {
+            using(var stream=new MemoryStream(Encoding.UTF8.GetBytes(data))) return (Diner)serializer.ReadObject(stream);
+        }
+        bool saveError;
+        void Save()
+        {
+            try { WriteSave(); saveError=false; }
+            catch(IOException) { saveError=true; }
+            catch(UnauthorizedAccessException) { saveError=true; }
+        }
+        void WriteSave()
+        {
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            CheckpointRun();
+            game.Payroll(Now);
+            game.savedAt=Math.Max(game.savedAt,Now);
+            ProgressFile.Write(path,Serialize());
+        }
+        static Color Hex(uint rgb) => Color.FromArgb(unchecked((int)(0xff000000|rgb)));
+        static Color Tint(float r,float g,float b,float a) => Color.FromArgb((int)(a*255),(int)(r*255),(int)(g*255),(int)(b*255));
+        void Box(float x,float y,float w,float h,Color c,float radius=0)
+        {
+            if(w<=0||h<=0) return;
+            using(var brush=new SolidBrush(c))
+            using(var shape=new GraphicsPath())
+            {
+                float d=Math.Min(radius*2,Math.Min(w,h));
+                if(d<2) { canvas.FillRectangle(brush,x,y,w,h); return; }
+                shape.AddArc(x,y,d,d,180,90);
+                shape.AddArc(x+w-d,y,d,d,270,90);
+                shape.AddArc(x+w-d,y+h-d,d,d,0,90);
+                shape.AddArc(x,y+h-d,d,d,90,90);
+                shape.CloseFigure();
+                canvas.FillPath(brush,shape);
+            }
+        }
+        void Text(float x,float y,float w,float h,string value,int size,Color color,bool start=false)
+        {
+            using(var font=new Font("Microsoft YaHei",size,FontStyle.Bold,GraphicsUnit.Pixel))
+            using(var brush=new SolidBrush(color))
+            using(var fmt=new StringFormat {Alignment=start?StringAlignment.Near:StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap})
+                canvas.DrawString(value,font,brush,new RectangleF(x,y,w,h),fmt);
+        }
+        PointF? press;
+        bool Holding(float x,float y,float w,float h) =>
+            press.HasValue && new RectangleF(x,y,w,h).Contains(press.Value);
+        void HitBox(float x,float y,float w,float h,Action action) =>
+            buttons.Add(new KeyValuePair<RectangleF,Action>(new RectangleF(x,y,w,h),action));
+        Bitmap Picture(string name)
+        {
+            if(!images.TryGetValue(name,out var bitmap))
+            {
+                using(var stream=Resource(name+".png"))
+                using(var source=new Bitmap(stream)) bitmap=images[name]=new Bitmap(source);
+            }
+            return bitmap;
+        }
+        void Image(string name,float x,float y,float w,float h,bool shadow=false)
+        {
+            var tex=Picture(name);
+            float s=Math.Min(w/tex.Width,h/tex.Height);
+            if(shadow)
+            {
+                using(var attrs=new System.Drawing.Imaging.ImageAttributes())
+                {
+                    var matrix=new System.Drawing.Imaging.ColorMatrix{Matrix00=0,Matrix11=0,Matrix22=0};
+                    attrs.SetColorMatrix(matrix);
+                    var rect=Rectangle.Round(new RectangleF(x-tex.Width*s/2,y+(h-tex.Height*s)/2,tex.Width*s,tex.Height*s));
+                    canvas.DrawImage(tex,rect,0,0,tex.Width,tex.Height,GraphicsUnit.Pixel,attrs);
+                }
+                return;
+            }
+            canvas.DrawImage(tex,x-tex.Width*s/2,y+(h-tex.Height*s)/2,tex.Width*s,tex.Height*s);
+        }
+        void Region(string name,float x,float y,float w,float h,float u,float v,float sw,float sh)
+        {
+            var t=Picture(name);
+            if(sw<0)
+            {
+                var state=canvas.Save();
+                canvas.TranslateTransform(x+w,y);
+                canvas.ScaleTransform(-1,1);
+                canvas.DrawImage(t,new RectangleF(0,0,w,h),new RectangleF(t.Width*(u+sw),t.Height*v,-t.Width*sw,t.Height*sh),GraphicsUnit.Pixel);
+                canvas.Restore(state);
+                return;
+            }
+            canvas.DrawImage(t,new RectangleF(x,y,w,h),new RectangleF(t.Width*u,t.Height*v,t.Width*sw,t.Height*sh),GraphicsUnit.Pixel);
+        }
+        void Draw(Graphics g,float scale)
+        {
+            canvas=g;
+            buttons.Clear();
+            g.ScaleTransform(scale,scale);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            DrawRestaurant();
+            if(page!=0){buttons.Clear();Panel();}
+        }
+
+        void Capture(string file)
+        {
+            using(var b=new Bitmap(720,(int)height))
+            using(var g=Graphics.FromImage(b))
+            {
+                Draw(g,1);
+                b.Save(file,System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+        // Compare against the preceding normal capture at the same safe height.
+        void VerifyNotch(string file)
+        {
+            var targets=buttons.Select(b=>b.Key).ToArray();
+            const int inset=92;
+            using(var b=new Bitmap(720,(int)height+inset))
+            using(var g=Graphics.FromImage(b))
+            {
+                g.TranslateTransform(0,inset);
+                topInset=inset;
+                try { Draw(g,1); }
+                finally { topInset=0; }
+                if(!targets.SequenceEqual(buttons.Select(hit=>hit.Key)))
+                    throw new Exception("Safe area moved controls: "+file);
+                for(int y=1;y<inset;y+=5)
+                    for(int x=2;x<719;x+=13)
+                        if(b.GetPixel(x,y).A<250)throw new Exception("Uncovered top: "+file);
+                b.Save(file,System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+        void Click(float x,float y)
+        {
+            for(int i=buttons.Count-1;i>=0;i--)
+                if(buttons[i].Key.Contains(x,y)){buttons[i].Value();break;}
+        }
+        void CaptureDirections(string dir)
+        {
+            using(var b=new Bitmap(1120,990))
+            using(var g=Graphics.FromImage(b))
+            {
+                canvas=g;
+                g.Clear(Color.FromArgb(192,233,232));
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                for(int r=0;r<6;r++)
+                {
+                    int dirX=r%2==0?-1:1;
+                    int feet=r*165+159;
+                    if(dirX>0)Box(0,feet-159,1120,165,Paper);
+                    Text(6,feet-110,60,60,dirX>0?"→":"←",32,Ink);
+                    for(int i=0;i<5;i++)
+                    {
+                        float x=170+i*207;
+                        if(r<2)GuestTravel(new Customer{skin=i,facing=dirX,stride=.16f},x,feet,172);
+                        else ServerMotion(new Server{skin=i,facing=dirX,stride=.16f,carrying=r>=4},
+                            new Customer{dish=0},x,feet,172);
+                    }
+                }
+                b.Save(Path.Combine(dir,"Directions.png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+        void VerifyDiningRoutes(string dir)
+        {
+            game.guests.Clear();
+            game.staff.Clear();
+            game.staff.Add(new Server{floor=1});
+            foreach(int h in new[]{1040,1280,1560}){
+                height=h;
+                for(int seat=0;seat<4;seat++){
+                    var guest=new Customer{floor=2,level=2,seat=seat,skin=seat,facing=-1};
+                    DiningGuestPosition(guest,0,out float aisle,out float door);
+                    DiningGuestPosition(guest,1,out float end,out float lane);
+                    if(aisle<=SeatX(1)+128*Zoom || Math.Abs(end-SeatX(seat))>.01f ||
+                       lane<=SeatY(seat)+108*Zoom || lane>=height-112)
+                        throw new Exception("Dining route clearance: "+seat);
+                    for(int step=0;step<=100;step++){
+                        DiningGuestPosition(guest,step/100f,out float x,out float y);
+                        if(Math.Abs(x-aisle)>.01f && Math.Abs(y-lane)>.01f ||
+                           x<end-.01f || x>aisle || y<door || y>lane+.01f)
+                            throw new Exception("Dining route crossed a table: "+seat);
+                    }
+                    guest.x=Diner.Door-(Diner.Door-guest.Table)*(seat%2==0?.87f:seat==1?.25f:.63f);
+                    game.guests.Add(guest);
+                }
+                Capture(dir+"/DiningRoutes"+h+".png");
+                game.guests.Clear();
+            }
+            height=1280;
+        }
+        void Verify(string dir)
+        {
+            // Check every packaged texture, including late unlocks and rear views.
+            foreach(var scene in new[]{"Kitchen","Dining","Orbital","Furnishing"}) Picture(scene);
+            LoadCast();
+            foreach(var rig in cast.rigs) {
+                var image=Picture(rig.texture);
+                if(image.Width!=1024 || image.Height!=1024)throw new Exception(rig.id);
+            }
+            foreach(var dish in game.dishes) Picture(dish.icon);
+            foreach(var food in game.foods) Picture(food.icon);
+            foreach(string id in new[]{"Luma","Yan","Jinjin","Bobo","AuntGu"}){
+                Picture("Restaurant/Guests/Guest_"+id+"/South");
+                Picture("Restaurant/Guests/Guest_"+id+"/North");
+                Picture("Restaurant/Staff/Chef_"+id+"/North");
+                Picture("Restaurant/Staff/Waiter_"+id+"/North");
+            }
+            var portraits=new HashSet<string>();
+            foreach(var unit in game.rules.units.Where(u=>!u.monster)){
+                string portrait=Portrait(unit);
+                Picture(portrait);
+                if(!portraits.Add(portrait))throw new Exception("Duplicate portrait: "+unit.id);
+                if(unit.skin>=heroArt.Length)continue;
+                var art=heroArt[unit.skin];
+                foreach(int rig in new[]{art.cookRig,art.serverRig})
+                    if(rig>=0 && portrait!="KitchenRigs/"+cast.rigs[rig].id+"Idle")
+                        throw new Exception("Wrong staff rig: "+unit.id);
+            }
+
+            foreach(string name in new[]{"preview-v2.json","preview-v2.json.bak"}){
+                string fixture=Path.Combine(dir,"RegressionFixtures",name);
+                if(!File.Exists(fixture))continue;
+                var restored=Restore(File.ReadAllText(fixture));
+                if(restored.level!=5 || restored.coins!=37 || restored.victories.Count!=1 || restored.guests.Count!=1 ||
+                    restored.guests[0].manualWork!=0 || restored.trialPending || restored.upstairsSales!=0)
+                    throw new Exception("Pre-update save "+name);
+            }
+            path=Path.Combine(dir,"preview-test.json");
+            Save();
+            Save();
+            File.WriteAllText(path,"{");
+            game=ProgressFile.Load(path,Restore,null);
+            if(game==null || game.coins!=100 || !File.Exists(path+".bak"))throw new Exception("preview recovery");
+            Bind();
+            Save();
+            for(int i=0;i<80;i++) game.Step(.05f);
+            Capture(dir+"/Start.png");
+            if(focus!=1 || game.chefs!=0)throw new Exception("new game");
+            CaptureDirections(dir);
+            var live=game;
+            game=new Diner { viewFloor=1 };
+            Bind();
+            Capture(dir+"/Counter.png");
+            for(int i=0;i<3;i++)
+                game.guests.Add(new Customer { level=1, seat=i, skin=i, dish=i, phase=Phase.Eating });
+            Capture(dir+"/CounterFull.png");
+            VerifyNotch(dir+"/NotchKitchen.png");
+            float firstChef=StaffSize(0);
+            game.chefs=3;
+            if(StaffSize(0)!=firstChef) throw new Exception("Hiring resized the first chef");
+            Capture(dir+"/CounterTeam.png");
+            foreach(var diner in game.guests)diner.seatedFor=1;
+            focus=0;Capture(dir+"/MealOverview.png");
+            VerifyNotch(dir+"/NotchOverview.png");focus=1;
+            for(int i=0;i<3;i++)game.guests.Add(new Customer{level=2,floor=2,seat=i,chef=i,dish=i,phase=Phase.Cooking,time=.32f});
+            game.motionTime+=.4f;
+            Capture(dir+"/MealPass.png");
+            game.guests.RemoveRange(3,3);
+            game.chefs=1;
+            foreach(var guest in game.guests)
+            {
+                guest.phase=Phase.Arriving;
+                guest.x=guest.Table;
+            }
+            Capture(dir+"/CounterArriving.png");
+            game.chefs=3;
+            for(int i=0;i<3;i++)
+            {
+                var guest=game.guests[i];
+                guest.skin=i+2;
+                guest.phase=Phase.Cooking;
+                guest.chef=i;
+                guest.patience=Diner.MealTime;
+                guest.time=4;
+            }
+            height=1040;
+            Capture(dir+"/CounterShort.png");
+            foreach(var guest in game.guests) guest.phase=Phase.Arriving;
+            Capture(dir+"/CounterShortArriving.png");
+            foreach(var guest in game.guests) guest.phase=Phase.Cooking;
+            height=1560;
+            Capture(dir+"/CounterTall.png");
+            height=1280;
+            game=new Diner { viewFloor=2, level=5 };
+            Bind();
+            for(int i=0;i<2;i++)
+            {
+                var guest=new Customer { id=i+1, floor=2, level=2, seat=i, skin=i, dish=i, phase=Phase.Serving, patience=Diner.MealTime };
+                game.guests.Add(guest);
+                game.staff.Add(new Server { floor=2, skin=i*2, job=guest.id, x=guest.Table+8, carrying=true, aisle=1-i,row=1 });
+            }
+            Capture(dir+"/TableService.png");
+            VerifyNotch(dir+"/NotchDining.png");
+            VerifyDiningRoutes(dir);
+            game=live;
+            Capture(dir+"/FirstKitchen.png");
+            Click(90,1220);
+            Capture(dir+"/Start.png");
+            flightSeconds=6;Capture(dir+"/Cruise.png");flightSeconds=0;
+            Click(284,1230);
+            if(page!=1) throw new Exception("staff panel");
+            Capture(dir+"/CrewLocked.png");
+            Click(510,310);Capture(dir+"/HeroPool.png");Click(360,1050);
+            Capture(dir+"/Draw.png");
+            Click(360,645);
+            if(game.roster.Count!=1 || game.chefs!=0)throw new Exception("draw");
+            Directory.CreateDirectory(dir+"/DrawFrames");
+            for(int i=0;i<35;i++)
+            {
+                AdvanceDraw(.05f);
+                Capture(dir+"/DrawFrames/"+i+".png");
+            }
+            Capture(dir+"/DrawResult.png");
+            Click(501,1040);Capture(dir+"/HeroDetails.png");Click(110,215);Capture(dir+"/PoolOwned.png");Click(130,306);
+            game.level=10;
+            Capture(dir+"/Crew.png");
+            Click(573,492);
+            if(game.roster[0].slot!=0 || game.staff.Count+game.chefs!=1)throw new Exception("deploy");
+            game.coins=90000;
+            page=0;
+            while(game.chefs<2 || game.staff.Count<3)
+            {
+                var member=new Employee{chef=game.chefs<2};
+                game.roster.Add(member);
+                game.Toggle(member,Now);
+            }
+            for(int i=0;i<15;i++)game.DiscoverIngredient(game.foods[i].id);
+            OnIngredientDiscovered(game.foods[15].id);
+            game.RefreshSources();
+            for(int i=0;i<9;i++) game.Unlock(i);
+            for(int i=0;i<9;i++) game.Arrive();
+            for(int i=0;i<360;i++) game.Step(.05f);
+            Save();
+            string data=File.ReadAllText(path);
+            game=Restore(data);
+            Bind();
+            if(Serialize()!=data) {
+                var after=Serialize();
+                int mismatch=0;
+                while(data[mismatch]==after[mismatch]) mismatch++;
+                throw new Exception("resume "+data.Substring(mismatch,80)+" VS "+after.Substring(mismatch,80));
+            }
+            Capture(dir+"/Floors.png");
+            var savedLift=game.lift;
+            game.lift=new Lift{floor=1};
+            Capture(dir+"/Lift1.png");
+            game.lift=new Lift{floor=1,next=2,progress=.5f};
+            Capture(dir+"/LiftMoving.png");
+            game.lift=new Lift{floor=2,stop=.5f};
+            Capture(dir+"/Lift2.png");
+            game.lift=savedLift;
+            Click(322,449);
+            if(focus!=2) throw new Exception("floor");
+            Capture(dir+"/Detail.png");
+            height=1040;
+            Capture(dir+"/Short.png");
+            height=1560;
+            Capture(dir+"/Tall.png");
+            height=1280;
+            Click(194,52);
+            if(focus!=1) throw new Exception("previous floor");
+            Capture(dir+"/Kitchen.png");
+            Click(395,52);
+            if(focus!=2) throw new Exception("next floor");
+            Click(113,1220);
+            if(focus!=0) throw new Exception("overview");
+            Capture(dir+"/Floors.png");
+            Click(322,449);
+            Capture(dir+"/Detail.png");
+            Click(440,1220);
+            Capture(dir+"/Menu.png");
+            Click(560,310);
+            Capture(dir+"/MenuLocked.png");
+            if(filter!=2 || listPage!=0) throw new Exception("menu filter");
+            Click(563,1070);
+            if(listPage!=1) throw new Exception("next menu page");
+            Capture(dir+"/MenuNext.png");
+            Click(140,1070);
+            Capture(dir+"/MenuLocked.png");
+            int first=visibleItems[0], before=game.coins;
+            Click(550,400);
+            if(!game.menu[first] || game.coins!=before-game.dishes[first].unlockPrice)
+                throw new Exception("unlock filtered dish");
+            Capture(dir+"/MenuUnlocked.png");
+            Click(634,201);
+            if(page!=0) throw new Exception("menu close");
+            Capture(dir+"/Detail.png");
+            Click(620,1220);
+            if(page!=3 || filter!=0 || listPage!=0) throw new Exception("open pantry");
+            Capture(dir+"/Pantry.png");
+            int inventory=game.stock[0], wallet=game.coins;
+            Click(205,306);Capture(dir+"/ShopTen.png");
+            Click(157,510);
+            if(game.stock[0]!=inventory+10||game.coins!=wallet-game.foods[0].salePrice*10)throw new Exception("buy");
+            Capture(dir+"/ShopStock.png");
+            Click(458,310);
+            if(!game.autoSupply)throw new Exception("supply");
+            Capture(dir+"/ShopSupply.png");
+            listPage=(game.stock.Length-1)/PantryCells;
+            Capture(dir+"/PantryLast.png");
+            Click(565,310);
+            height=1040;
+            Capture(dir+"/PantryShort.png");
+            Click(10,10);
+            if(page!=0) throw new Exception("dismiss pantry");
+            height=1280;
+            listPage=0;
+            page=0;
+            game.savedAt=Now-36000;
+            string checkpoint=Serialize();
+            game=Restore(checkpoint);
+            Bind();
+            game.Offline(Now);
+            page=4;
+            Capture(dir+"/Offline.png");
+            int money=game.coins, reward=game.pendingCoins;
+            Click(350,800);
+            if(page!=0 || game.coins!=money+reward || reward<=0 || focus!=2) throw new Exception("claim or focus");
+            int claimed=game.coins;
+            game=Restore(File.ReadAllText(path));
+            Bind();
+            if(game.pendingCoins!=0 || game.coins!=claimed || game.viewFloor!=2) throw new Exception("saved claim");
+            game.level=45;
+            focus=10;
+            Capture(dir+"/Penthouse.png");
+            page=0; focus=0; scroll=9999;
+            Capture(dir+"/Tower.png");
+            for(int i=0;i<6;i++) game.Step(.05f);
+            game.level=10;game.coins=300000;scroll=0;focus=1;
+            OpenList(3);
+            Capture(dir+"/RoomStore.png");
+            Click(286,205);Capture(dir+"/RoomTab.png");
+            Click(491,510);Capture(dir+"/RoomPreview.png");
+            Click(356,997);Capture(dir+"/RoomOwned.png");
+            if(game.floorStyles[0]!=1 || game.coins!=292000)throw new Exception("skin purchase");
+            Click(616,310);Capture(dir+"/RoomOther.png");
+            Click(491,510);Capture(dir+"/RoomFree.png");
+            Click(356,997);
+            if(game.floorStyles[1]!=1 || game.coins!=292000)throw new Exception("skin reuse");
+            page=0;
+            for(int i=1;i<=4;i++)
+            {
+                game.EquipStyle(1,i);game.EquipStyle(2,i);
+                focus=1; Capture(dir+"/StyleKitchen"+i+".png");
+                focus=2; Capture(dir+"/StyleDining"+i+".png");
+            }
+            game.EquipStyle(1,1);game.EquipStyle(2,2);game.EquipStyle(3,3);
+            focus=0;
+            Capture(dir+"/RoomMix.png");
+            VerifyStars(dir);
+            new RestaurantMainScene().VerifyKitchen(dir);
+            File.WriteAllText(dir+"/PreviewCheck.txt","PASS");
+        }
+        void VerifyKitchen(string dir)
+        {
+            path=Path.Combine(dir,"kitchen-test.json");
+            game=new Diner{viewFloor=1,spawn=999};
+            Bind();game.Arrive();
+            for(int n=0;n<80;n++)StepKitchen();
+            Capture(dir+"/Order.png");
+            Click(646,210);
+            if(page!=CookingPage)throw new Exception("order entry");
+            Capture(dir+"/Ingredients.png");
+            foreach(int x in new[]{162,360,558})Click(x,CookTop+450);
+            CookPointer(320,HoldTop+33,true);
+            for(int n=0;n<34;n++)StepKitchen();
+            CookPointer(30,HoldTop+33,false);
+            float remaining=game.PlayerOrder().time;
+            StepKitchen();
+            if(holdingCook||remaining!=game.PlayerOrder().time)throw new Exception("drag off");
+            Save();
+            game=ProgressFile.Load(path,Restore,null);Bind();ResumeKitchen();
+            Capture(dir+"/HalfMade.png");
+            if(game.PlayerOrder().time!=remaining || game.stock.Sum()!=0)throw new Exception("prepaid after restart");
+            Click(630,CookTop+50);
+            if(page!=0 || game.PlayerOrder()!=null)throw new Exception("return to queue");
+            game.Assign(game.Draw(new Random(2)),true,Now);
+            for(int t=0;t<420 && game.completed==0;t++)StepKitchen();
+            if(game.coins!=38 || game.completed!=1 || game.roster[0].experience!=1)throw new Exception("handoff tip");
+            Capture(dir+"/Tip.png");
+            game.Toggle(game.roster[0],Now);
+            game.Arrive();
+            for(int t=0;t<80;t++)StepKitchen();
+            Capture(dir+"/Shortage.png");
+            Click(647,210);
+            Capture(dir+"/Missing.png");
+            Click(165,CookTop+450);
+            Click(360,HoldTop+40);
+            if(page!=3)throw new Exception("shop from cooking");
+            Capture(dir+"/OrderShop.png");
+            Click(635,(height-980)/2+52);
+            if(page!=CookingPage || game.selectedIngredients!=1)throw new Exception("shop selection lost");
+        }
+        void VerifyStars(string dir)
+        {
+            game=new Diner{viewFloor=1};Bind();
+            game.Draw(new Random(2));
+            Capture(dir+"/StarEntry.png");
+            Click(90,128);Capture(dir+"/Routes.png");Click(360,570);Capture(dir+"/StarSelect.png");
+            Click(279,476);Capture(dir+"/StarHero.png");
+            Click(360,1030);
+            if(run==null||run.Supply||run.owner.id!=game.roster[0].id)throw new Exception("Enter battle");
+            game.Assign(game.roster[0],true,Now);
+            for(int i=0;i<1200;i++)StepKitchen();
+            if(run.round!=1 || game.completed<1 || game.chefs!=1)throw new Exception("restaurant paused during selection");
+            AdvanceDraw(.14f);Capture(dir+"/StarEntrance.png");
+            AdvanceDraw(.4f);Capture(dir+"/StarField.png");
+            VerifyNotch(dir+"/NotchBattle.png");
+            for(int i=0;i<run.Level.gate+24 && !run.waiting&&!run.ended;i++){
+                if(run.Choosing){
+                    if(run.cards.total==0){
+                        var options=run.cards.options;
+                        game=Restore(File.ReadAllText(path));Bind();
+                        turn=null;run=null;ResumeChallenge();
+                        if(!resumePrompt||!run.cards.options.SequenceEqual(options))throw new Exception("restore draft");
+                        Capture(dir+"/Resume.png");Click(354,height/2+76);
+                    }
+                    Capture(dir+(run.cards.total==0?"/Draft.png":"/DraftLater.png"));
+                    int pick=Array.IndexOf(run.cards.options,0);
+                    int total=run.cards.total;
+                    Click(360,(height-820)/2+226+211*Math.Max(0,pick));
+                    if(run.cards.total!=total+1)throw new Exception("Draft input");
+                    var savedCard=Restore(File.ReadAllText(path)).challenge;
+                    if(savedCard==null||savedCard.cards.total!=total+1||!savedCard.cards.levels.SequenceEqual(run.cards.levels))
+                        throw new Exception("committed draft recovery");
+                    Capture(dir+"/DraftApplied.png");continue;
+                }
+                var target=run.enemies.Find(run.Visible);
+                if(i==6)Capture(dir+"/StarMarch.png");
+                if(run.Blocked)Capture(dir+"/StarBoss.png");
+                if(target!=null)Click(X(target),Y(target)+(target.boss?Pitch*.38f:0));
+                else Click(508,height-82);
+                int expected=run.round;
+                if(target!=null)Strike(target);
+                if(run.round!=expected)throw new Exception("double tap");
+                AdvanceDraw(.19f);
+                if(i==0){Capture(dir+"/StarClash.png");AdvanceDraw(Duration-.37f);Capture(dir+"/StarIncoming.png");}
+                AdvanceDraw(8);
+                Capture(dir+"/StarRound.png");
+            }
+            if(!run.waiting||game.victories.Count!=1)throw new Exception("Boss gate");
+            File.WriteAllText(dir+"/StarCombat.txt","STAR CHECK "+run.owner.id+" "+run.owner.experience+" "+run.hero.hp);
+            showTime=.55f;
+            int xpAtVictory=run.owner.experience;
+            game=Restore(File.ReadAllText(path));Bind();
+            turn=null;run=null;ResumeChallenge();
+            if(!resumePrompt||run==null||!run.waiting||run.owner.experience!=xpAtVictory||!turn.victory)
+                throw new Exception("paid victory lost");
+            Capture(dir+"/ResumeVictory.png");Click(354,height/2+76);
+            Capture(dir+"/StarRewards.png");
+            Click(360,929);
+            if(run.stage!=2)throw new Exception("Continue");
+            AdvanceDraw(.55f);
+            for(int i=0;i<6;i++){
+                run.biome=i;
+                height=i==2?1040:i==4?1560:1280;
+                Capture(dir+"/Planet"+i+".png");
+            }
+            height=1280;
+            LeaveStars();
+            Capture(dir+"/StarExit.png");
+            Click(356,height/2+160);
+            game=Restore(File.ReadAllText(path));Bind();
+            if(game.victories.Count!=1 || game.roster[0].experience==0)throw new Exception("Star persistence");
+            if(game.challenge!=null)throw new Exception("exit cleared");
+            page=0;focus=1;
+            OpenStars();Capture(dir+"/RoutesSupply.png");
+            Click(360,984);Capture(dir+"/SupplySelect.png");
+            Click(279,476);Capture(dir+"/SupplyHero.png");
+            Click(360,1030);
+            if(run==null||!run.Supply)throw new Exception("Supply entry");
+            run.hero.attack=500;run.hero.armor=500;
+            int history=game.bestStage;
+            var supplyDish=game.dishes.First(d=>d.id==run.supply);
+            int[] beforeSupply=(int[])game.stock.Clone();
+            while(!run.ended){
+                if(run.waiting)run.Continue();else run.SimulateAction();
+            }
+            Save();
+            var credited=Restore(File.ReadAllText(path));
+            if(credited.challenge!=null)throw new Exception("completed supply still active");
+            foreach(var portion in supplyDish.ingredients)
+                if(credited.stock[portion.index]-beforeSupply[portion.index]!=run.portions*portion.quantity)
+                    throw new Exception("supply amount");
+            ReturnToKitchen();
+            if(!Restore(File.ReadAllText(path)).stock.SequenceEqual(credited.stock))
+                throw new Exception("duplicate supply");
+            if(game.bestStage!=history||game.victories.Count!=1||Restore(File.ReadAllText(path)).challenge!=null)
+                throw new Exception("Supply completion");
+            string realPath=path;
+            // An existing file cannot serve as a save directory.
+            path=Path.Combine(realPath,"failed.json");Save();
+            if(!saveError)throw new Exception("save failure not detected");
+            path=realPath;
+            int xpBefore=game.roster[0].experience;
+            Save();
+            if(saveError||Restore(File.ReadAllText(path)).roster[0].experience!=xpBefore)throw new Exception("retry");
+            page=0;game.level=5;
+            game.Toggle(game.roster[0],Now);
+            game.roster.Clear();
+            foreach(var u in game.rules.units.Where(x=>!x.monster)){
+                var h=new Employee{id=u.id};game.roster.Add(h);game.Configure(game.rules);
+                game.Assign(h,true,Now);focus=1;
+                game.guests.Clear();
+                game.guests.Add(new Customer{level=1,floor=1,phase=Phase.Cooking,dish=0,chef=0,time=3,patience=90});
+                Capture(dir+"/Cook"+u.id+".png");
+                game.guests[0].time=.32f;
+                Capture(dir+(u.skin==3?"/MealLeaf.png":"/Tray"+u.id+".png"));
+                game.Assign(h,false,Now);
+                // A stale service sprite in a save must follow the assigned hero after load.
+                game.staff[0].skin=(u.skin+1)%heroArt.Length;
+                game.Configure(game.rules);
+                if(game.staff[0].skin!=u.skin || Portrait(h.spec)!=Portrait(u))
+                    throw new Exception("Wrong server after rebinding: "+u.id);
+                game.staff[0].x=53;game.staff[0].job=1;game.staff[0].carrying=true;
+                game.guests[0].id=1;game.guests[0].phase=Phase.Serving;
+                Capture(dir+"/Service"+u.id+".png");game.Toggle(h,Now);
+                OpenStars();
+                for(int seed=1;seed<=64;seed++){
+                    run=new StarRun(game,h,new Random(seed));
+                    run.cards.levels[0]=run.cards.levels[1]=run.cards.levels[2]=1;
+                    run.cards.total=3;
+                    run.position=2;
+                    turn=run.Act(run.enemies.Find(run.Visible));
+                    if(turn!=null&&turn.cast!=null)break;
+                }
+                if(turn==null||turn.cast==null)throw new Exception("Missing cast: "+h.id);
+                arrival=0;
+                timeInTurn=AttackTime*.61f;
+                Capture(dir+"/Skill-"+u.id+".png");
+                if(Environment.GetEnvironmentVariable("ORBIT_RECORD_SKILLS")=="1"){
+                    for(int f=0;f<18;f++){
+                        timeInTurn=AttackTime*f/18;
+                        using(var b=new Bitmap(360,(int)height/2))
+                        using(var g=Graphics.FromImage(b)){
+                            Draw(g,.5f);
+                            b.Save(Path.Combine(dir,"Cast-"+u.id+"-"+f+".png"),System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                }
+                page=0;run=null;turn=null;
+                if(u.skin<3){
+                    OpenStars();
+                    run=new StarRun(game,h,new Random(1));
+                    turn=null;run.position=2;Strike(run.enemies[2]);
+                    for(int frame=0;frame<14;frame++){
+                        AdvanceDraw(.04f);
+                        Capture(dir+"/Attack"+u.role+"-"+frame.ToString("D2")+".png");
+                    }
+                    page=0;run=null;
+                }
+            }
+        }
+        // A deterministic animation reel uses real simulation ticks and never touches a player's save.
+        void RigDemo(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            for(int frame=0;frame<100;frame++)
+            using(var b=new Bitmap(660,440))
+            using(var g=Graphics.FromImage(b))
+            {
+                canvas=g;
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(19,39,64));
+                float t=frame*.01f;
+                for(int i=0;i<6;i++){
+                    int left=i%3*220,top=i/3*220;
+                    Box(left+5,top+5,210,210,i%2==0?Hex(0xb6eee7):Hex(0xffe7bc),22);
+                    Box(left+54,top+188,112,12,Tint(.12f,.11f,.23f,.16f),6);
+                }
+                PlayRig(10,"Toss",t*4%1,110,195,1);
+                PlayRig(11,"Stir",t*5%1,330,195,1);
+                PlayRig(12,"Chop",t*9%1,550,195,1);
+                PlayRig(8,"Carry",t*9%1,131,415,1,false,game.dishes[0].icon);
+                PlayRig(0,"Eat",t*3%1,330,415,1);
+                PlayRig(15,"Call",t*4%1,550,415,.61f);
+                b.Save(Path.Combine(dir,frame+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
+        void IdleDemo(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            for(int frame=0;frame<120;frame++)
+            using(var b=new Bitmap(720,432))
+            using(var g=Graphics.FromImage(b))
+            {
+                canvas=g;
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(24,39,58));
+                for(int i=0;i<6;i++){
+                    int left=i%3*240,top=i/3*216;
+                    Box(left+4,top+4,232,208,i%2==0?Hex(0xb6eee7):Hex(0xffe7bc),22);
+                    Box(left+62,top+184,116,12,Tint(.12f,.11f,.23f,.16f),6);
+                    int rig=new[]{10,11,12,0,8,14}[i];
+                    PlayRig(rig,i==4?"Hold":"Idle",(frame/120f+i*.381966f)%1,
+                        left+(i==4?151:120),top+191,i==5?.61f:1,false,i==4?game.dishes[0].icon:null);
+                }
+                b.Save(Path.Combine(dir,frame+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+        void IdleCast(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            using(var b=new Bitmap(1000,1000))
+            using(var g=Graphics.FromImage(b)){
+                canvas=g;
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(24,39,58));
+                for(int row=0;row<5;row++)for(int i=0;i<5;i++){
+                    int x=i*200+100,y=row*200+186;
+                    Box(x-97,y-183,194,194,(row+i)%2==0?Hex(0xb6eee7):Hex(0xffe7bc),18);
+                    float t=(i*.382f+row*.19f)%1;
+                    if(row==0 && i>=3)StarStaff(i,true,x,y,186,"Idle",t,null,false);
+                    else {
+                        int rig=row==0?10+i:row==1||row==2?5+i:row==3?i:13+i;
+                        PlayRig(rig,row==2?"Hold":"Idle",t,x+(row==2?20:0),y,row==4?.55f:.93f,
+                            false,row==2?game.dishes[0].icon:null);
+                    }
+                }
+                b.Save(Path.Combine(dir,"IdleCast.png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+        void InspectCast(string dir)
+        {
+            LoadCast();
+            foreach(int start in new[]{0,5,10,13})
+            using(var b=new Bitmap(start==10?1200:1000,start==10?600:150*cast.rigs[start].clips.Length))
+            using(var g=Graphics.FromImage(b))
+            {
+                g.Clear(Color.FromArgb(109,166,184));
+                canvas=g;
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                for(int i=0;i<(start==10?3:5);i++)
+                {
+                    var rig=cast.rigs[start+i];
+                    for(int j=0;j<rig.clips.Length;j++)
+                    {
+                        int col=start==10?j:i,row=start==10?i:j;
+                        
+                        float unit=start==13?.61f:1;
+                        if(start!=10)unit*=.78f;
+                        PlayRig(start+i,rig.clips[j].name,.48f,100+200*col,(row+1)*(start==10?200:150)-5,unit);
+                    }
+                }
+                b.Save(Path.Combine(dir,"Rig"+start+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
+        void ChefExpressions(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            for(int frame=0;frame<64;frame++){
+                using(var b=new Bitmap(720,420))
+                using(var g=Graphics.FromImage(b)){
+                    canvas=g;
+                    g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    g.Clear(Color.FromArgb(23,38,61));
+                    for(int i=0;i<6;i++){
+                        int x=i%3*240+120,y=i/3*210+193;
+                        Box(x-116,y-189,232,202,i%2==0?Hex(0xb6eee7):Hex(0xffe7bc),22);
+                        string clip=frame<32?"Stir":frame<48?"Plate":"Present";
+                        float phase=frame<32?frame/32f:(frame%16)/16f;
+                        string dish=frame<32?null:game.dishes[0].icon;
+                        if(i<3)PlayRig(10+i,clip,phase,x,y,1,false,dish);
+                        else StarStaff(i,true,x,y,182,clip,phase,dish,false);
+                    }
+                    b.Save(Path.Combine(dir,frame+".png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
+            }
+        }
+        void RecordMotion(string dir,bool kitchenOnly=false)
+        {
+            Directory.CreateDirectory(dir);
+            for(int frame=0;frame<120;frame++)
+            {
+                if(frame==0)
+                {
+                    game=new Diner { level=10, chefs=3, viewFloor=1, spawn=90 };
+                    Bind();
+                    for(int i=0;i<3;i++)
+                    {
+                        game.guests.Add(new Customer {id=i+1,seat=i,level=1,skin=i+2,dish=i,time=6.8f,seatedFor=.8f,phase=Phase.Eating});
+                        game.guests.Add(new Customer {id=i+4,seat=i,floor=2,level=2,skin=i,dish=i,time=game.dishes[i].cookSeconds*Diner.CookScale-i*4.6f,chef=i,phase=Phase.Cooking,patience=85});
+                    }
+                    game.staff.Add(new Server{floor=2});
+                }
+                if(!kitchenOnly && frame==60)
+                {
+                    game=new Diner {level=10,viewFloor=2,spawn=90};
+                    Bind();
+                    game.guests.Add(new Customer {id=1,seat=0,level=2,floor=2,x=12,skin=0,dish=0,phase=Phase.Serving,patience=50});
+                    game.guests.Add(new Customer {id=2,seat=1,level=2,floor=2,x=32,skin=1,dish=1,phase=Phase.Calling,patience=22});
+                    game.guests.Add(new Customer {id=3,seat=2,level=2,floor=2,x=52,skin=3,dish=2,phase=Phase.Eating,time=4});
+                    game.guests.Add(new Customer {id=4,seat=3,level=2,floor=2,x=91,skin=2,dish=3,phase=Phase.Arriving});
+                    game.staff.Add(new Server {skin=0,floor=2,job=1,x=91,carrying=true});
+                    game.staff.Add(new Server {skin=2,floor=2,job=2,x=80});
+                }
+                game.Step(.05f);
+                if(!kitchenOnly)game.Step(.05f);
+                using(var b=new Bitmap(360,640))
+                using(var g=Graphics.FromImage(b))
+                {
+                    Draw(g,.5f);
+                    b.Save(Path.Combine(dir,frame.ToString("D3")+".png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
+            }
+        }
+
+        sealed class Window : Form
+        {
+            public Window(){
+                DoubleBuffered=true;
+                Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            }
+        }
+        void Run(string[] args)
+        {
+            game=new Diner{viewFloor=1};
+            if(args.Length==2 && args[0]=="--journey"){RecordOpening(args[1]);return;}
+            if(args.Length==2 && (args[0]=="--flight"||args[0]=="--jets"))
+            {
+                game=new Diner{level=3,chefs=1,spawn=99,coins=879,sequence=1};
+                Bind();
+                game.guests.Add(new Customer{id=1,skin=2,level=1,seat=1,x=42,phase=Phase.Eating,time=7,seatedFor=.8f});
+                Directory.CreateDirectory(args[1]);
+                for(int i=0;i<80;i++)
+                {
+                    Capture(Path.Combine(args[1],i+".png"));
+                    if(args[0]=="--jets"){Fly(.04f);game.Step(.04f);}
+                    else{Fly(.1f);game.Step(.05f);game.Step(.05f);}
+                }
+                return;
+            }
+            if(args.Length==2 && args[0]=="--rig-demo") {Bind();RigDemo(args[1]);return;}
+            if(args.Length==2 && args[0]=="--idle-cast") {Bind();IdleCast(args[1]);return;}
+            if(args.Length==2 && args[0]=="--idle") {Bind();IdleDemo(args[1]);return;}
+            if(args.Length==2 && args[0]=="--cast") {InspectCast(args[1]);return;}
+            if(args.Length==2 && args[0]=="--chef-faces") {Bind();ChefExpressions(args[1]);return;}
+            if(args.Length==2 && args[0]=="--cooking") {RecordMotion(args[1],true);return;}
+            if(args.Length==2 && args[0]=="--motion") {RecordMotion(args[1]);return;}
+            if(args.Length==2 && args[0]=="--verify") {Bind();Verify(args[1]);return;}
+            game=ProgressFile.Load(path,Restore,null)??new Diner{viewFloor=1};
+            Bind();
+            game.Offline(Now);
+            ResumeKitchen();
+            if(game.pendingCoins+game.pendingXp>0) page=4;
+            ResumeChallenge();
+            Save();
+            float scale=Math.Min(1,(Screen.PrimaryScreen.WorkingArea.Height-70)/height);
+            var form=new Window { Text="宇宙厨房   ·   Cosmic Kitchen",ClientSize=new Size((int)(720*scale),(int)(height*scale)),FormBorderStyle=FormBorderStyle.FixedSingle,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen };
+            form.Paint+=(s,e)=>Draw(e.Graphics,scale);
+            float down=0;
+            bool drag=false;
+            form.MouseDown+=(s,e)=>{down=e.Y;drag=false;press=new PointF(e.X/scale,e.Y/scale);CookPointer(e.X/scale,e.Y/scale,true);form.Invalidate();};
+            form.MouseMove+=(s,e)=>{
+                if(holdingCook)CookPointer(e.X/scale,e.Y/scale,false);
+                if(e.Button!=MouseButtons.Left || Math.Abs(e.Y-down)<4) return;
+                drag=true;
+                press=null;
+                if(page==0 && focus==0) scroll+=(e.Y-down)/scale;
+                down=e.Y;
+            };
+            form.MouseUp+=(s,e)=>{
+                holdingCook=false;
+                if(!drag && press.HasValue && Math.Abs(e.X/scale-press.Value.X)<8) Click(e.X/scale,e.Y/scale);
+                press=null;
+                form.Invalidate();
+            };
+            form.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape && page!=4){if(page!=0) ClosePage();else focus=0;}};
+            form.MouseWheel+=(s,e)=>{if(page==0 && focus==0) scroll+=e.Delta;};
+            form.Deactivate+=(s,e)=>holdingCook=false;
+            form.FormClosing+=(s,e)=>Save();
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            var timer=new Timer { Interval=33 };
+            double elapsed=0, save=0;
+            timer.Tick+=(s,e)=>{
+                double dt=clock.Elapsed.TotalSeconds;
+                clock.Restart();
+                Fly((float)dt);
+                if(page!=4)
+                {
+                    AdvanceDraw((float)dt);
+                    elapsed+=Math.Min(.5,dt);
+                    while(elapsed>=.05){StepKitchen();elapsed-=.05;}
+                    tick=(float)elapsed;
+                    save+=dt;
+                    if(save>10){Save();save=0;}
+                }
+                form.Invalidate();
+            };
+            timer.Start();
+            Application.Run(form);
+        }
+        [STAThread] static int Main(string[] args)
+        {
+            try { new RestaurantMainScene().Run(args); return 0; }
+            catch(Exception e)
+            {
+                if(args.Length==2) File.WriteAllText(args[1]+"/PreviewCheck.txt",e.ToString());
+                else MessageBox.Show(e.Message,"宇宙厨房");
+                return 1;
+            }
+        }
+    }
+}

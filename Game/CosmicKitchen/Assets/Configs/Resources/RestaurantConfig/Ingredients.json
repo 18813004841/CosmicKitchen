@@ -1,6 +1,5 @@
 {
   "label": "食材库",
-  "icon": "Restaurant/HUD/Functions/Ingredients",
   "rows": [
     {"id": "lettuce", "label": "生菜", "salePrice": 2, "initialStock": 0, "icon": "Restaurant/Ingredients/lettuce", "unlockDishId": "salad"},
     {"id": "tomato", "label": "番茄", "salePrice": 2, "initialStock": 0, "icon": "Restaurant/Ingredients/tomato", "unlockDishId": "salad"},

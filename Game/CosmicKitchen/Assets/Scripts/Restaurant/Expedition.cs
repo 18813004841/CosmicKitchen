@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace CosmicKitchen
+{
+    [Serializable] public class UnitSpec
+    {
+        public string id,name;
+        public int skin,role,quality,cook,serve;
+        public bool boss,monster;
+    }
+    [Serializable] public class JobSpec
+    {
+        public string name;
+        public int reach,attack,armor,life,mobAttack,mobArmor,mobLife;
+        public float attackGrowth,armorGrowth,lifeGrowth;
+    }
+    [Serializable] public class SpawnSpec { public string id; public int row,column; }
+    [Serializable] public class DropSpec { public string id; public int rarity; }
+    [Serializable] public class StageSpec
+    {
+        public string boss;
+        public int gate,attack,armor,life,experience,low,high;
+        public SpawnSpec[] enemies;
+        public DropSpec[] pool;
+    }
+    [Serializable] public class Expedition
+    {
+        public int drawPrice,rankStep,levelCoins,levelXp,qualityBonus,rankBonus,mobXp,bossXp;
+        public int knownChance,dropChance,heal,stockAmount,loopGrowth,loopRolls;
+        public float efficiencyPerLevel,efficiencyPerRank;
+        public string[] qualityNames,biomes;
+        public int[] weights,points,rankCost,rarityWeights,required;
+        public JobSpec[] jobs;
+        public UnitSpec[] units;
+        public StageSpec[] stages;
+        public UnitSpec Unit(string id)=>Array.Find(units,x=>x.id==id);
+        public void Validate(Food[] foods)
+        {
+            Action<bool,string> check=(valid,item)=>{if(!valid)throw new ArgumentException("Expedition.json / "+item);};
+            check(drawPrice>0 && stages.Length==10 && jobs.Length==3 && biomes.Length==6 && qualityNames.Length==5,"catalog");
+            foreach(var a in new[]{weights,points,rarityWeights,required})
+                check(a.Length==5 && a.All(n=>n>0),"weights");
+            check(rankCost.Length>0 && rankCost.All(n=>n>0) && rankStep>0 && dropChance>0 && dropChance<=100 && knownChance>=0 && knownChance<=100,"rewards");
+            check(units.Any(u=>!u.boss&&!u.monster) && units.Select(u=>u.id).Distinct().Count()==units.Length,"units");
+            for(int i=0;i<units.Length;i++){
+                var u=units[i];
+                check(u.skin==i && u.role>=0 && u.role<3 && u.quality>=0 && u.quality<5 && u.cook>0 && u.serve>0,u.id);
+            }
+            var seen=new HashSet<string>();
+            var bosses=new HashSet<string>();
+            foreach(var s in stages){
+                check(Unit(s.boss)?.boss==true && bosses.Add(s.boss) && s.pool.Length==6 && s.low>0 && s.high>=s.low,s.boss);
+                var occupied=new HashSet<int>();
+                foreach(var e in s.enemies)check(Unit(e.id)!=null && e.row>=StarRun.Horizon && e.row<=s.gate+StarRun.Horizon-2 && e.column>=0 && e.column<5 && occupied.Add(e.row*5+e.column),s.boss+"/"+e.id);
+                foreach(var d in s.pool)check(d.rarity>=0 && d.rarity<5 && seen.Add(d.id) && foods.Any(f=>f.id==d.id && f.unlockDishId!="salad"),d.id);
+            }
+            check(foods.Count(f=>f.unlockDishId!="salad")==seen.Count,"pool coverage");
+        }
+        public static T Pick<T>(IEnumerable<T> items,Func<T,int> weight,Random rng)
+        {
+            var list=items.ToArray();
+            int r=rng.Next(list.Sum(weight));
+            foreach(var x in list)if((r-=weight(x))<0)return x;
+            throw new InvalidOperationException("Empty weighted pool");
+        }
+    }
+    public partial class Employee
+    {
+        public string id;
+        public int level=1,rank,points,experience;
+        [NonSerialized] public UnitSpec spec;
+        [NonSerialized] public Expedition rules;
+        internal int Cost=>rank<rules.rankCost.Length?rules.rankCost[rank]:rules.rankCost.Last()+rules.rankStep*(rank-rules.rankCost.Length+1);
+        public bool Locked=>level>=(rank+1)*10;
+        internal int CoinCost=>rules.levelCoins*level;
+        internal int XpCost=>rules.levelXp*(level+1);
+        public float Rate(bool kitchen)=>spec==null?1:((kitchen?spec.cook:spec.serve)+(level-1)*rules.efficiencyPerLevel+rank*rules.efficiencyPerRank)/100f;
+        public Fighter Stats()
+        {
+            var j=rules.jobs[spec.role];
+            float bonus=1+(spec.quality*rules.qualityBonus+rank*rules.rankBonus)/100f;
+            return new Fighter{unit=spec,hp=(int)((j.life+(level-1)*j.lifeGrowth)*bonus),
+                attack=(int)((j.attack+(level-1)*j.attackGrowth)*bonus),armor=(int)((j.armor+(level-1)*j.armorGrowth)*bonus)};
+        }
+    }
+    public partial class Diner
+    {
+        [NonSerialized] public Expedition rules;
+        [NonSerialized] public int gainedPoints;
+        public List<string> victories=new List<string>();
+        public List<CollectionEntry> collection=new List<CollectionEntry>();
+        public int bestStage;
+        public void Configure(Expedition data)
+        {
+            rules=data;
+            data.Validate(foods);
+            foreach(var h in roster)BindHero(h);
+        }
+        void BindHero(Employee h)
+        {
+            h.rules=rules;
+            h.spec=rules.Unit(h.id);
+            if(h.spec==null)return;
+            h.skin=h.spec.skin;
+            if(!h.chef && h.slot>=0 && h.slot<staff.Count)staff[h.slot].skin=h.skin;
+        }
+        public Employee Draw(Random rng=null)
+        {
+            if(coins<rules.drawPrice)return null;
+            rng=rng??new Random(Guid.NewGuid().GetHashCode());
+            var pool=rules.units.Where(u=>!u.monster && (!u.boss||victories.Contains(u.id))
+                && (roster.Count!=1 || roster[0].id!=u.id)).GroupBy(u=>u.quality).OrderBy(t=>t.Key);
+            var tier=Expedition.Pick(pool,t=>rules.weights[t.Key],rng).ToArray();
+            var unit=tier[rng.Next(tier.Length)];
+            coins-=rules.drawPrice;
+            var h=roster.Find(c=>c.id==unit.id);
+            gainedPoints=0;
+            if(h==null){
+                h=new Employee{id=unit.id,chef=unit.cook>=unit.serve};
+                BindHero(h);
+                roster.Add(h);
+            }else{
+                gainedPoints=rules.points[unit.quality];
+                h.points+=gainedPoints;
+            }
+            return h;
+        }
+        public bool Train(Employee h)
+        {
+            if(!roster.Contains(h))return false;
+            if(h.Locked){
+                if(h.points<h.Cost)return false;
+                h.points-=h.Cost;
+                h.rank++;
+            }else{
+                if(coins<h.CoinCost || h.experience<h.XpCost)return false;
+                coins-=h.CoinCost;
+                h.experience-=h.XpCost;
+                h.level++;
+            }
+            return true;
+        }
+        public bool Assign(Employee h,bool kitchen,long now)
+        {
+            if(!roster.Contains(h)||!CanDeploy(kitchen))return false;
+            if(h.slot>=0 && (h.chef==kitchen||!Toggle(h,now)))return false;
+            h.chef=kitchen;
+            return Toggle(h,now);
+        }
+        public int Cards(string id)=>collection.Find(c=>c.id==id)?.cards??0;
+    }
+    [Serializable] public class CollectionEntry { public string id; public int cards; }
+    [Serializable] public class Fighter
+    {
+        [NonSerialized] public UnitSpec unit;
+        public string unitId;
+        public int burn,poison,mark,link,weak,barrier,age,kind;
+        public string label;
+        public bool spread;
+        public int aftershock,fracture;
+        public int attack,armor,hp,row,column;
+        public bool boss;
+        public int Damage(Fighter target)=>Math.Max(1,attack-target.armor);
+    }
+}

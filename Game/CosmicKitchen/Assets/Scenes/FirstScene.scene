@@ -235,7 +235,7 @@ Camera:
   near clip plane: 0.3
   far clip plane: 1000
   field of view: 60
-  orthographic: 0
+  orthographic: 1
   orthographic size: 5
   m_Depth: -1
   m_CullingMask:
@@ -308,4 +308,3 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1ee74e67058c4bbd95f6542f2a07e171, type: 3}
   m_Name:
   m_EditorClassIdentifier:
-  loadingPrefab: {fileID: 114001, guid: bb93c84520ca49548cdd04949e350cdb, type: 3}

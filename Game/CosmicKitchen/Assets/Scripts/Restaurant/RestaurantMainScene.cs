@@ -1,236 +1,154 @@
-using QFramework;
+using System;
+using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace CosmicKitchen
 {
-    public sealed class RestaurantMainScene : MonoBehaviour, IController
+    // Rendering is a projection of one simulation. No floor owns a timer or an order.
+    public sealed partial class RestaurantMainScene : MonoBehaviour
     {
-        internal const string ScenePath = "Assets/Scenes/MainScene.scene";
-        private Camera sceneCamera;
-        private Font ownedFont;
-        private UserDataModel user;
-        private RestaurantHud hud;
-        private RestaurantCharacterManager characters;
-        private RestaurantOrders orders;
-        private RectTransform header;
-        private CanvasGroup headerControls;
-        private Canvas uiCanvas;
-        private DiningExpansion diningExpansion;
-        private bool restarting;
-        private bool paused;
-        private bool gameOver;
-        private float timeScaleBeforePause;
-        private bool checkAutoShopping = true;
-        private System.Action resizeRoom;
+        Diner game;
+        Font font;
+        readonly Dictionary<string, Texture2D> art = new Dictionary<string, Texture2D>();
+        string path;
+        long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        float tick, sinceSave;
+        bool paused, saveError;
+        float scale, height, left, bottom;
+        Vector2 down;
+        bool dragged, pressed;
 
-        public IArchitecture GetArchitecture() => KitchenArchitecture.Interface;
-
-        private void Start()
+        void Awake()
         {
-            var configuration = this.GetUtility<RestaurantConfiguration>();
-            configuration.Validate();
-            user = this.GetModel<UserDataModel>();
+            StartFeedback();
+            font = Font.CreateDynamicFontFromOSFont(new[] { "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans CJK", "Droid Sans Fallback" }, 36);
+            if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            SetupView();
+            bool smoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-starSmoke")>=0;
+            path = smoke ? Path.Combine(Application.temporaryCachePath,"star-test-"+Guid.NewGuid().ToString("N")+".json")
+                         : Path.Combine(Application.persistentDataPath, "orbit-v2.json");
+            game = Read(path) ?? new Diner{viewFloor=1};
+            var recipes = JsonUtility.FromJson<RecipeBook>(Resources.Load<TextAsset>("RestaurantConfig/Menu").text);
+            var pantry = JsonUtility.FromJson<Pantry>(Resources.Load<TextAsset>("RestaurantConfig/Ingredients").text);
+            game.Bind(recipes.rows, pantry.rows);
+            game.Configure(JsonUtility.FromJson<Expedition>(Resources.Load<TextAsset>("RestaurantConfig/Expedition").text));
+            game.Offline(Now);
+            ResumeKitchen();
+            if (game.pendingCoins + game.pendingXp > 0) page = 4;
+            ResumeChallenge();
+            Save();
+            if(smoke)StartCoroutine(StarSmoke());
+        }
 
-            sceneCamera = new GameObject("Restaurant Camera", typeof(Camera), typeof(AudioListener))
-                .GetComponent<Camera>();
-            sceneCamera.tag = "MainCamera";
-            sceneCamera.transform.SetParent(transform, false);
-            sceneCamera.transform.localPosition = new Vector3(0, 0, -10f);
-            sceneCamera.orthographic = true;
-            sceneCamera.clearFlags = CameraClearFlags.SolidColor;
-            sceneCamera.backgroundColor = new Color32(19, 8, 18, 255);
-            FitCamera();
-
-            var room = new GameObject("Restaurant and Kitchen").transform;
-            room.SetParent(transform, false);
-            var scene = configuration.Read<SceneTable>("Restaurant");
-            var diningTable = user.Dining;
-            var routes = new RestaurantRouteManager(diningTable, scene.counter);
-            resizeRoom = RestaurantWorld.Build(room, scene, routes);
-
-            var dining = new GameObject("Dining Areas").transform;
-            dining.SetParent(transform, false);
-            if (EventSystem.current == null)
-            {
-                var events = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
-                events.transform.SetParent(transform, false);
+        // Opt-in packaged-player smoke test, isolated from player saves.
+        System.Collections.IEnumerator StarSmoke()
+        {
+            yield return null;
+            OpenStars();
+            chosen=game.Draw(new System.Random(2));
+            game.Assign(chosen,true,Now);
+            yield return null;
+            run=new StarRun(game,chosen,new System.Random(13));
+            chosen=null;
+            for(int i=0;i<run.Level.gate+30&&!run.waiting&&!run.ended;i++){
+                yield return null;
+                if(run.Choosing)run.SimulateAction();else Strike(run.enemies.Find(run.Visible));
+                yield return null;
+                AdvanceStars(5);
             }
-
-            var canvas = new GameObject("Restaurant UI", typeof(RectTransform), typeof(Canvas),
-                typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvas.transform.SetParent(transform, false);
-            uiCanvas = canvas.GetComponent<Canvas>();
-            uiCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvas.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = ScreenLayout.PortraitSize;
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-
-            ownedFont = Font.CreateDynamicFontFromOSFont(
-                new[] { "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans CJK", "Droid Sans Fallback" }, 30);
-            var font = ownedFont != null ? ownedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            var viewport = RestaurantUi.Rect(canvas.transform, "Portrait Layout", ScreenLayout.PortraitSize * .5f,
-                ScreenLayout.PortraitSize);
-            header = RestaurantUi.Rect(viewport, "Safe Area Header", new Vector2(540, 100), new Vector2(1080, 200));
-            headerControls = header.gameObject.AddComponent<CanvasGroup>();
-
-            var orderLayout = configuration.Read<OrdersTable>("Orders");
-            characters = new RestaurantCharacterManager(transform, routes,
-                configuration.Read<RestaurantCharacterTable>("Characters"), diningTable, scene, user,
-                orderLayout.background, font);
-            hud = new RestaurantHud(viewport, header, configuration, user, font, characters, TryRestart,
-                () => paused, SetPaused);
-            var seatCount = 0;
-            foreach (var area in diningTable.rows)
-                seatCount += area.chairOffsets.Length;
-            orders = new RestaurantOrders(viewport, orderLayout, font, seatCount, hud.InspectOrder);
-            characters.OrdersChanged += RefreshOrders;
-            diningExpansion = new DiningExpansion(dining, viewport, sceneCamera, user, font, hud.ShowDiningPurchase);
-            user.Changed += RefreshUser;
-            RefreshUser();
-        }
-
-        private void Update()
-        {
-            if (hud == null || restarting || paused)
-                return;
-
-            user.AdvanceClock(Time.deltaTime);
-            if (checkAutoShopping)
-            {
-                checkAutoShopping = false;
-                user.ReplenishIfShort();
+            yield return null;
+            var saved=Read(path);
+            if(saved==null||saved.victories.Count!=1||saved.roster[0].experience!=run.owner.experience || run.owner.experience<run.earned||!run.waiting){
+                Debug.LogError("STAR SMOKE FAILED");
+                Application.Quit(1);
+                yield break;
             }
-            hud.ShowClock(user.ClockMinute);
-            characters.Tick();
-            if (gameOver)
-                return;
-            orders.Tick();
-            hud.TickCooking();
+            Debug.Log("STAR SMOKE PASS "+run.owner.id+" "+run.earned+" "+run.hero.hp);
+            Application.Quit();
         }
 
-        private void LateUpdate()
+        Diner Read(string file)=>ProgressFile.Load(file,JsonUtility.FromJson<Diner>,message=>Debug.LogWarning(message));
+
+        void Save()
         {
-            FitCamera();
-            if (header != null && Screen.width > 0 && Screen.height > 0)
-            {
-                var safe = ScreenLayout.SafeCanvasRect(uiCanvas);
-                ScreenLayout.Fit(header, safe, alignTop: true);
-                hud?.FitScreen(safe);
-                orders?.FitScreen(safe);
-            }
-            hud?.PositionClock(sceneCamera);
-            diningExpansion?.PositionMarkers();
-        }
-
-        private void RefreshUser()
-        {
-            checkAutoShopping = true;
-            characters.RefreshStaff();
-            characters.RefreshProsperity();
-            diningExpansion.Refresh();
-            hud.RefreshUser();
-            hud.ShowProsperity(characters.Prosperity);
-            hud.ShowServiceStatus();
-            RefreshOrders();
-            if (!gameOver && user.Coins < 0)
-            {
-                gameOver = true;
-                SetPaused(true);
-                hud.ShowGameOver();
-            }
-        }
-
-        private void RefreshOrders() => orders.Refresh(characters.Orders, user);
-
-        private void FitCamera()
-        {
-            if (sceneCamera == null || Screen.width == 0 || Screen.height == 0)
-                return;
-
-            var aspect = (float)Screen.width / Screen.height;
-            var topInset = Mathf.Max(0f, Screen.height - ScreenLayout.SafeArea.yMax)
-                * RestaurantWorld.DesignWidth / Screen.width;
-            if (RestaurantWorld.ConfigureViewport(aspect, topInset))
-                resizeRoom?.Invoke();
-            sceneCamera.orthographicSize = .5f * Mathf.Max(RestaurantWorld.Height, RestaurantWorld.Width / aspect);
-            sceneCamera.transform.localPosition = new Vector3(0f, RestaurantWorld.CameraCenterY, -10f);
-        }
-
-        private void OnDestroy()
-        {
-            SetPaused(false);
-            if (user != null && hud != null)
-            {
-                user.Changed -= RefreshUser;
-                characters.OrdersChanged -= RefreshOrders;
-                if (restarting)
-                    user.ResetProgress();
-                else
-                {
-                    characters.CancelPlayerCooking(characters.PlayerOrder);
-                    user.SaveClock();
-                }
-            }
-
-            if (ownedFont != null)
-                Destroy(ownedFont);
-        }
-
-        private void OnApplicationPause(bool paused)
-        {
-            if (paused && hud != null && !restarting)
-                user.SaveClock();
-        }
-
-        private void SetPaused(bool value)
-        {
-            if (paused == value)
-                return;
-            paused = value;
-            if (headerControls != null)
-                headerControls.interactable = !paused;
-            if (paused)
-            {
-                timeScaleBeforePause = Time.timeScale;
-                Time.timeScale = 0f;
-            }
-            else
-                Time.timeScale = timeScaleBeforePause;
-        }
-
-        private bool TryRestart()
-        {
-            if (restarting)
-                return false;
+            if (game == null || paused) return;
+            CheckpointRun();
+            game.Payroll(Now);
+            game.savedAt = Math.Max(game.savedAt, Now);
+            sinceSave = 0;
             try
             {
-                restarting = SceneManager.LoadSceneAsync(GameStartup.ScenePath, LoadSceneMode.Single) != null;
-                return restarting;
+                ProgressFile.Write(path, JsonUtility.ToJson(game));
+                saveError = false;
             }
-            catch (System.Exception exception)
-            {
-                Debug.LogException(exception, this);
-                return false;
-            }
+            catch (Exception e) { Debug.LogError(e); saveError = true; }
         }
 
-#if UNITY_EDITOR
-        [ContextMenu("Save alternate portrait and add one coin")]
-        private void VerifyUserSave()
+        void OnApplicationPause(bool value)
         {
-            if (!Application.isPlaying)
-                return;
-
-            var model = this.GetModel<UserDataModel>();
-            var config = this.GetUtility<RestaurantConfiguration>();
-            var defaultPortrait = config.Read<HudAvatar>("Avatar").portrait;
-            var alternate = config.Read<HudFunction>("Staff").icon;
-            model.Save(model.Portrait == defaultPortrait ? alternate : defaultPortrait, checked(model.Coins + 1));
+            if (game == null || paused == value) return;
+            if (value) { holdingCook=pressed=false; if(holdTarget)holdTarget.Release(); Save(); paused = true; }
+            else
+            {
+                paused = false;
+                game.Offline(Now);
+                if (run==null && game.pendingCoins + game.pendingXp > 0) page = 4;
+                Save();
+            }
         }
-#endif
+        void OnApplicationFocus(bool active)
+        {
+            if(!active)holdingCook=pressed=false;
+        }
+        void OnApplicationQuit() => Save();
+
+        void Update()
+        {
+            if (paused || game == null) return;
+            UpdateMusic();
+            var safe = Screen.safeArea;
+            scale = Mathf.Min(safe.width / 720f, safe.height / 1040f);
+            if (scale <= 0) return;
+            viewportHeight = Screen.height;
+            topInset = (viewportHeight-safe.yMax)/scale;
+            BottomInset = safe.yMin/scale;
+            height = safe.height / scale;
+            left = safe.center.x - scale * 360;
+            bottom = height - 168;
+            Vector2 point = new Vector2((Input.mousePosition.x - left) / scale, (safe.yMax - Input.mousePosition.y) / scale);
+            if (Input.GetMouseButtonDown(0))
+            {
+                down = point;
+                pressed = true;
+                dragged = false;
+            }
+            if (pressed && Input.GetMouseButton(0) && (point - down).magnitude > 8)
+            {
+                dragged = true;
+                if (page == 0 && focus == 0) { scroll += point.y - down.y; down = point; }
+            }
+            if (pressed && Input.GetMouseButtonUp(0))
+            {
+                pressed = false;
+
+            }
+            if (page == 0 && focus == 0) scroll += Input.mouseScrollDelta.y * 90;
+            if (Input.GetKeyDown(KeyCode.Escape) && page != 4)
+            {
+                if (page != 0) ClosePage();
+                else focus = 0;
+            }
+            Fly(Time.unscaledDeltaTime);
+            if (page == 4) return;
+            AdvanceDraw(Time.unscaledDeltaTime);
+            tick += Time.deltaTime;
+            while (tick >= .05f) { StepKitchen(); tick -= .05f; }
+            sinceSave += Time.unscaledDeltaTime;
+            if (sinceSave > 10) Save();
+        }
+
+        static Color Tint(float r,float g,float b,float a) => new Color(r,g,b,a);
+        static Color Hex(uint value) => new Color32((byte)(value >> 16), (byte)(value >> 8), (byte)value, 255);
     }
 }

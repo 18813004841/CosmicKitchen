@@ -1,0 +1,599 @@
+using System;
+using System.Linq;
+#if ORBIT_DESKTOP
+using Color=System.Drawing.Color;
+#else
+using UnityEngine;
+#endif
+namespace CosmicKitchen
+{
+    public sealed partial class RestaurantMainScene
+    {
+#if !ORBIT_DESKTOP
+        readonly System.Collections.Generic.List<SpriteRenderer> starSprites=new System.Collections.Generic.List<SpriteRenderer>();
+        int activeSprites;
+        void FinishStarStaff()
+        {
+            for(int i=activeSprites;i<starSprites.Count;i++)starSprites[i].enabled=false;
+            activeSprites=0;
+        }
+#endif
+        void StarPart(string asset,float x,float y,float size,float angle,bool flip,bool chef,int layer)
+        {
+#if ORBIT_DESKTOP
+            var old=canvas.Save();
+            canvas.TranslateTransform(x,y);
+            canvas.RotateTransform(angle);
+            canvas.ScaleTransform(flip?-1:1,1);
+            Image(asset,0,-size/2,size,size);
+            canvas.Restore(old);
+#else
+            if(activeSprites==starSprites.Count)starSprites.Add(new GameObject("StarCrew").AddComponent<SpriteRenderer>());
+            var sr=starSprites[activeSprites++];
+            sr.enabled=true;
+            sr.transform.SetParent(chef?currentFloor.chefs:currentFloor.servers,false);
+            sr.sprite=DishSprite(asset);
+            sr.sortingOrder=(chef?20:80)+layer;
+            sr.flipX=flip;
+            float ratio=size*.01f/Math.Max(sr.sprite.bounds.size.x,sr.sprite.bounds.size.y);
+            sr.transform.localPosition=new Vector3(x,currentFloor.top-y,0)*.01f;
+            sr.transform.localScale=new Vector3(ratio,ratio,1);
+            sr.transform.localRotation=Quaternion.Euler(0,0,-angle);
+#endif
+        }
+        void StarStaff(int skin,bool chef,float x,float feet,float size,string clip,float phase,string dish,bool mirror)
+        {
+            float wave=(float)Math.Sin(phase*2*Math.PI);
+            bool idle=clip=="Idle"||clip=="Hold";
+            bool toss=clip=="Toss",stir=clip=="Stir",chop=clip=="Chop";
+            float Pulse(float center,float width){
+                float u=(phase-center)/width;
+                float v=Math.Max(0,1-u*u);
+                return v*v;
+            }
+            float snap=toss?Pulse(.375f,.16f):0;
+            float load=toss?Pulse(.2f,.19f)+Pulse(.75f,.16f):0;
+            float strike=chop?Pulse(.56f,.19f):0;
+            // The single-sprite crew breathe about the bottom edge, without rocking.
+            float breath=idle?(float)Math.Pow(Math.Sin(phase*2*Math.PI),2)*(.88f+.12f*wave):0;
+            if(idle)size*=1+.008f*breath;
+            float drive=stir?.72f*Pulse(.18f,.085f)+Pulse(.665f,.10f):0;
+            float raise=stir?.56f*Pulse(.09f,.09f)+Pulse(.54f,.13f)+.42f*Pulse(.805f,.115f):0;
+            float lean=stir?2*drive-2.5f*raise:idle?0:chef?3*wave+3*load-5*snap:4*wave;
+            float y=feet-size*(.5f+(idle?0:chef?.012f:.026f)*wave*wave+.03f*snap-.017f*(load+strike));
+            if(stir){
+                y+=size*(.049f*drive-.038f*raise);
+                x+=size*(.012f*raise-.008f*drive);
+            }
+            StarPart(Portrait(skin),x,y,size,lean,mirror,chef,0);
+            string expression=chef?CookFace(skin,clip):null;
+            if(expression!=null)StarPart(expression,x,y,size,lean,mirror,true,1);
+            if(chef&&skin>=5)StarPart("Stars/Toque",x+size*lean*.0068f,y-size*.39f,size*.47f,idle?.35f*wave:lean-2*wave,false,true,2);
+            if(idle&&dish==null)return;
+            float side=mirror?1:-1;
+            if(chef&&dish==null){
+                float panX=x+size*(-.095f+.02f*wave-.035f*snap);
+                float panY=feet-size*(.315f+.04f*snap-.02f*load+.048f*raise-.021f*drive);
+                float tilt=12*snap-6*load+2*wave+9*raise-6*drive;
+                float u=(phase-.375f)/.375f;
+                float flight=toss?Math.Max(0,4*u*(1-u)):0;
+                StarPart(chop?"Stars/Tray":"Stars/Pan",panX,panY,size*.55f,chop?0:tilt,false,true,2);
+                StarPart("Stars/Ingredients",panX+size*(-.04f-.07f*flight+(stir?.04f*wave:0)),
+                    panY-size*(.055f+.15f*flight),size*.17f,tilt-24*flight,false,true,3);
+                StarPart("Stars/Spatula",panX+size*(.05f+(stir?.04f*wave:0)),
+                    panY-size*(.09f+.045f*flight+(chop?.065f*(1-strike):0)),size*.24f,
+                    -22+wave*12+strike*18+20*drive-15*raise,true,true,4);
+                return;
+            }
+            float hand=chef?x:x+side*size*.2f;
+            float trayY=feet-size*(.305f+(clip=="Present"?.05f*Pulse(.58f,.42f):0));
+            StarPart("Stars/Tray",hand,trayY,size*.55f,0,mirror,chef,2);
+            if(dish!=null)StarPart(dish,hand,trayY-size*.1f,size*.26f,0,false,chef,3);
+        }
+        Employee chosen;
+        bool selecting;
+        StarRun run;
+        Turn turn;
+        float timeInTurn,showTime,arrival;
+        int notice;
+        bool manualNotice;
+        static readonly Color[] tiers={Hex(0xe6f0ff),Hex(0x58f3ae),Hex(0x61cbff),Hex(0xc190ff),Hex(0xffb341)};
+        bool resumePrompt,leavePrompt;
+        void CheckpointRun()
+        {
+            game.challenge=run?.Capture(turn,departureCoins,departureCount,departureMissed);
+        }
+        void ResumeChallenge()
+        {
+            var c=game.challenge;
+            if(c==null||c.version==0)return;
+            run=StarRun.Restore(game);
+            if(run==null){
+                kitchenMessage="挑战记录无法恢复，餐厅进度已保留";
+                messageTime=6;return;
+            }
+            departureCoins=c.coins;departureCount=c.completed;departureMissed=c.missed;
+            turn=c.waiting?new Turn{victory=true,newBoss=c.first,healed=c.healed,loot=c.loot}:null;
+            page=1;resumePrompt=true;timeInTurn=10;showTime=2;
+        }
+        void OpenStars(){OpenCrew(0);selecting=true;shipment=StarRun.Recommend(game);}
+        int departureCoins, departureMissed, departureCount;
+        void ReturnToKitchen()
+        {
+            if(saveError){Save();return;}
+            if(run!=null&&!run.ended){
+                run.ended=true;
+                Save();
+                if(saveError)return;
+            }
+            int net=game.coins-departureCoins;
+            kitchenMessage=$"营业 {game.completed-departureCount} 单  ·  净额 {net:+0;-0;0}  ·  超时 {game.missed-departureMissed}";
+            int next=game.AvailableRecipe();
+            if(next>=0)kitchenMessage+="  ·  可上架 "+game.dishes[next].label;
+            messageTime=4;
+            run=null;turn=null;chosen=null;selecting=false;
+            page=game.pendingCoins+game.pendingXp>0?4:0;
+            focus=1;
+            Save();
+        }
+        void LeaveStars(){
+            if(saveError){Save();return;}
+            if(Playing)return;
+            if(!run.ended){leavePrompt=!leavePrompt;return;}
+            ReturnToKitchen();
+        }
+        void HeroPage()
+        {
+            var h=chosen;
+            var u=h.spec;
+            var a=h.Stats();
+            float y=(height-980)/2;
+            Box(0,0,720,height,Tint(.03f,.04f,.14f,.87f));
+            Box(32,y,656,980,Ink,42);
+            Box(40,y+8,640,964,Paper,36);
+            Box(49,y+16,622,309,Navy,29);
+            Button(70,y+39,100,52,"返回",Mint,ClosePage,21);
+            Wallet(457,y+38,192,56);
+            Image(Portrait(u),360,y+22,226,212);
+            Text(55,y+217,610,52,u.name+"  ·  "+game.rules.jobs[u.role].name,33,Cream);
+            Text(55,y+268,610,44,game.rules.qualityNames[u.quality]+"     Lv."+h.level+"     "+h.rank+" 阶",24,tiers[u.quality]);
+            Text(56,y+337,608,61,$"攻击 {a.attack}       防御 {a.armor}       生命 {a.hp}",26,Ink);
+            if(!selecting){
+            Card(68,y+409,584,151);
+            Text(88,y+418,540,53,$"个人经验 {h.experience}     专属点数 {h.points}",23,Ink);
+            string label=h.Locked?"升阶  ·  "+h.Cost+" 点":"升级  ·  "+h.CoinCost+" 金币  +  "+h.XpCost+" 经验";
+            bool ok=h.Locked?h.points>=h.Cost:game.coins>=h.CoinCost&&h.experience>=h.XpCost;
+            Button(89,y+477,542,59,label,Gold,ok?()=>{if(game.Train(h))Save();}:(Action)null,22);
+            Text(55,y+577,610,44,$"烹饪效率 {h.Rate(true)*100:0.#}%       服务效率 {h.Rate(false)*100:0.#}%",22,Sea);
+            }
+            for(int i=0;i<3;i++){
+                float top=y+(selecting?413:633)+i*(selecting?126:102);
+                var art=Art.Heroes[h.id][i];
+                SkillIcon(h.id,i,105,top+43,69);
+                Text(151,top,499,36,art.name+"  ·  "+(i==0?"主攻":"辅助")+(h.rank<i?"  升至 "+i+" 阶解锁":"  已开放"),22,h.rank<i?Slate:Sea,true);
+                SkillDescription(art.effect,151,top+36,499,26,27,18);
+            }
+            if(!selecting)return;
+            Button(90,y+838,540,84,routeChoice==2?"出发  ·  食材补给":"出发  ·  无限星球",Gold,()=>{
+                departureCoins=game.coins;departureCount=game.completed;departureMissed=game.missed;
+                run=new StarRun(game,h,new System.Random(Guid.NewGuid().GetHashCode()),routeChoice==2?shipment:null);
+                turn=null;arrival=.48f;chosen=null;Save();
+            },30,Symbol.Rocket);
+            Text(50,y+931,620,34,"出战期间餐厅照常营业",18,Sea);
+        }
+
+        float AttackTime=>turn==null||turn.target==null?0:turn.cast!=null?.68f:turn.passive!=null?.46f:.36f;
+        float Duration=>turn==null?0:AttackTime+turn.attacks.Count*.38f+.36f;
+        bool Playing=>timeInTurn<Duration;
+        bool Entering=>arrival>0;
+        void Strike(Fighter target)
+        {
+            if(run==null||Entering||Playing||saveError||run.waiting||run.ended)return;
+            var result=run.Act(target);
+            if(result==null)return;
+            turn=result;timeInTurn=showTime=0;notice=0;manualNotice=false;
+            Save();
+            if(turn.loot.Count>1)turn.loot=turn.loot.OrderByDescending(item=>item.unlocked||item.first).ThenByDescending(item=>item.rarity).ToList();
+        }
+        void AdvanceStars(float dt)
+        {
+            if(run==null||saveError||resumePrompt||leavePrompt)return;
+            arrival=Math.Max(0,arrival-dt);
+            timeInTurn+=dt;
+            if(!Playing&&!run.Choosing){
+                // Resolve empty stretches automatically. Never spend a turn with a target in range.
+                if(!Entering && !run.ended && !run.waiting && !run.enemies.Exists(run.Visible) &&
+                    timeInTurn-Duration>.45f){ Strike(null); return; }
+                float old=showTime;
+                showTime+=dt;
+                if(old<1.7f&&showTime>=1.7f&&turn!=null&&notice+1<turn.loot.Count&&!manualNotice){
+                    var next=turn.loot[notice+1];
+                    if(next.first||next.unlocked){notice++;showTime=0;}
+                }
+            }
+        }
+        const float TopBar=104, BottomBar=144, CellWidth=132;
+        float Pitch=>(height-TopBar-BottomBar)/(StarRun.Horizon+1);
+        float BoardY=>TopBar+Pitch/2;
+        bool Sharing=>run.enemies.Exists(e=>e.hp>0 && e.column==2 && e.row==run.position);
+        float X(Fighter f)=>f==run.hero?(Sharing?395:360):360+(f.column-2)*CellWidth-(f.column==2&&f.row==run.position?35:0);
+        float Y(Fighter f)=>BoardY+Pitch*(StarRun.Horizon-(f==run.hero?0:f.row-run.position));
+        float CardWidth=>Math.Min(121,(Pitch-13)/1.38f);
+        void UnitCard(Fighter f,float x,float y,float size,bool danger)
+        {
+            var u=f.unit;
+            bool mine=f==run.hero;
+            float h=size*1.38f,l=x-size/2,t=y-h/2;
+            float band=h*.17f;
+            Color edge=mine?Mint:f.boss||f.kind>0?Gold:Hex(0xff736c);
+            if(danger){
+                float pulse=5+3*(float)Math.Sin(flightSeconds*8);
+                Box(l-pulse,t-pulse,size+2*pulse,h+2*pulse,Hex(0xff385c),19);
+            }
+            Box(l-2,t-2,size+4,h+8,Ink,15);
+            Box(l,t,size,h,edge,14);
+            Box(l+4,t+4,size-8,h-8,Ink,11);
+            Region("Stars/CardSky",l+5,t+band,size-10,h-2*band,0,0,1,1);
+            if(f.kind==1)Icon(Symbol.Star,x,y,size*.6f);
+            else if(u.skin<5)Region(Portrait(u),x-size*.43f,y-size*.416f,size*.86f,size*.86f,.17f,.07f,.66f,.66f);
+            else Image(Portrait(u),x,y-size*.435f,size*.91f,size*.87f);
+            Box(l+4,t+3,size-8,band,Paper,9);
+            string name=f.kind==0?u.name:f.label;
+            Text(l,t+2,size,band,name,(int)Math.Min(size*.157f,(size-10)/name.Length),Ink);
+            string status=f.kind==1?"点破":f.kind==2?"召唤":f.barrier>0?"盾 "+f.barrier:f.burn>0?"灼烧":f.poison>0?"中毒":f.link>0?"连线":f.mark>0?"标记":mine&&run.cards.shield>0?"盾 "+run.cards.shield:mine&&run.cards.steam>0?"蒸汽":"";
+            if(status.Length>0){
+                Box(x-35,t+h-band-31,70,27,Ink,9);
+                Text(x-35,t+h-band-31,70,27,status,16,f.kind>0?Gold:Mint);
+            }
+            float stats=t+h-band-4;
+            int font=Math.Max(10,(int)(size*(f.hp>999?.111f:.151f)));
+            Text(l,stats,size/3,band,f.attack.ToString(),font,Gold);
+            Text(l+size/3,stats,size/3,band,f.armor.ToString(),font,Mint);
+            Text(l+size*.63f,stats,size*.36f,band,f.hp.ToString(),font,Pink);
+            float badge=Math.Min(44,size*.3f),bx=l+5,by=t+band+4;
+            Box(bx,by,badge,badge,tiers[u.quality],badge/2);
+            Image("Stars/Role"+u.role,bx+badge/2,by+1,badge-2,badge-2);
+            if(mine){
+                float d=size*.274f;
+                for(int slot=0;slot<3;slot++){
+                    if(run.cards.levels[slot]==0)continue;
+                    SkillIcon(run.owner.id,slot,l+size-d*.36f,by+d*(slot+.5f),d);
+                }
+            }
+            if(!mine&&!run.Choosing&&!Entering&&!Playing&&!run.ended&&!run.waiting&&!saveError)HitBox(l,t,size,h,()=>Strike(f));
+        }
+
+        void DrawRoute(float shift)
+        {
+            // Derive texture choice from world coordinates to keep cracks and stones
+            // attached to the same piece of ground throughout the scroll.
+            for(int r=-1;r<=StarRun.Horizon+1;r++){
+                float top=TopBar+(StarRun.Horizon-r)*Pitch-shift;
+                if(top>=height||top+Pitch<=0)continue;
+                for(int k=0;k<5;k++){
+                    uint hash=unchecked((uint)((run.position+r)*73856093 ^ (k+1)*19349663));
+                    int tile=(int)((hash^(hash>>9)^(hash>>15))&3);
+                    Region("Stars/Tile"+run.biome+(tile==0?"":"_"+tile),30+k*CellWidth,top,CellWidth+.25f,Pitch+.5f,0,0,1,1);
+                }
+            }
+        }
+        void RouteHeader()
+        {
+            var s=run;
+            Box(0,0,720,TopBar,Ink);
+            Button(19,22,108,55,"退出",Pink,LeaveStars,22);
+            Text(130,5,460,47,s.Warning!=""?s.Warning:s.Supply?"补给 · "+game.rules.biomes[s.biome]:game.rules.biomes[s.biome],s.Warning!=""?21:29,Gold);
+            Text(124,50,472,38,s.Supply?$"食材补给    {s.stage} / 3 关   ·   回合 {s.round}":$"第 {s.Cycle+1} 轮   /   第 {s.stage} 关   /   回合 {s.round}",20,Cream);
+            int incoming=s.IncomingSkill;
+            Text(574,14,142,35,incoming>0?"技能伤害":"首领距离",17,Muted);
+            Text(574,46,142,34,incoming>0?"预计 "+incoming:s.Blocked?"已到达":(s.Level.gate-s.position)+" 格",21,incoming>0?Pink:Mint);
+            Box(30,94,660,6,Navy,3);
+            Box(30,94,660f*s.position/s.Level.gate,6,Gold,3);
+        }
+        // Keep in sync with Tools/SkillArt.mjs. Each row owns three consecutive icons.
+        static readonly string[] skillRows={"Yan","Bobo","Meteor","Lava","Crystal","Core","Jinjin","Orbit","Aurora","Galaxy","Luma","AuntGu","Spore","Tide","Void"};
+        void SkillIcon(string id,int slot,float x,float y,float d)
+        {
+            int i=slot<3?Array.IndexOf(skillRows,id)*3+slot:45+slot-3;
+            Region("Stars/SkillIcons",x-d/2,y-d/2,d,d,(i%8)/8f,(i/8)/8f,1f/8,1f/8);
+        }
+        void SkillDescription(string text,float x,float y,float width,int columns,int spacing,int fontSize)
+        {
+            for(int i=0;i<text.Length;y+=spacing){
+                int count=Math.Min(columns,text.Length-i);
+                if(i+count<text.Length&&"，。、；：".Contains(text[i+count].ToString()))count--;
+                Text(x,y,width,spacing,text.Substring(i,count),fontSize,Ink,true);
+                i+=count;
+            }
+        }
+        void Spark(int row,int frame,float x,float y,float d)
+        {
+            Region("Stars/SkillHits",x-d/2,y-d/2,d,d,frame/8f,row/16f,1f/8,1f/16);
+        }
+        void SpellFlight(int row,float ax,float ay,float dx,float dy,float progress,float arc,int projectile=-1)
+        {
+            int count=economyMode?4:9;
+            for(int k=count;k>=0;k--){
+                float t=progress-.33f*k/count;
+                if(t<0||t>1)continue;
+                float h=(float)Math.Sin(t*Math.PI);
+                float x=ax+(dx-ax)*t,y=ay+(dy-ay)*t-arc*h;
+                Spark(row,0,x,y,12+58f*(count-k)/count);
+                if(k==0&&projectile>=0)Spark(15,projectile,x,y,projectile==6?126:90);
+            }
+        }
+        void BasicHit(float x,float y,float phase,int amount,bool incoming)
+        {
+            if(phase<.48f)return;
+            float t=(phase-.48f)/.52f;
+            if(t<.42f)Spark(15,7,x,y,32-50*t);
+            float top=y-38-26*t;
+            Text(x-52,top+2,104,32,"-"+amount,22,Ink);
+            Text(x-52,top,104,32,"-"+amount,22,incoming?Pink:Cream);
+        }
+        void SpellHit(Fighter e,float f,float shift,int amount)
+        {
+            bool primary=e==turn.target;
+            string id=run.owner.id;
+            int row=Array.IndexOf(skillRows,id);
+            float x=X(e),y=Y(e)-shift+(e.boss?Pitch*.38f:0);
+            if(turn.cast==null&&turn.passive==null){
+                BasicHit(x,y,f,amount,false);
+                return;
+            }
+            float start=primary?.42f:.5f;
+            float u=(f-start)/(1-start);
+            if(turn.cast!=null){
+                float flight=f/start;
+                if(id=="Jinjin"||id=="Meteor"){
+                    float offset=id=="Meteor"?136:86;
+                    SpellFlight(row,x+offset,y-265,x,y,flight,0,id=="Meteor"?6:0);
+                }else if(id=="Aurora"||id=="Galaxy"){
+                    float bottom=Math.Max(Y(run.hero),y+90),length=bottom-y;
+                    float distance=length*Math.Min(1,flight);
+                    if(u<.48f&&distance>0){
+                        float beam=(float)Math.Sin(f*4.1f)*(id=="Aurora"?59:38);
+                        Box(x-beam/2,bottom-distance,beam,distance,id=="Aurora"?Tint(.18f,.94f,1,.72f):Tint(.89f,.37f,1,.74f),5);
+                        Box(x-3,bottom-distance,6,distance,Cream,3);
+                        Spark(row,0,x,bottom-distance,74);
+                    }
+                }else if(id=="Tide"||id=="Lava"||id=="AuntGu"){
+                    SpellFlight(row,x-176,y+30,x,y,flight,id=="Tide"?38:98,id=="Tide"?5:-1);
+                }else if(id=="Core"||id=="Void"){
+                    for(int k=0;k<3;k++){
+                        double a=k*2*Math.PI/3+flight*2;
+                        float radius=95*Math.Max(0,1-flight);
+                        if(radius>0)Spark(row,0,x+radius*(float)Math.Cos(a),y+radius*(float)Math.Sin(a),29);
+                    }
+                }else if(id=="Yan"||id=="Bobo"){
+                    SpellFlight(row,x,y+(id=="Yan"?115:-125),x,y,flight,0);
+                }else if(primary||id=="Crystal"){
+                    int projectile=id=="Crystal"?1:id=="Luma"?2:id=="Spore"?3:4;
+                    SpellFlight(row,X(run.hero),Y(run.hero),x,y,flight,id=="Orbit"?156:65,projectile);
+                }else{
+                    SpellFlight(row,X(turn.target),Y(turn.target)-shift,x,y,(f-.32f)*4,47);
+                }
+                if(u>=0){
+                    float scale=1-.48f*(float)Math.Exp(-11*u)+.18f*u;
+                    Spark(row,1+(int)(6.999f*u),x,y,(primary?304:208)*scale);
+                    if(primary&&!economyMode){
+                        for(int k=0;k<10;k++){
+                            double a=k*Math.PI/5+.25;
+                            float radius=(k%2==0?168:125)*(float)Math.Sqrt(u);
+                            Spark(row,0,x+radius*(float)Math.Cos(a),y+radius*(float)Math.Sin(a)+42*u*u,34*(1-u));
+                        }
+                    }
+                }
+            }else if(turn.passive!=null){
+                if(!primary)SpellFlight(row,X(turn.target),Y(turn.target)-shift,x,y,(f-.25f)*2.7f,38);
+                if(u>=0)SkillIcon(id,turn.passive==run.Arts[1].name?1:2,x,y,61-23*u);
+            }
+            if(u<.1f)return;
+            float w=primary?106:84,h=primary?43:34,top=y-38-53*u;
+            Box(x-w/2,top,w,h,Ink,12);
+            Text(x-w/2,top,w,h,"-"+amount,primary?30:23,primary?Cream:Gold);
+        }
+        void BattlePage()
+        {
+            var s=run;
+            float p=Pitch;
+#if ORBIT_DESKTOP
+            Region("Stars/Sky"+s.biome,0,-topInset,720,height+topInset,0,0,1,1);
+            if(topInset>0)canvas.IntersectClip(new System.Drawing.RectangleF(0,0,720,height));
+#else
+            ui.Picture(Texture("Stars/Sky"+s.biome),new Rect(0,0,1,1),0,-topInset,720,height+topInset,clipToSafeArea:false);
+#endif
+            if((resumePrompt||leavePrompt)&&!saveError){
+                float top=height/2-223;
+                Box(46,top,628,446,Ink,32);
+                Text(60,top+34,600,55,leavePrompt?"结束本次挑战？":"继续上次挑战",34,Gold);
+                Text(60,top+100,600,48,(s.Supply?"食材补给":"无限星球")+" · 第 "+s.stage+" 关 · "+s.owner.spec.name,25,Cream);
+                Text(60,top+156,600,40,"生命 "+s.hero.hp+" / "+s.maxLife+"    本局强化 "+s.cards.total+" 次",21,Mint);
+                Text(60,top+210,600,42,"结束将清空本局强化，已结算收益保留",20,Cream);
+                Button(82,top+272,556,68,"继续挑战",Gold,()=>{resumePrompt=leavePrompt=false;});
+                Button(82,top+357,556,58,"结束回店",Pink,()=>{resumePrompt=leavePrompt=false;ReturnToKitchen();});
+                return;
+            }
+            if(s.Choosing&&!Playing&&!saveError){
+                float y=(height-820)/2;
+                Box(26,y,668,820,Ink,30);
+                Text(50,y+26,620,56,"三选一  ·  选择强化",34,Gold);
+                Text(50,y+83,620,44,"第 "+s.stage+" 关   ·   本次挑战持续生效",21,Cream);
+                for(int k=0;k<3;k++){
+                    int index=k,id=s.cards.options[k];
+                    float top=y+143+211*k;
+                    Button(52,top,616,193,"",id<3?Gold:Mint,()=>{
+                        if(s.PickCard(index))Save();
+                    });
+                    SkillIcon(s.owner.id,id,122,top+93,104);
+                    Text(188,top+19,457,50,s.CardTitle(id),27,Ink,true);
+                    SkillDescription(s.CardEffect(id),188,top+72,457,22,32,20);
+                }
+                return;
+            }
+            float move=Playing&&turn.oldPosition!=s.position?Mathf.Clamp((Duration-timeInTurn)/.36f,0,1):0;
+            float shift=p*move*move*(3-2*move);
+            DrawRoute(shift);
+            float size=CardWidth;
+            foreach(var f in s.enemies){
+                bool struck=Playing&&timeInTurn<AttackTime&&(f==turn.target||turn.impacts.Contains(f));
+                if(!struck&&!s.Visible(f)&&!(Playing&&f.hp>0&&f.row==turn.oldPosition))continue;
+                float cy=Y(f)-shift+(f.boss?p*.38f:0);
+                if(Entering)cy-=p*(arrival/.48f)*(arrival/.48f);
+                if(f.boss)cy-=shift*.7f;
+                if(cy<-p||cy>height+p)continue;
+                if(struck){
+                    float recoil=(timeInTurn/AttackTime-.44f)*4;
+                    if(recoil>0&&recoil<1)cy-=(turn.cast!=null?18:5)*(float)Math.Sin(recoil*Math.PI);
+                }
+                if(f.boss){Box(48,cy-26,180,52,Ink,23);Text(48,cy-25,180,50,"技能 × "+s.BossSkills,24,Gold);}
+                float cx=X(f);
+                if(Playing&&timeInTurn>=AttackTime&&f.unit.role==0){
+                    float step=(timeInTurn-AttackTime)/.38f;
+                    if((int)step<turn.attacks.Count&&turn.attacks[(int)step]==f){
+                        float lunge=(float)Math.Sin(Math.PI*(step-(int)step));
+                        cx+=Math.Sign(X(s.hero)-cx)*13*lunge;
+                        cy+=23*lunge;
+                    }
+                }
+                UnitCard(f,cx,cy,f.boss?size*1.7f:f.row==s.position&&f.column==2?67:size,s.Threat(f));
+            }
+            float xx=X(s.hero),yy=Y(s.hero);
+            Fighter source=null,dest=null;
+            float phase=0;
+            int hit=0;
+            if(Playing){
+                if(timeInTurn<AttackTime){source=s.hero;dest=turn.target;phase=timeInTurn/AttackTime;hit=turn.hit;}
+                else{
+                    int i=(int)((timeInTurn-AttackTime)/.38f);
+                    if(i<turn.attacks.Count){source=turn.attacks[i];dest=s.hero;phase=(timeInTurn-AttackTime)/.38f-i;hit=i<turn.incoming.Count?turn.incoming[i]:source.Damage(dest);}
+                }
+                if(dest!=null&&source.unit.role==0&&source==s.hero){
+                    float jump=(float)Math.Sin(Math.PI*phase);
+                    if(turn.cast!=null){
+                        xx+=(X(dest)-xx)*jump;yy+=(Y(dest)-shift-yy+size*.43f+(dest.boss?p*.38f:0))*jump;
+                    }else{
+                        xx+=Math.Sign(X(dest)-xx)*16*jump;yy-=26*jump;
+                    }
+                }
+            }
+            UnitCard(s.hero,xx,yy,Sharing?67:size,false);
+            if(source==s.hero&&turn.cast!=null){
+                float intensity=Math.Min(1,Math.Min(phase*6,(1-phase)*3));
+                Box(0,TopBar,720,height-TopBar-BottomBar,Tint(.035f,.025f,.14f,.39f*intensity));
+                if(phase<.37f){
+                    int row=Array.IndexOf(skillRows,s.owner.id);
+                    float charge=phase/.37f;
+                    for(int k=0;k<6;k++){
+                        double a=k*Math.PI/3+charge*1.8;
+                        float r=108-78*charge;
+                        Spark(row,0,xx+r*(float)Math.Cos(a),yy+r*(float)Math.Sin(a),16+31*charge);
+                    }
+                }
+            }
+            if(dest!=null){
+                float t=source.unit.role==0?(float)Math.Sin(Math.PI*phase):Math.Min(1,phase*1.8f);
+                float x=X(source)+(X(dest)-X(source))*t;
+                float from=Y(source)-(source==s.hero?0:shift)+(source.boss?p*.38f:0);
+                float to=Y(dest)-(dest==s.hero?0:shift)+(dest.boss?p*.38f:0);
+                float y=from+(to-from)*t;
+                if(source.unit.role!=0&&(source!=s.hero||turn.cast==null)&&phase<.54f)Image("Stars/Shot"+source.unit.role,x,y-16,32,32);
+                if(source!=s.hero)BasicHit(X(dest),to,phase,hit,true);
+            }
+            if(Playing&&timeInTurn<AttackTime){
+                float f=timeInTurn/AttackTime;
+                if(turn.immune||s.cards.shield>0){
+                    Color border=turn.immune?Gold:Mint;
+                    for(int i=0;i<14;i++){
+                        double angle=i*Math.PI/7+f;
+                        Box(xx+(float)Math.Cos(angle)*69,yy+(float)Math.Sin(angle)*81,6,6,border,3);
+                    }
+                }
+                for(int i=0;i<turn.impacts.Count;i++){
+                    var e=turn.impacts[i];
+                    if(e!=turn.target)SpellHit(e,f,shift,turn.damage[i]);
+                }
+                SpellHit(turn.target,f,shift,turn.hit);
+                if(turn.collision>0&&f>.5f)Text(xx-64,yy+10,128,50,"-"+turn.collision,30,Pink);
+            }
+            RouteHeader();
+            float foot=height-BottomBar;
+            Box(0,foot,720,144,Ink);
+            Text(26,foot+5,326,43,s.owner.spec.name+"  Lv."+s.owner.level+"   "+s.hero.hp+" / "+s.maxLife,22,Cream,true);
+            Box(26,foot+55,305,14,Navy,7);
+            Box(26,foot+55,305f*s.hero.hp/s.maxLife,14,Mint,7);
+            Text(25,foot+82,98,37,"攻击 "+s.hero.attack,18,Gold,true);
+            Text(132,foot+82,98,37,"防御 "+s.hero.armor,18,Mint,true);
+            Text(235,foot+82,112,37,"生命 "+s.hero.hp,18,Pink,true);
+            if(!Playing&&!s.enemies.Any(s.Visible)&&!s.ended&&!s.waiting)
+                Button(380,foot+35,310,67,"向前一步",Gold,()=>Strike(null));
+            else{
+                if(Playing&&(turn.cast!=null||turn.passive!=null)){
+                    int slot=turn.cast!=null?0:turn.passive==s.Arts[1].name?1:2;
+                    SkillIcon(s.owner.id,slot,414,foot+44,59);
+                    Text(455,foot+16,245,56,s.Arts[slot].name,26,Gold,true);
+                }else Text(340,foot+18,365,56,Entering?"敌人接近":Playing?"交战中":s.Blocked?"击败首领后前进":"点击敌人攻击",25,Gold);
+                Text(340,foot+75,365,42,s.Warning!=""?"点亮标反制，或直接击败首领":s.cards.total==0?"红色闪烁的敌人将主动攻击":s.Arts[0].name+" Lv."+s.cards.levels[0]+"   辅助 "+s.cards.levels[1]+" / "+s.cards.levels[2],18,Cream);
+            }
+            if(!Playing&&(s.waiting||s.ended)&&!saveError)Results();
+            if(saveError){
+                Box(0,0,720,height,Tint(0,0,0,.8f));
+                Button(110,height/2,500,75,"存档失败 · 点击重试",Pink,Save);
+            }
+        }
+        void Results()
+        {
+            float y=height/2-384;
+            Box(0,0,720,height,Tint(.02f,.03f,.14f,.8f));
+            Box(46,y,628,768,Navy,40);
+            Box(53,y+7,614,754,Ink,37);
+            Text(50,y+30,620,65,run.Supply&&run.ended&&run.hero.hp>0?"补给已入库":run.ended?(run.hero.hp==0?"挑战结束":"已返回星港"):"首领击破",38,Gold);
+            Text(50,y+107,620,45,run.Supply?"食材补给   ·   "+run.stage+" / 3 关":$"击败 {run.cleared} 位首领   ·   个人经验 +{run.earned}",24,Cream);
+            bool won=turn!=null&&turn.victory;
+            if(won){
+                Text(55,y+156,610,44,run.Level.boss==null?"":game.rules.Unit(run.Level.boss).name+(turn.newBoss?" 已加入召唤池":" 已击败")+"   生命 +"+turn.healed,22,Mint);
+                if(turn.loot.Count>0){
+                    var item=turn.loot[notice];
+                    var color=tiers[item.rarity];
+                    float pop=Mathf.Clamp(showTime*3,0,1);
+                    float side=165+50*pop;
+                    float width=side*Math.Max(.08f,Math.Abs((float)Math.Cos(Math.PI*pop)));
+                    if((item.first||item.unlocked)&&item.rarity>=2){
+                        for(int i=0;i<=item.rarity*2;i++){
+                            float r=10+i*16;
+                            Box(360-r,y+224,2*r,245,Tint(.9f,.65f,.4f,.08f),14);
+                        }
+                    }
+                    if(item.first||item.unlocked)for(int i=0;i<(economyMode?6:18);i++){
+                        double a=i*Math.PI/(economyMode?3:9)+showTime*.45;
+                        float r=128+36*(i%3)*pop;
+                        Icon(Symbol.Star,360+r*(float)Math.Cos(a),y+350+r*.65f*(float)Math.Sin(a),20+i%4*6);
+                    }
+                    Box(360-width/2,y+350-side/2,width,side,color,Math.Min(width/2,32));
+                    Box(367-width/2,y+357-side/2,width-14,side-14,Paper,Math.Min((width-14)/2,26));
+                    if(pop<.5f)Icon(Symbol.Star,360,y+350,width*.65f);
+                    else if(width>24)Image(Array.Find(game.foods,f=>f.id==item.id).icon,360,y+350-side/2,width-20,side);
+                    if(item.unlocked && !turn.newBoss){
+                        var recipe=Array.Find(game.dishes,d=>Array.Exists(d.ingredients,a=>a.ingredientId==item.id));
+                        if(recipe!=null)Text(66,y+590,588,36,"可用于 "+recipe.label,19,Mint);
+                    }
+                    string kind=item.unlocked?"食材已解锁":item.first?"新卡 · 未解锁":item.stock?"已入库":"食材卡";
+                    Text(60,y+480,600,53,kind+"  "+item.label+(item.stock?" ×"+item.amount:"  "+item.total+"/"+item.need),26,color);
+                    Text(60,y+540,600,46,$"掉落  {notice+1} / {turn.loot.Count}",22,Cream);
+                    if(notice>0)Button(110,y+538,70,46,"‹",Mint,()=>{notice--;manualNotice=true;showTime=0;});
+                    if(notice+1<turn.loot.Count)Button(540,y+538,70,46,"›",Mint,()=>{notice++;manualNotice=true;showTime=0;});
+                }else Text(60,y+310,600,70,run.Supply?"通过第三关后统一发放配料":"本次未掉落食材",27,Muted);
+            }else Icon(Symbol.Rocket,360,y+360,220);
+            if(won && turn.newBoss){
+                var dish=Array.Find(game.dishes,d=>d.firstBoss==run.Level.boss);
+                if(dish!=null)Text(50,y+584,620,40,"限定资格 · "+dish.label+(game.trialPending?"  +  披萨试做":""),20,Gold);
+            }
+            if(!run.ended)Button(310,y+631,338,72,"前往第 "+(run.stage+1)+" 关",Gold,()=>{
+                run.Continue();turn=null;arrival=.48f;Save();
+            },25);
+            Button(72,y+631,run.ended?576:218,72,run.ended?"返回餐厅":"结束回店",Mint,ReturnToKitchen,24);
+            Text(53,y+717,614,32,"收益已保存  ·  回店后下次从第 1 关开始",17,Mint);
+        }
+    }
+}
+

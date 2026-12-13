@@ -1,4 +1,14 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+// The tower uses the same fixed-step simulation for balance checks and play.
+if (!existsSync(new URL("../Assets/Configs/Resources/RestaurantConfig/DiningAreas.json", import.meta.url))) {
+    const check = fileURLToPath(new URL("./TestOrbit.ps1", import.meta.url));
+    const result = spawnSync("pwsh", ["-NoProfile", "-File", check], { stdio: "inherit" });
+    if (result.error) throw result.error;
+    process.exit(result.status ?? 1);
+}
 
 const config = name => JSON.parse(readFileSync(new URL(
     `../Assets/Configs/Resources/RestaurantConfig/${name}.json`, import.meta.url), "utf8"));
