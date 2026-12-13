@@ -476,9 +476,9 @@ namespace CosmicKitchen
             Box(182,53,236,13,Navy,6);
             Box(182,53,236f*game.xp/game.Goal,13,Mint,6);
             Box(15,86,690,52,Navy,22);
-            Text(25,94,210,41,$"繁荣度  {game.Prosperity}",22,Mint,true);
-            Text(196,94,205,41,$"已接待  {game.completed:N0}",22,Cream);
-            Text(401,94,144,41,$"超时 {game.missed:N0}",18,Pink);
+            Text(248,92,136,43,$"繁荣 {game.Prosperity}",19,Mint);
+            Text(380,91,164,25,$"接待 {game.completed:N0}",17,Cream);
+            Text(380,114,164,26,$"超时 {game.missed:N0}",16,Pink);
             Box(0,146,720,4,Hex(0x393b6a));
         }
 
@@ -690,7 +690,10 @@ namespace CosmicKitchen
 
         void Navigation()
         {
-            Button(focus==0?548:18,focus==0?95:107,153,47,"副本",Gold,OpenStars,21,Symbol.Rocket);
+            Button(focus==0?548:18,focus==0?95:107,153,47,"副本",Mint,OpenStars,21,Symbol.Rocket);
+            bool resume=game.tour!=null&&game.tour.started;
+            string tourTitle=(resume?"继续开席":"一笔开席")+" "+(game.tourCleared+1);
+            Button(focus==0?16:187,focus==0?94:104,focus==0?228:249,focus==0?48:58,tourTitle,Gold,EnterTour,tourTitle.Length>10?18:22,Symbol.Dish);
 #if ORBIT_DESKTOP
             float y=height-98;
             Button(14,y,164,78,focus==0?"单层":"总览",Mint,()=>focus=focus==0?1:0,25,focus==0?Symbol.Dish:Symbol.Diner);

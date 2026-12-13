@@ -32,6 +32,7 @@ namespace CosmicKitchen
             if(page==1 && run!=null){BattlePage();return;}
             if(page==1 && chosen!=null){HeroPage();return;}
             if(page==1 && crewTab==1 && lastDraw!=null){RevealCard();return;}
+            if(page==TourPage){TourPanel();return;}
             if(page==CookingPage){CookingPanel();return;}
             Box(0,0,720,height,Tint(.04f,.06f,.18f,.66f));
             float h=page==4?524:page==1 && crewTab>=2?540:980;
@@ -99,6 +100,7 @@ namespace CosmicKitchen
             var fresh=new Diner{viewFloor=1};
             fresh.Bind(game.dishes,game.foods);
             fresh.Configure(game.rules);
+            ResetTourView();
             game=fresh;
             tick=messageTime=receiptTime=celebrationTime=0;
             holdingCook=false;

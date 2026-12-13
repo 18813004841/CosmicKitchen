@@ -111,6 +111,25 @@ public static class OrbitBuild
         var fallback=ProgressFile.Load(temporary,JsonUtility.FromJson<Diner>,null);
         if(fallback==null || fallback.coins!=117 || fallback.completed!=1 || !System.IO.File.Exists(temporary+".bak"))
             throw new Exception("Backup recovery failed");
+        var tourGame=new Diner{tourCleared=4,tourStreak=4};
+        tourGame.Bind(recipes.rows,foods.rows);
+        var tour=tourGame.OpenTour();
+        foreach(int cell in new[]{6,7,8})tour.Pick(cell,true);
+        tour.Tick(4);
+        var resumed=JsonUtility.FromJson<Diner>(JsonUtility.ToJson(tourGame));
+        resumed.Bind(recipes.rows,foods.rows);
+        var board=resumed.tour;
+        if(board==null||board.Count!=1||board.left!=46||!board.carry)
+            throw new Exception("Tour checkpoint");
+        foreach(int cell in new[]{13,12,11,6,5,10})board.Pick(cell,true);
+        var bill=resumed.SettleTour(board);
+        if(bill==null||!bill.Won||board.longest!=4||resumed.tourCleared!=5||bill.drop<0||
+            resumed.SettleTour(board)!=null)throw new Exception("Tour settlement");
+        var paid=JsonUtility.FromJson<Diner>(JsonUtility.ToJson(resumed));
+        paid.Bind(recipes.rows,foods.rows);
+        if(paid.tour!=null||paid.tourCleared!=5||paid.coins!=100+bill.Gold||paid.OpenTour().stage!=6)
+            throw new Exception("Tour progress");
+        Debug.Log("TOUR VALIDATED");
         Debug.Log("ORBIT VALIDATED");
     }
     [MenuItem("Tools/Cosmic Kitchen/Build Android")]

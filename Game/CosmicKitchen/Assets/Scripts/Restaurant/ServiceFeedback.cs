@@ -91,7 +91,7 @@ namespace CosmicKitchen
                 receiptTime=Math.Max(0,receiptTime-.05f);
                 celebrationTime=Math.Max(0,celebrationTime-.05f);
             }
-            if(game.completed!=oldCount && page!=1){
+            if(game.completed!=oldCount && page!=1 && page!=TourPage){
                 if(receiptTime<.45f){receiptCoins=receiptTips=receiptOrders=0;Sound(2);}
                 receiptTime=1.15f;
                 receiptCoins+=game.frameSales;
@@ -132,9 +132,9 @@ namespace CosmicKitchen
             Symbol icon;
             if(game.NeedsAid){
                 title="沙拉原料不足  ·  免费领取应急食材";go=()=>OpenList(3);icon=Symbol.Crate;
-            }else if(game.completed==0 && game.chefs==0){
-                title="首单  ·  接单后选齐食材，长按制作";icon=Symbol.Dish;
-                go=()=>{var order=game.guests.Find(g=>g.phase==Phase.Queue);if(order!=null)Accept(order);};
+            }else if(game.tourCleared==0 && game.completed==0 && game.chefs==0){
+                title="首单  ·  一笔开席，招待露玛  +50 金币";
+                icon=Symbol.Dish;go=EnterTour;
             }else if(game.chefs==0){
                 title=game.roster.Count==0?"招募第一位厨师  ·  "+game.rules.drawPrice+" 金币":"安排厨师  ·  自动接单和按需补料";
                 go=()=>OpenCrew(game.roster.Count==0?1:0);icon=Symbol.Hat;

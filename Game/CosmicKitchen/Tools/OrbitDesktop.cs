@@ -503,6 +503,7 @@ namespace CosmicKitchen
             Capture(dir+"/RoomMix.png");
             VerifyStars(dir);
             new RestaurantMainScene().VerifyKitchen(dir);
+            new RestaurantMainScene().VerifyTour(dir);
             File.WriteAllText(dir+"/PreviewCheck.txt","PASS");
         }
         void VerifyKitchen(string dir)
@@ -910,9 +911,10 @@ namespace CosmicKitchen
             form.Paint+=(s,e)=>Draw(e.Graphics,scale);
             float down=0;
             bool drag=false;
-            form.MouseDown+=(s,e)=>{down=e.Y;drag=false;press=new PointF(e.X/scale,e.Y/scale);CookPointer(e.X/scale,e.Y/scale,true);form.Invalidate();};
+            form.MouseDown+=(s,e)=>{down=e.Y;drag=false;press=new PointF(e.X/scale,e.Y/scale);CookPointer(e.X/scale,e.Y/scale,true);drag=TourPointer(e.X/scale,e.Y/scale,true);form.Invalidate();};
             form.MouseMove+=(s,e)=>{
                 if(holdingCook)CookPointer(e.X/scale,e.Y/scale,false);
+                if(e.Button==MouseButtons.Left&&TourPointer(e.X/scale,e.Y/scale,false)){drag=true;form.Invalidate();return;}
                 if(e.Button!=MouseButtons.Left || Math.Abs(e.Y-down)<4) return;
                 drag=true;
                 press=null;
@@ -921,13 +923,15 @@ namespace CosmicKitchen
             };
             form.MouseUp+=(s,e)=>{
                 holdingCook=false;
+                TourPointer(e.X/scale,e.Y/scale,false);
+                tourTouch=false;
                 if(!drag && press.HasValue && Math.Abs(e.X/scale-press.Value.X)<8) Click(e.X/scale,e.Y/scale);
                 press=null;
                 form.Invalidate();
             };
             form.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape && page!=4){if(page!=0) ClosePage();else focus=0;}};
             form.MouseWheel+=(s,e)=>{if(page==0 && focus==0) scroll+=e.Delta;};
-            form.Deactivate+=(s,e)=>holdingCook=false;
+            form.Deactivate+=(s,e)=>{holdingCook=false;press=null;SuspendTour();};
             form.FormClosing+=(s,e)=>Save();
             var clock=System.Diagnostics.Stopwatch.StartNew();
             var timer=new Timer { Interval=33 };
@@ -935,6 +939,7 @@ namespace CosmicKitchen
             timer.Tick+=(s,e)=>{
                 double dt=clock.Elapsed.TotalSeconds;
                 clock.Restart();
+                AdvanceTour((float)dt);
                 Fly((float)dt);
                 if(page!=4)
                 {

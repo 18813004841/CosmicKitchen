@@ -33,6 +33,7 @@ namespace CosmicKitchen
         }
         void ClosePage()
         {
+            if(page==TourPage){TourBack();return;}
             if(page==1 && run!=null){LeaveStars();return;}
             if(page==1 && chosen!=null){chosen=null;return;}
             if(page==1&&selecting&&routeChoice!=0){routeChoice=0;return;}
@@ -81,6 +82,8 @@ namespace CosmicKitchen
             game.deferTrial=run!=null;
             if(active!=null && holdingCook && !active.prepared)Sound(1);
             game.Step(.05f,active!=null&&holdingCook,page==0&&focus==1);
+            if(page==TourPage&&game.tour!=null&&game.tour.started&&!tourPaused)
+                game.tour.counterSales+=game.frameSales;
             CheckFeedback(oldLevel,oldCount,oldUpstairs);
             if(page==0 && messageTime>0 && receiptTime<=0 && celebrationTime<=0)messageTime-=.05f;
             if(page!=CookingPage || game.playerOrderId!=0)return;

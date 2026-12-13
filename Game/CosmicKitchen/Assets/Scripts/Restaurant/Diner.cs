@@ -289,6 +289,7 @@ namespace CosmicKitchen
             for(int i=0;i<stock.Length;i++)if(stock[i]>0)discovered[i]=true;
             IndexRecipes();
             RefreshSources();
+            BindTour();
         }
 
         public bool DiscoverIngredient(string id)
@@ -503,6 +504,8 @@ namespace CosmicKitchen
             int dish=trial>=0?trial:PickDish();
             if(dish<0)return;
             var guest=new Customer { id=++sequence,level=chosen,seat=seat,dish=dish,skin=Roll(5),x=101 };
+            if(guest.id==1&&completed==0&&tourCleared==0&&chosen==1&&trial<0&&dishes[dish].id=="salad")
+                guest.skin=0; // The opening invitation is from Luma.
             // A single sponsored portion belongs to the order, not the regular pantry.
             if(trial>=0){
                 trialPending=false;
@@ -710,7 +713,8 @@ namespace CosmicKitchen
                     case Phase.Arriving:
                         if (!g.Walk(g.level, g.Table, dt)) break;
                         g.facing = 0;
-                        if (g.level == 1) Order(g);
+                        if (g.level == 1 && g.prepared && g.manualWork>0 && g.time<=0) Eat(g);
+                        else if (g.level == 1) Order(g);
                         else { g.phase = Phase.Calling; g.patience = CallTime; }
                         break;
                     case Phase.Queue:

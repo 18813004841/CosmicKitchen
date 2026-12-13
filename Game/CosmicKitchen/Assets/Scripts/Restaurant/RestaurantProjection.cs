@@ -180,14 +180,17 @@ namespace CosmicKitchen
                 ShowFloor(focus,0,height,true);
                 if(focus==1){BeginDecor();EndDecor();}
             }
+            // Both kitchen modes share the existing modal canvas, never the hold target.
+            int layer=page==TourPage?CookingPage:page;
+            if(page!=CookingPage&&holdTarget&&holdTarget.gameObject.activeSelf)holdTarget.gameObject.SetActive(false);
             for(int i=1;i<panels.Length;i++)
-                if(panels[i].gameObject.activeSelf!=(page==i))panels[i].gameObject.SetActive(page==i);
+                if(panels[i].gameObject.activeSelf!=(layer==i))panels[i].gameObject.SetActive(layer==i);
             ui=panels[0];
             DrawRestaurant();
             elevatorManager.Sync(game.lift,floors,focus!=0);
             staffManager.Finish(game);
             FinishStarStaff();
-            if(page>0){ui.Finish();ui=panels[page];Panel();}
+            if(page>0){ui.Finish();ui=panels[layer];Panel();}
             if(saveError)Text(0,0,720,40,"存档失败，请检查可用空间",22,Pink);
             ui.Finish();
         }

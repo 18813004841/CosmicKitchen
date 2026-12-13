@@ -214,6 +214,8 @@ partial class DinerCheck
     {
         if(args.Length==2 && args[0]=="--measure"){MeasureCampaign(args[1]);return;}
         if(args.Contains("--dungeons")){DungeonChecks();return;}
+        TourChecks();
+        if(args.Contains("--tour"))return;
         ProgressChecks();
         StarChecks();
         TestStyles();

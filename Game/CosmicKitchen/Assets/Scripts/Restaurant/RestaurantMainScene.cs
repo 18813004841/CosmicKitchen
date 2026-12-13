@@ -25,7 +25,8 @@ namespace CosmicKitchen
             font = Font.CreateDynamicFontFromOSFont(new[] { "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans CJK", "Droid Sans Fallback" }, 36);
             if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             SetupView();
-            bool smoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-starSmoke")>=0;
+            bool tourSmoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-tourSmoke")>=0;
+            bool smoke=tourSmoke || Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-starSmoke")>=0;
             path = smoke ? Path.Combine(Application.temporaryCachePath,"star-test-"+Guid.NewGuid().ToString("N")+".json")
                          : Path.Combine(Application.persistentDataPath, "orbit-v2.json");
             game = Read(path) ?? new Diner{viewFloor=1};
@@ -38,10 +39,47 @@ namespace CosmicKitchen
             if (game.pendingCoins + game.pendingXp > 0) page = 4;
             ResumeChallenge();
             Save();
-            if(smoke)StartCoroutine(StarSmoke());
+            if(tourSmoke)StartCoroutine(TourSmoke());
+            else if(smoke)StartCoroutine(StarSmoke());
         }
 
         // Opt-in packaged-player smoke test, isolated from player saves.
+        System.Collections.IEnumerator TourSmoke()
+        {
+            yield return null;
+            EnterTour();
+            yield return null;
+            var layout=new TableLayout(height,table);
+            TourPointer(layout.X(0,3),layout.Y(0,3),true);
+            yield return null;
+            TourPointer(layout.X(2,3),layout.Y(2,3),false);
+            yield return null;
+            var saved=Read(path);
+            if(saved==null||saved.tourCleared!=1||receipt==null||!receipt.Won||saved.coins<150)
+            {
+                Debug.LogError("TOUR SMOKE FAILED");
+                Application.Quit(1);
+                yield break;
+            }
+            AdvanceTour(1);
+            yield return null;
+            EnterTour();
+            yield return null;
+            TourPointer(layout.X(2,3),layout.Y(2,3),true);
+            TourPointer(layout.X(0,3),layout.Y(0,3),false);
+            SuspendTour();
+            yield return null;
+            saved=Read(path);
+            if(saved==null||saved.tour==null||saved.tour.stage!=2||saved.tour.Count!=1||!saved.tour.carry)
+            {
+                Debug.LogError("TOUR SAVE FAILED");
+                Application.Quit(1);
+                yield break;
+            }
+            Debug.Log("TOUR SMOKE PASS");
+            Application.Quit();
+        }
+
         System.Collections.IEnumerator StarSmoke()
         {
             yield return null;
@@ -88,18 +126,18 @@ namespace CosmicKitchen
         void OnApplicationPause(bool value)
         {
             if (game == null || paused == value) return;
-            if (value) { holdingCook=pressed=false; if(holdTarget)holdTarget.Release(); Save(); paused = true; }
+            if (value) { SuspendTour(); holdingCook=pressed=false; if(holdTarget)holdTarget.Release(); Save(); paused = true; }
             else
             {
                 paused = false;
                 game.Offline(Now);
-                if (run==null && game.pendingCoins + game.pendingXp > 0) page = 4;
+                if (run==null && game.pendingCoins + game.pendingXp > 0 && page!=TourPage) page = 4;
                 Save();
             }
         }
         void OnApplicationFocus(bool active)
         {
-            if(!active)holdingCook=pressed=false;
+            if(!active){holdingCook=pressed=false;SuspendTour();}
         }
         void OnApplicationQuit() => Save();
 
@@ -117,21 +155,25 @@ namespace CosmicKitchen
             left = safe.center.x - scale * 360;
             bottom = height - 168;
             Vector2 point = new Vector2((Input.mousePosition.x - left) / scale, (safe.yMax - Input.mousePosition.y) / scale);
+            AdvanceTour(Time.unscaledDeltaTime);
             if (Input.GetMouseButtonDown(0))
             {
                 down = point;
                 pressed = true;
                 dragged = false;
+                if(TourPointer(point.x,point.y,true))dragged=true;
             }
             if (pressed && Input.GetMouseButton(0) && (point - down).magnitude > 8)
             {
                 dragged = true;
+                TourPointer(point.x,point.y,false);
                 if (page == 0 && focus == 0) { scroll += point.y - down.y; down = point; }
             }
             if (pressed && Input.GetMouseButtonUp(0))
             {
+                TourPointer(point.x,point.y,false);
+                tourTouch=false;
                 pressed = false;
-
             }
             if (page == 0 && focus == 0) scroll += Input.mouseScrollDelta.y * 90;
             if (Input.GetKeyDown(KeyCode.Escape) && page != 4)
