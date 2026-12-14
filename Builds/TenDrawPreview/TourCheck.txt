@@ -1,0 +1,1 @@
+PASS: first service, drag, carry, restore, pause, fail, retry, map, hints, chest, background sales, infinite stages

@@ -2,6 +2,12 @@
 Builds/** -text
 
 # Large build artifacts stored in Git LFS.
+Builds/AlbumPreview/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/AlbumVisibility/Check.exe filter=lfs diff=lfs merge=lfs -text
+Builds/RecruitPreview/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/RecruitPreview/Recruit.exe filter=lfs diff=lfs merge=lfs -text
+Builds/RecruitPreview/RecruitTen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/TenDrawPreview/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
 Builds/CosmicKitchen-Windows.zip filter=lfs diff=lfs merge=lfs -text
 Builds/StarJourney/CosmicKitchen_Data/resources.assets.resS filter=lfs diff=lfs merge=lfs -text
 Builds/StarQA/Builds/Orbit/CosmicKitchen_Data/resources.assets.resS filter=lfs diff=lfs merge=lfs -text
