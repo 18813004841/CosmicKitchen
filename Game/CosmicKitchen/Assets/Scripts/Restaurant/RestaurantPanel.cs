@@ -12,7 +12,7 @@ namespace CosmicKitchen
         Text modeLabel;
         RawImage modeIcon;
         RectTransform controls;
-        public void BindNavigation(Font font,Sprite rounded,params Action[] actions)
+        public void BindNavigation(Font font,params Action[] actions)
         {
             if(navigation.Length!=actions.Length)throw new InvalidOperationException("Missing HUD buttons");
             controls=(RectTransform)navigation[0].transform.parent;
@@ -23,23 +23,36 @@ namespace CosmicKitchen
                 button.onClick.AddListener(()=>handler());
                 var label=button.GetComponentInChildren<Text>();
                 label.font=font;
+                label.fontSize=23;
+                label.color=new Color32(16,35,62,255);
+                label.rectTransform.anchoredPosition=new Vector2(0,12);
+                label.rectTransform.sizeDelta=new Vector2(180,36);
+                var icon=button.GetComponentInChildren<RawImage>();
+                icon.texture=Resources.Load<Texture2D>("CabinIcons");
+                icon.uvRect=new Rect(i*.25f,2/3f,.25f,1/3f);
+                icon.rectTransform.anchoredPosition=new Vector2(59,43);
+                icon.rectTransform.sizeDelta=new Vector2(62,62);
+                var rect=(RectTransform)button.transform;
+                rect.anchoredPosition=new Vector2(180*i,0);
+                rect.sizeDelta=new Vector2(180,112);
                 foreach(var image in button.GetComponentsInChildren<Image>())
                 {
-                    image.sprite=rounded;
-                    image.type=Image.Type.Sliced;
-                    image.pixelsPerUnitMultiplier=image.name=="Highlight"?16:1.33f;
+                    if(image!=button.targetGraphic){image.enabled=false;continue;}
+                    image.color=Color.clear;
+                    image.rectTransform.sizeDelta=rect.sizeDelta;
                 }
+                button.targetGraphic=icon;
                 if(i==0)
                 {
                     modeLabel=label;
-                    modeIcon=button.GetComponentInChildren<RawImage>();
+                    modeIcon=icon;
                 }
             }
         }
         public void ShowNavigation(bool overview)
         {
             modeLabel.text=overview?"单层":"总览";
-            modeIcon.uvRect=new Rect(0,overview?0:2/3f,1/3f,1/3f);
+            modeIcon.uvRect=new Rect(overview?.5f:0,overview?1/3f:2/3f,.25f,1/3f);
         }
         sealed class Pool<T> where T:Graphic
         {
@@ -78,10 +91,11 @@ namespace CosmicKitchen
         readonly Pool<Image> hits=new Pool<Image>();
         readonly List<Action> actions=new List<Action>();
         int order,index;
+        public float cardOpacity=1;
         public void Box(float x,float y,float w,float h,Color c,float radius,Sprite rounded)
         {
             var item=boxes.Take(transform,"Shape",order++,x,y,w,h);
-            item.color=c;
+            c.a*=cardOpacity;item.color=c;
             item.sprite=radius>0?rounded:null;
             item.type=radius>0?Image.Type.Sliced:Image.Type.Simple;
             if(radius>0)item.pixelsPerUnitMultiplier=32/radius;
@@ -95,7 +109,7 @@ namespace CosmicKitchen
             item.horizontalOverflow=HorizontalWrapMode.Overflow;
             item.verticalOverflow=VerticalWrapMode.Overflow;
             item.alignment=start?TextAnchor.MiddleLeft:TextAnchor.MiddleCenter;
-            item.color=c;
+            c.a*=cardOpacity;item.color=c;
             item.text=value;
         }
         public void Picture(Texture tex,Rect uv,float x,float y,float w,float h,bool shadow=false,bool clipToSafeArea=true)
@@ -106,7 +120,8 @@ namespace CosmicKitchen
                 item.maskable=clipToSafeArea;
                 item.RecalculateClipping();
             }
-            item.color=shadow?Color.black:Color.white;
+            var color=shadow?Color.black:Color.white;
+            color.a*=cardOpacity;item.color=color;
             item.texture=tex;
             item.uvRect=uv;
         }

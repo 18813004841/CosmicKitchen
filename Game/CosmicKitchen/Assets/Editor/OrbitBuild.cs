@@ -38,6 +38,10 @@ public static class OrbitBuild
         var rules=JsonUtility.FromJson<Expedition>(Resources.Load<TextAsset>("RestaurantConfig/Expedition").text);
         d.Configure(rules);
         for(int i=5;i<rules.units.Length;i++)Require("Stars/Unit"+i);
+        for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);
+        foreach(var name in new[]{"Back","Sky","Spark","Halo","Prism"})Require("Stars/Recruit"+name);
+        for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);
+        foreach(var name in new[]{"Back","Sky","Spark","Halo","Prism"})Require("Stars/Recruit"+name);
         for(int i=0;i<6;i++){Require("Stars/Sky"+i);Require("Stars/Tile"+i);for(int j=1;j<4;j++)Require("Stars/Tile"+i+"_"+j);}
         foreach(var name in new[]{"Role0","Role1","Role2","CardSky","Pan","Toque","Tray","Shot1","Shot2"})Require("Stars/"+name);
         var sample=new Diner();
@@ -66,6 +70,25 @@ public static class OrbitBuild
         if(restored.roster[0].experience!=hero.experience||restored.victories.Count!=1)throw new Exception("Expedition save");
         Debug.Log("STAR CHECK "+hero.id+" "+hero.experience+" "+run.hero.hp);
         Require("Orbital");
+        Require("CabinIcons",4,3);
+        Require("FlightSky",1,1);
+        Require("CabinPlate",1,1);
+        Require("CabinRim",720,80);
+        Require("CabinLift",840,1168);
+        Require("CabinStools",1100,660);
+        Require("ButtonGlass",240,72);
+        for(int i=0;i<6;i++)Require("OrbitSky"+i,416,624);
+        for(int i=0;i<Diner.Styles.Length;i++)
+        {
+            Require("Suite"+i+"Furniture",720,540);
+            foreach(string light in new[]{"Day","Night"})
+            {
+                string name="Suite"+i+light;
+                Require(name+"Kitchen",720,1536);
+                Require(name+"Dining",720,1080);
+                Require(name+"Mini",720,720);
+            }
+        }
         foreach(var style in Diner.Styles)
         {
             if(style.mini==null)

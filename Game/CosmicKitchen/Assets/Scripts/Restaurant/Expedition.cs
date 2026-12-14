@@ -23,15 +23,17 @@ namespace CosmicKitchen
         public string boss;
         public int gate,attack,armor,life,experience,low,high;
         public SpawnSpec[] enemies;
-        public DropSpec[] pool;
+        public string unlockFood;
+        public int[] materialWeights;
     }
     [Serializable] public class Expedition
     {
         public int drawPrice,rankStep,levelCoins,levelXp,qualityBonus,rankBonus,mobXp,bossXp;
-        public int knownChance,dropChance,heal,stockAmount,loopGrowth,loopRolls;
+        public int dropChance,heal,stockAmount,loopGrowth,loopRolls;
         public float efficiencyPerLevel,efficiencyPerRank;
         public string[] qualityNames,biomes;
-        public int[] weights,points,rankCost,rarityWeights,required;
+        public int[] weights,points,rankCost;
+        public DropSpec[] materials;
         public JobSpec[] jobs;
         public UnitSpec[] units;
         public StageSpec[] stages;
@@ -40,23 +42,25 @@ namespace CosmicKitchen
         {
             Action<bool,string> check=(valid,item)=>{if(!valid)throw new ArgumentException("Expedition.json / "+item);};
             check(drawPrice>0 && stages.Length==10 && jobs.Length==3 && biomes.Length==6 && qualityNames.Length==5,"catalog");
-            foreach(var a in new[]{weights,points,rarityWeights,required})
+            foreach(var a in new[]{weights,points})
                 check(a.Length==5 && a.All(n=>n>0),"weights");
-            check(rankCost.Length>0 && rankCost.All(n=>n>0) && rankStep>0 && dropChance>0 && dropChance<=100 && knownChance>=0 && knownChance<=100,"rewards");
+            check(rankCost.Length>0 && rankCost.All(n=>n>0) && rankStep>0 && dropChance>0 && dropChance<=100 && stockAmount>0,"rewards");
             check(units.Any(u=>!u.boss&&!u.monster) && units.Select(u=>u.id).Distinct().Count()==units.Length,"units");
             for(int i=0;i<units.Length;i++){
                 var u=units[i];
                 check(u.skin==i && u.role>=0 && u.role<3 && u.quality>=0 && u.quality<5 && u.cook>0 && u.serve>0,u.id);
             }
+            check(materials.Length==foods.Length&&materials.Select(m=>m.id).Distinct().Count()==foods.Length&&
+                materials.All(m=>m.rarity>=0&&m.rarity<5&&foods.Any(f=>f.id==m.id)),"material catalog");
             var seen=new HashSet<string>();
             var bosses=new HashSet<string>();
             foreach(var s in stages){
-                check(Unit(s.boss)?.boss==true && bosses.Add(s.boss) && s.pool.Length==6 && s.low>0 && s.high>=s.low,s.boss);
+                check(Unit(s.boss)?.boss==true && bosses.Add(s.boss) && seen.Add(s.unlockFood) && materials.Any(m=>m.id==s.unlockFood) && s.low>0 && s.high>=s.low,s.boss);
                 var occupied=new HashSet<int>();
                 foreach(var e in s.enemies)check(Unit(e.id)!=null && e.row>=StarRun.Horizon && e.row<=s.gate+StarRun.Horizon-2 && e.column>=0 && e.column<5 && occupied.Add(e.row*5+e.column),s.boss+"/"+e.id);
-                foreach(var d in s.pool)check(d.rarity>=0 && d.rarity<5 && seen.Add(d.id) && foods.Any(f=>f.id==d.id && f.unlockDishId!="salad"),d.id);
+                check(s.materialWeights.Length==5&&s.materialWeights.All(w=>w>=0)&&s.materialWeights[0]>0&&
+                    s.materialWeights.Sum()==100,s.boss+"/materialWeights");
             }
-            check(foods.Count(f=>f.unlockDishId!="salad")==seen.Count,"pool coverage");
         }
         public static T Pick<T>(IEnumerable<T> items,Func<T,int> weight,Random rng)
         {
@@ -65,6 +69,14 @@ namespace CosmicKitchen
             foreach(var x in list)if((r-=weight(x))<0)return x;
             throw new InvalidOperationException("Empty weighted pool");
         }
+    }
+    public readonly struct RecruitResult
+    {
+        public readonly Employee hero;
+        // The same hero can appear again later in this batch.
+        public readonly int points;
+        public bool Spotlight=>points==0 || hero.spec.quality>=2;
+        public RecruitResult(Employee hero,int points){this.hero=hero;this.points=points;}
     }
     public partial class Employee
     {
@@ -96,6 +108,12 @@ namespace CosmicKitchen
         {
             rules=data;
             data.Validate(foods);
+            foreach(var stage in data.stages){
+                var exclusive=dishes.Where(d=>d.firstBoss==stage.boss).SelectMany(d=>d.ingredients)
+                    .Where(p=>sources[p.index]==int.MaxValue).Select(p=>p.ingredientId).Distinct().ToArray();
+                if(exclusive.Length!=1||exclusive[0]!=stage.unlockFood)
+                    throw new ArgumentException("Boss ingredient mismatch: "+stage.boss);
+            }
             foreach(var h in roster)BindHero(h);
         }
         void BindHero(Employee h)
@@ -105,6 +123,17 @@ namespace CosmicKitchen
             if(h.spec==null)return;
             h.skin=h.spec.skin;
             if(!h.chef && h.slot>=0 && h.slot<staff.Count)staff[h.slot].skin=h.skin;
+        }
+        public RecruitResult[] Recruit(int count,Random rng=null)
+        {
+            if((count!=1 && count!=10) || coins<(long)rules.drawPrice*count)return null;
+            rng=rng??new Random(Guid.NewGuid().GetHashCode());
+            var results=new RecruitResult[count];
+            for(int i=0;i<count;i++){
+                var hero=Draw(rng);
+                results[i]=new RecruitResult(hero,gainedPoints);
+            }
+            return results;
         }
         public Employee Draw(Random rng=null)
         {

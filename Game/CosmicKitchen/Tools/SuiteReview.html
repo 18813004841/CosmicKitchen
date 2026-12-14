@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宇宙厨房 · 日夜美术验收</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1c31;color:#fff5df;font:16px system-ui,"Microsoft YaHei",sans-serif;margin:auto;max-width:1700px;padding:22px}
+header,nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap}h1{font-size:24px;margin:0 25px 0 0}
+button{color:#fff5df;background:#183b51;border:0;font:inherit;border-radius:30px;padding:9px 20px;cursor:pointer}
+button[aria-pressed=true]{background:#79ebcf;color:#092239;font-weight:700}
+main{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}figure{margin:0}img{width:100%;display:block;border-radius:12px}figcaption{font-weight:600;margin:20px 0 9px}
+p{color:#b4c9d3;margin:18px 0 2px;font-size:14px}a{color:#ffcf55}
+@media(max-width:900px){main{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header><h1>宇宙厨房 · 美术验收</h1><nav></nav></header>
+<p>独立预览运行截图　·　点击画面查看原尺寸　·　游戏内点击右上角月亮或太阳切换日夜</p>
+<main></main>
+<script>
+const sets=['经典星港','春樱小筑','翡翠花园','冰晶雪境','星辉宫殿'];
+const screens=['厨房','餐厅','总览','楼层混搭','经营界面','玩法界面','舷窗 · 总览','舷窗 · 厨房','舷窗 · 餐厅'];
+const pairs=[['StyleKitchen','KitchenNight'],['StyleDining','DiningNight'],['DeckDay','DeckNight']];
+const extras=[
+ [['冰晶中层 · 日景','IceMiddle'],['冰晶中层 · 夜景','IceMiddleNight'],['花园中层 · 日景','RoomMix'],['花园中层 · 夜景','RoomMixNight']],
+ [['员工管理','Crew'],['英雄池','HeroPool'],['菜谱','Menu'],['食材','Pantry'],['皮肤','RoomPreview'],['设置','LightSettings'],['点单','Order'],['亲自下厨','Ingredients']],
+ [['招募','Draw'],['招募结果','DrawResult'],['副本选择','Routes'],['星球探索','StarField'],['首领','StarBoss'],['一笔开席','TourFirst'],['暂停','TourPaused'],['巡演路线','TourRoute'],['提示','TourCombo'],['结算','TourFirstPaid']]
+];
+const main=document.querySelector('main');
+function add(label,file){
+ const fig=document.createElement('figure');
+ const caption=document.createElement('figcaption');caption.textContent=label;
+ const a=document.createElement('a');a.href=file+'.png';a.target='_blank';
+ const img=new Image();img.alt=label;img.src=a.href;a.append(img);fig.append(caption,a);main.append(fig);
+}
+function show(id){
+ main.replaceChildren();
+ document.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===id)));
+ if(id<3)pairs[id].forEach((stem,n)=>sets.forEach((s,i)=>add(s+' · '+(n?'夜景':'日景'),stem+i)));
+ else if(id>=6){
+  for(const [height,label,suffix] of [[1280,'起始帧',''],[1280,'8 秒后','Moving'],[1040,'短屏',''],[1560,'长屏','']]){
+   sets.forEach((s,i)=>add(s+' · '+label+' · '+height,'Glass'+i+'_'+height+'_'+(id-6)+suffix));
+  }
+ }
+ else extras[id-3].forEach(([name,file])=>add(name,file));
+}
+screens.forEach((name,id)=>{const button=document.createElement('button');button.textContent=name;button.onclick=()=>show(id);document.querySelector('nav').append(button)});
+show(location.hash==='#windows'?6:0);
+</script></html>

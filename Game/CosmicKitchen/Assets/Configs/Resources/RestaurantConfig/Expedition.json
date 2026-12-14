@@ -34,21 +34,6 @@
   "levelXp": 4,
   "efficiencyPerLevel": 0.5,
   "efficiencyPerRank": 5,
-  "rarityWeights": [
-    50,
-    30,
-    15,
-    4,
-    1
-  ],
-  "required": [
-    3,
-    5,
-    8,
-    12,
-    20
-  ],
-  "knownChance": 70,
   "dropChance": 90,
   "heal": 30,
   "stockAmount": 2,
@@ -481,31 +466,13 @@
           "column": 4
         }
       ],
-      "pool": [
-        {
-          "id": "flour",
-          "rarity": 0
-        },
-        {
-          "id": "beef",
-          "rarity": 0
-        },
-        {
-          "id": "cheese",
-          "rarity": 0
-        },
-        {
-          "id": "noodles",
-          "rarity": 1
-        },
-        {
-          "id": "star_scallion_rice_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "moon_potato_soup_ingredient",
-          "rarity": 1
-        }
+      "unlockFood": "void_oyster_plate_ingredient",
+      "materialWeights": [
+        85,
+        15,
+        0,
+        0,
+        0
       ]
     },
     {
@@ -644,31 +611,13 @@
           "column": 4
         }
       ],
-      "pool": [
-        {
-          "id": "comet_cabbage_wrap_ingredient",
-          "rarity": 0
-        },
-        {
-          "id": "bubble_melon_salad_ingredient",
-          "rarity": 0
-        },
-        {
-          "id": "dawn_corn_cake_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "crater_bean_stew_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "silk_nectar_egg_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "blue_bean_toast_ingredient",
-          "rarity": 2
-        }
+      "unlockFood": "gravity_dragon_glaze_ingredient",
+      "materialWeights": [
+        70,
+        30,
+        0,
+        0,
+        0
       ]
     },
     {
@@ -822,31 +771,13 @@
           "column": 0
         }
       ],
-      "pool": [
-        {
-          "id": "aster_carrot_roast_ingredient",
-          "rarity": 0
-        },
-        {
-          "id": "glow_pepper_noodles_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "cloud_mushroom_egg_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "crescent_squash_bake_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "crispy_orbit_root_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "nova_onion_beef_ingredient",
-          "rarity": 2
-        }
+      "unlockFood": "eclipse_ray_salad_ingredient",
+      "materialWeights": [
+        50,
+        40,
+        10,
+        0,
+        0
       ]
     },
     {
@@ -1005,31 +936,13 @@
           "column": 2
         }
       ],
-      "pool": [
-        {
-          "id": "tailfruit_tart_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "aurora_soy_pot_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "neon_mushroom_gratin_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "double_cheese_burger_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "azurefin_noodles_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "glass_prawn_salad_ingredient",
-          "rarity": 2
-        }
+      "unlockFood": "sunshell_lamb_bake_ingredient",
+      "materialWeights": [
+        32,
+        48,
+        20,
+        0,
+        0
       ]
     },
     {
@@ -1203,31 +1116,13 @@
           "column": 4
         }
       ],
-      "pool": [
-        {
-          "id": "nebula_cream_tart_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "purple_moon_duck_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "stardust_shellfish_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "magnetic_steak_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "mirage_morel_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "saffron_meteor_stew_ingredient",
-          "rarity": 3
-        }
+      "unlockFood": "darkmatter_truffle_pizza_ingredient",
+      "materialWeights": [
+        18,
+        36,
+        40,
+        6,
+        0
       ]
     },
     {
@@ -1446,31 +1341,13 @@
           "column": 1
         }
       ],
-      "pool": [
-        {
-          "id": "cobalt_crab_cakes_ingredient",
-          "rarity": 1
-        },
-        {
-          "id": "velvet_roe_roll_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "saturn_quail_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "polar_eel_ramen_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "amber_rind_pizza_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "lunar_veal_wrap_ingredient",
-          "rarity": 3
-        }
+      "unlockFood": "moonglass_caviar_ingredient",
+      "materialWeights": [
+        10,
+        24,
+        50,
+        16,
+        0
       ]
     },
     {
@@ -1704,31 +1581,13 @@
           "column": 0
         }
       ],
-      "pool": [
-        {
-          "id": "star_anise_spore_soup_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "frost_clam_risotto_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "red_comet_lobster_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "royal_sun_quince_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "tomato_beef_ramen_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "void_oyster_plate_ingredient",
-          "rarity": 3
-        }
+      "unlockFood": "quantum_lobster_noodles_ingredient",
+      "materialWeights": [
+        5,
+        15,
+        40,
+        35,
+        5
       ]
     },
     {
@@ -1972,31 +1831,13 @@
           "column": 0
         }
       ],
-      "pool": [
-        {
-          "id": "orbit_elk_roast_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "gravity_dragon_glaze_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "eclipse_ray_salad_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "quasar_abalone_pot_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "spacetime_tuna_roll_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "sunshell_lamb_bake_ingredient",
-          "rarity": 4
-        }
+      "unlockFood": "chrono_manta_stew_ingredient",
+      "materialWeights": [
+        3,
+        7,
+        28,
+        50,
+        12
       ]
     },
     {
@@ -2255,31 +2096,13 @@
           "column": 1
         }
       ],
-      "pool": [
-        {
-          "id": "darkmatter_truffle_pizza_ingredient",
-          "rarity": 2
-        },
-        {
-          "id": "pulsar_crown_crab_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "twin_sun_pheasant_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "moonglass_caviar_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "quantum_lobster_noodles_ingredient",
-          "rarity": 4
-        },
-        {
-          "id": "blue_giant_pastry_ingredient",
-          "rarity": 4
-        }
+      "unlockFood": "singularity_honey_tart_ingredient",
+      "materialWeights": [
+        1,
+        4,
+        15,
+        48,
+        32
       ]
     },
     {
@@ -2548,36 +2371,272 @@
           "column": 1
         }
       ],
-      "pool": [
-        {
-          "id": "neutron_wagyu_burger_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "chrono_manta_stew_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "nebula_phoenix_pie_ingredient",
-          "rarity": 3
-        },
-        {
-          "id": "singularity_honey_tart_ingredient",
-          "rarity": 4
-        },
-        {
-          "id": "imperial_star_whale_ingredient",
-          "rarity": 4
-        },
-        {
-          "id": "galactic_crown_feast_ingredient",
-          "rarity": 4
-        }
+      "unlockFood": "imperial_star_whale_ingredient",
+      "materialWeights": [
+        1,
+        2,
+        7,
+        30,
+        60
       ]
     }
   ],
   "qualityBonus": 8,
   "rankBonus": 12,
   "mobXp": 6,
-  "bossXp": 30
+  "bossXp": 30,
+  "materials": [
+    {
+      "id": "lettuce",
+      "rarity": 0
+    },
+    {
+      "id": "tomato",
+      "rarity": 0
+    },
+    {
+      "id": "egg",
+      "rarity": 0
+    },
+    {
+      "id": "flour",
+      "rarity": 0
+    },
+    {
+      "id": "beef",
+      "rarity": 0
+    },
+    {
+      "id": "cheese",
+      "rarity": 0
+    },
+    {
+      "id": "noodles",
+      "rarity": 1
+    },
+    {
+      "id": "star_scallion_rice_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "moon_potato_soup_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "comet_cabbage_wrap_ingredient",
+      "rarity": 0
+    },
+    {
+      "id": "bubble_melon_salad_ingredient",
+      "rarity": 0
+    },
+    {
+      "id": "dawn_corn_cake_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "crater_bean_stew_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "silk_nectar_egg_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "blue_bean_toast_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "aster_carrot_roast_ingredient",
+      "rarity": 0
+    },
+    {
+      "id": "glow_pepper_noodles_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "cloud_mushroom_egg_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "crescent_squash_bake_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "crispy_orbit_root_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "nova_onion_beef_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "tailfruit_tart_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "aurora_soy_pot_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "neon_mushroom_gratin_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "double_cheese_burger_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "azurefin_noodles_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "glass_prawn_salad_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "nebula_cream_tart_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "purple_moon_duck_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "stardust_shellfish_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "magnetic_steak_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "mirage_morel_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "saffron_meteor_stew_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "cobalt_crab_cakes_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "velvet_roe_roll_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "saturn_quail_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "polar_eel_ramen_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "amber_rind_pizza_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "lunar_veal_wrap_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "star_anise_spore_soup_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "frost_clam_risotto_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "red_comet_lobster_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "royal_sun_quince_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "tomato_beef_ramen_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "void_oyster_plate_ingredient",
+      "rarity": 0
+    },
+    {
+      "id": "orbit_elk_roast_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "gravity_dragon_glaze_ingredient",
+      "rarity": 0
+    },
+    {
+      "id": "eclipse_ray_salad_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "quasar_abalone_pot_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "spacetime_tuna_roll_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "sunshell_lamb_bake_ingredient",
+      "rarity": 1
+    },
+    {
+      "id": "darkmatter_truffle_pizza_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "pulsar_crown_crab_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "twin_sun_pheasant_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "moonglass_caviar_ingredient",
+      "rarity": 2
+    },
+    {
+      "id": "quantum_lobster_noodles_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "blue_giant_pastry_ingredient",
+      "rarity": 4
+    },
+    {
+      "id": "neutron_wagyu_burger_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "chrono_manta_stew_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "nebula_phoenix_pie_ingredient",
+      "rarity": 3
+    },
+    {
+      "id": "singularity_honey_tart_ingredient",
+      "rarity": 4
+    },
+    {
+      "id": "imperial_star_whale_ingredient",
+      "rarity": 4
+    },
+    {
+      "id": "galactic_crown_feast_ingredient",
+      "rarity": 4
+    }
+  ]
 }

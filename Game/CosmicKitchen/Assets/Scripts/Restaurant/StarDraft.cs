@@ -5,10 +5,20 @@ using System.Linq;
 namespace CosmicKitchen
 {
     [Serializable]
+    public class GroundBook
+    {
+        public int row,column;
+    }
+
+    [Serializable]
     public class Draft
     {
         // 0..2 are hero arts, 3..6 are attack, armor, life and trigger chance.
         public int[] levels=new int[7], options=new int[0], windows=new int[0];
+        public int coins,rift;
+        public int books; // Legacy inventory, converted on restore.
+        public List<GroundBook> drops=new List<GroundBook>();
+        public bool inRift;
         public int kills, picks, total, baseAttack, baseLife;
         public int steam, shield, energy, cooldown, guard, actions, streak, rockArmor;
         public bool blocked,used;
@@ -39,21 +49,39 @@ namespace CosmicKitchen
         }
         void BeginDraft()
         {
+            cards.drops.Clear();
             cards.kills=cards.picks=0;
             int n=Level.enemies.Length;
-            var windows=new List<int>{random.Next(1,4),random.Next(n/3,n/2+1)};
+            var windows=new List<int>{random.Next(3,6),random.Next(n/3,n/2+1)};
             if(random.Next(2)==1)windows.Add(random.Next(n*3/5,n*4/5+1));
             cards.windows=windows.ToArray();
+            cards.rift=random.Next(4,Gate-5);
         }
-        void Offer()
+        public GroundBook NearbyBook=>InRift?null:cards.drops.Find(b=>b.row>=position&&b.row<=position+Horizon);
+        void DropBook(Fighter victim,Turn turn)
         {
-            if(ended||waiting||Choosing||cards.picks>=cards.windows.Length)return;
-            if(cards.kills<cards.windows[cards.picks]&&!Blocked)return;
+            cards.kills++;
+            if(cards.picks>=cards.windows.Length||cards.kills<cards.windows[cards.picks])return;
+            cards.picks++;
+            cards.drops.Add(new GroundBook{row=victim.row,column=victim.column});
+            turn.books++;
+        }
+        public int Price(int id)=>id>=3&&id<=5?8:28+3*cards.levels[id];
+        public bool SkipBook()
+        {
+            if(!Choosing)return false;
+            cards.options=new int[0];
+            return true;
+        }
+        public bool OpenBook()=>OpenBook(NearbyBook);
+        public bool OpenBook(GroundBook book)
+        {
+            if(ended||waiting||Choosing||InRift||book==null||book.row<position||book.row>position+Horizon||!cards.drops.Remove(book))return false;
             var offer=new List<int>();
             var pool=new List<int>{3,4,5};
             offer.Add(pool[random.Next(pool.Count)]);
             pool.Remove(offer[0]);
-            if(cards.total==0)offer.Add(0);else pool.Add(0);
+            if(cards.levels[0]==0)offer.Add(0);else pool.Add(0);
             for(int i=1;i<=Math.Min(2,owner.rank);i++)pool.Add(i);
             if(cards.levels[0]>0&&cards.Chance<60)pool.Add(6);
             while(offer.Count<3){
@@ -65,11 +93,15 @@ namespace CosmicKitchen
                 offer[i]=offer[j];offer[j]=tmp;
             }
             cards.options=offer.ToArray();
+            return true;
         }
         public bool PickCard(int index)
         {
             if(!Choosing||ended||waiting||index<0||index>2)return false;
-            int id=cards.options[index],l=++cards.levels[id];
+            int id=cards.options[index],price=Price(id);
+            if(cards.coins<price)return false;
+            cards.coins-=price;
+            int l=++cards.levels[id];
             if(id==3)hero.attack+=(cards.baseAttack*l+5)/10-(cards.baseAttack*(l-1)+5)/10;
             if(id==4)hero.armor++;
             if(id==1&&owner.id=="Meteor"){
@@ -80,9 +112,8 @@ namespace CosmicKitchen
                 int limit=cards.baseLife+(cards.baseLife*12*l+50)/100;
                 hero.hp+=limit-maxLife;maxLife=limit;
             }
-            cards.total++;cards.picks++;
+            cards.total++;
             cards.options=new int[0];
-            Offer();
             return true;
         }
         public string CardTitle(int id)
@@ -106,9 +137,10 @@ namespace CosmicKitchen
         public void SimulateAction()
         {
             if(round>stage*1000)throw new InvalidOperationException("Battle exceeded turn limit");
+            if(OpenBook())return;
             if(Choosing){
                 int primary=Array.IndexOf(cards.options,0);
-                PickCard(primary<0?0:primary);
+                if(!PickCard(primary)&&!PickCard(Array.FindIndex(cards.options,i=>Price(i)<=cards.coins)))SkipBook();
             }else if(Act(enemies.Find(Visible))==null)throw new InvalidOperationException("No progress");
         }
     }

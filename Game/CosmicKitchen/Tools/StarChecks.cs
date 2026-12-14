@@ -29,9 +29,9 @@ partial class DinerCheck
                     var alerts=new int[3];
                     double seconds=0;
                     while(!run.ended&&!run.waiting){
-                        if(run.Choosing){
-                            int pick=(policy=="mixed"&&evo==0?mixed:priority).First(run.cards.options.Contains);
-                            Check(run.PickCard(Array.IndexOf(run.cards.options,pick)),"measurement draft");
+                        if(run.OpenBook()||run.Choosing){
+                            int pick=(policy=="mixed"&&evo==0?mixed:priority).Where(id=>run.cards.options.Contains(id)&&run.Price(id)<=run.cards.coins).DefaultIfEmpty(-1).First();
+                            Check(pick<0?run.SkipBook():run.PickCard(Array.IndexOf(run.cards.options,pick)),"measurement draft");
                             if(evo==0&&run.cards.levels.Take(3).Any(l=>l>=5))evo=run.stage;
                             picks++;seconds+=2;
                             continue;
@@ -82,6 +82,8 @@ partial class DinerCheck
                 while(!test.Choosing)test.SimulateAction();
                 var options=test.cards.options;
                 Check(options.Contains(0)&&options.Distinct().Count()==3&&options.All(i=>i==0||i<=r||i>=3),"rank pool");
+                Check(!test.PickCard(Array.IndexOf(options,0))&&test.Choosing,"early skill unaffordable");
+                test.cards.coins=1000;
                 test.PickCard(Array.IndexOf(options,0));
                 for(int j=0;j<=r;j++){
                     test.cards.levels[j]=4;
@@ -137,10 +139,10 @@ partial class DinerCheck
                     var attempt=new StarRun(d,ch,new Random(1234+seed),StarRun.Recommend(d));
                     while(!attempt.ended){
                         if(attempt.waiting)attempt.Continue();
-                        else if(attempt.Choosing){
+                        else if(attempt.OpenBook()||attempt.Choosing){
                             var priorities=prioritizeSkill?new[]{0,6,4,5,3}:new[]{4,3,5,0,6};
-                            int chosen=priorities.First(option=>attempt.cards.options.Contains(option));
-                            attempt.PickCard(Array.IndexOf(attempt.cards.options,chosen));
+                            int chosen=priorities.Where(option=>attempt.cards.options.Contains(option)&&attempt.cards.coins>=attempt.Price(option)).DefaultIfEmpty(-1).First();
+                            if(chosen<0)attempt.SkipBook();else attempt.PickCard(Array.IndexOf(attempt.cards.options,chosen));
                         }
                         else {
                             var aim=attempt.enemies.Where(attempt.Visible).OrderByDescending(e=>e.kind>0)
@@ -213,15 +215,97 @@ partial class DinerCheck
         }
         Console.WriteLine("PASS dungeon catalog, ranks, evolutions, supply, 31 gates and restored warnings");
     }
+    static void BossMaterialChecks()
+    {
+        var d=StarGame();
+        var hero=d.Draw(new Random(2));
+        var run=new StarRun(d,hero,new Random(35));
+        run.hero.attack=run.hero.armor=10000;
+        for(int i=0;i<20;i++){
+            int n=Array.FindIndex(d.foods,f=>f.id==run.Level.unlockFood);
+            bool[] before=(bool[])d.discovered.Clone();
+            Check(before[n]==(i>=10),"no other boss unlocked the material");
+            run.position=run.Gate;
+            var result=run.Act(run.enemies.Single(e=>e.boss));
+            Check(result.victory&&d.discovered[n]&&result.loot.All(l=>l.stock),"real inventory rewards");
+            if(i<10)Check(result.loot.First().id==d.foods[n].id&&result.loot.First().unlocked,"guaranteed unlock");
+            else Check(result.loot.All(l=>!l.unlocked),"no repeated first win");
+            Check(result.loot.All(l=>l.id==d.foods[n].id||before[Array.FindIndex(d.foods,f=>f.id==l.id)]),"only known stock");
+            run.Continue();
+        }
+        foreach(var food in d.foods)d.DiscoverIngredient(food.id);
+        double previous=-1;
+        for(int i=0;i<10;i++){
+            run.stage=i+1;
+            var weights=run.Level.materialWeights;
+            double mean=weights.Select((w,j)=>w*j).Sum()/100d;
+            Check(mean>previous,"increasing material rarity");
+            previous=mean;
+            int sum=0;
+            for(int j=0;j<1000;j++){
+                var loot=run.Drop();
+                Check(weights[loot.rarity]>0&&loot.stock,"available rarity");
+                sum+=loot.rarity;
+            }
+            Check(Math.Abs(sum/1000d-mean)<.12,"rarity distribution");
+            Console.WriteLine("Boss "+(i+1)+" mean rarity "+sum/1000d);
+        }
+    }
+    static void RiftChecks()
+    {
+        var game=StarGame();
+        var owner=game.Draw(new Random(2));
+        var run=new StarRun(game,owner,new Random(90));
+        int wallet=game.coins;
+        Check(run.Gate*2==run.Level.gate*3&&!run.EnterRift(),"route length and early entry");
+        run.position=run.cards.rift+4;
+        Check(!run.EnterRift(),"walk past rift");
+        int road=run.position=run.cards.rift;
+        Check(run.EnterRift()&&!run.EnterRift(),"optional rift");
+        game.challenge=run.Capture(null,0,0,0);
+        var copy=json.Deserialize<Diner>(json.Serialize(game));
+        copy.Bind(game.dishes,game.foods);copy.Configure(game.rules);
+        run=StarRun.Restore(copy);
+        var elite=run.enemies.Single(run.Visible);
+        var mob=run.enemies.First(e=>e!=elite&&e.unit==elite.unit);
+        Check(run.InRift&&elite.hp>mob.hp&&elite.attack>mob.attack&&elite.armor>mob.armor,"stronger elite");
+        run.hero.attack=999;
+        var turn=run.Act(elite);
+        Check(turn.coinDrops.Single().source==elite&&turn.coinDrops.Single().amount==14&&turn.coins==14&&run.cards.coins==14&&!run.InRift&&!run.EnterRift()&&run.position==road&&copy.coins==wallet,"return and isolated coins");
+        run.cards.drops.Clear();
+        var left=new GroundBook{row=road,column=0};
+        var right=new GroundBook{row=road,column=4};
+        run.cards.drops.AddRange(new[]{left,right});
+        Check(run.OpenBook(right)&&!run.OpenBook(right)&&run.SkipBook()&&run.NearbyBook==left&&run.cards.coins==14,"specific book and skip");
+        Check(run.OpenBook()&&run.PickCard(Array.FindIndex(run.cards.options,id=>id>=3&&id<=5))&&run.cards.coins==6&&!run.PickCard(0),"single basic purchase");
+        run.position=run.Gate;
+        var boss=run.enemies.Single(e=>e.boss);
+        var victory=run.Act(boss);
+        Check(victory.coinDrops.Single().source==boss&&victory.coins==18&&run.cards.coins==24,"guaranteed boss currency");
+        run.Continue();
+        Check(run.cards.coins==24&&run.Gate*2==run.Level.gate*3,"carry within run");
+        Check(new StarRun(game,owner,new Random(2)).cards.coins==0,"fresh wallet");
+        Console.WriteLine("PASS rift, books, wallet and skip");
+    }
     static void StarChecks()
     {
         DungeonChecks();
+        RiftChecks();
         var d=StarGame();
         Check(d.rules.stages.Select(x=>d.rules.Unit(x.boss).quality).SequenceEqual(new[]{1,1,2,2,2,2,3,3,3,4}),"boss qualities");
         var h=d.Draw(new Random(2));
         var run=new StarRun(d,h,new Random(13));
-        while(!run.Choosing&&!run.ended&&!run.waiting)run.SimulateAction();
-        Check(run.Choosing&&run.Act(run.enemies.Find(run.Visible))==null,"freeze during draft");
+        while(run.NearbyBook==null&&!run.ended&&!run.waiting)run.SimulateAction();
+        var ground=run.NearbyBook;
+        Check(run.enemies.Any(e=>e.hp==0&&e.row==ground.row&&e.column==ground.column),"book at kill site");
+        d.challenge=run.Capture(null,45,0,0);
+        var saved=json.Deserialize<Diner>(json.Serialize(d));saved.Bind(d.dishes,d.foods);saved.Configure(d.rules);
+        var loaded=StarRun.Restore(saved);
+        Check(loaded.NearbyBook.row==ground.row&&loaded.NearbyBook.column==ground.column,"ground book restored");
+        loaded.position=ground.row+1;
+        Check(!loaded.OpenBook(loaded.cards.drops[0]),"cannot use a passed book");
+        Check(!run.Choosing&&run.OpenBook()&&run.Choosing&&run.Act(run.enemies.Find(run.Visible))==null,"freeze during draft");
+        run.cards.coins=50;
         d.challenge=run.Capture(null,45,0,0);
         var copy=json.Deserialize<Diner>(json.Serialize(d));
         copy.Bind(d.dishes,d.foods);copy.Configure(d.rules);
@@ -232,7 +316,7 @@ partial class DinerCheck
         var picked=json.Deserialize<Diner>(json.Serialize(copy));
         picked.Bind(copy.dishes,copy.foods);picked.Configure(copy.rules);
         resumed=StarRun.Restore(picked);
-        Check(!resumed.Choosing&&resumed.cards.total==1&&resumed.cards.levels[0]==1,"choice committed");
+        Check(!resumed.Choosing&&resumed.cards.coins==22&&resumed.Price(0)==31&&resumed.cards.total==1&&resumed.cards.levels[0]==1,"choice committed");
         copy=picked;
         while(!run.ended&&!run.waiting)run.SimulateAction();
         while(!resumed.ended&&!resumed.waiting)resumed.SimulateAction();
@@ -278,20 +362,20 @@ partial class DinerCheck
         var shooter=d.Draw(new FixedRoll(50,0));
         foreach(var person in new[]{mage,shooter,h}){
             var r=new StarRun(d,person,new Random(4));
-            Check(r.enemies.Where(r.Visible).All(f=>f.row==StarRun.Horizon&&!r.Threat(f)), "top-only opening");
-            r.position=3;
+            Check(r.enemies.Where(r.Visible).All(f=>f.row==StarRun.Horizon&&r.Threat(f)==(f.unit.role==0)), "top-only opening");
+            r.position=r.enemies.First(f=>f.row>StarRun.Horizon).row-StarRun.Horizon;
             var far=r.enemies.First(f=>f.row==r.position+StarRun.Horizon);
             Check(r.Visible(far)&&far.row-r.position==StarRun.Horizon,"far");
             var t=r.Act(far);
             Check((t.collision>0)==(person==h)&&t.attacks.Contains(r.enemies[0]),"collision and independent attacks");
             foreach(var u in d.rules.units.Where(a=>a.monster)){
                 var e=new Fighter{unit=u,hp=1,column=0,row=r.position+d.rules.jobs[u.role].reach};
-                Check(r.Threat(e),"in range");e.row++;Check(!r.Threat(e),"out of range");
+                Check(r.Threat(e),"in range");e.row++;Check(r.Threat(e)==(u.role==0),"melee ignores reach");
                 e.row=r.position-1;Check(!r.Threat(e),"passed");
             }
         }
         var test=new StarRun(d,h,new Random(2));
-        test.position=test.Level.gate;
+        test.position=test.Gate;
         var boss=test.enemies.Last();
         boss.hp=9999;
         test.cards.rest=10;test.cards.windows=new int[0]; // Direct gate fixture skips the entire wave.
@@ -301,18 +385,11 @@ partial class DinerCheck
         var end=test.Act(boss);
         Check(end.victory&&test.ended&&end.healed==0&&end.newBoss&&test.Act(boss)==null,"mutual death");
         Check(d.Draw(new FixedRoll(50,1)).id==boss.unit.id,"unlocked summon");
-        var table=d.rules.stages[0].pool;
-        d.discovered[Array.FindIndex(d.foods,f=>f.id==table[0].id)]=false; // isolate unknown-card threshold
-        foreach(var item in table.Skip(1))d.DiscoverIngredient(item.id);
-        var drop=new StarRun(d,h,new FixedRoll(0,0,69,0,70,0));
-        Check(drop.Drop().stock && drop.Drop().first,"known threshold");
-        drop=new StarRun(d,h,new FixedRoll(0,0,99,0,99,0));
-        Check(!drop.Drop().stock&&drop.Drop().unlocked,"unlock");
-        int n=Array.FindIndex(d.foods,f=>f.id==table[0].id),before=d.stock[n];
-        Check(drop.Drop().stock&&d.stock[n]>before,"stock");
+        int n=Array.FindIndex(d.foods,f=>f.id==d.rules.stages[0].unlockFood);
+        Check(end.loot[0].id==d.foods[n].id&&end.loot[0].stock&&d.stock[n]>=d.rules.stockAmount,"fixed first win");
         var restored=json.Deserialize<Diner>(json.Serialize(d));
         restored.Bind(d.dishes,d.foods);restored.Configure(d.rules);
-        Check(restored.stock[n]==d.stock[n]&&restored.victories.Count==1&&restored.Cards(table[0].id)==3&&restored.roster[0].level==11,"save");
+        Check(restored.stock[n]==d.stock[n]&&restored.victories.Count==1&&restored.discovered[n]&&restored.roster[0].level==11,"save");
         run=new StarRun(d,h,new Random(33));
         run.hero.attack=1000000;run.hero.armor=1000000;
         int previous=0;
@@ -320,11 +397,11 @@ partial class DinerCheck
             int map=run.biome;
             var chief=run.enemies.Last();
             if(s%10==1){Check(chief.hp>previous,"cycle");previous=chief.hp;}
-            Check(run.Level.gate>=24&&run.Level.enemies.Length>=20,"long wave route");
+            Check(run.Gate>=24&&run.Level.enemies.Length>=20,"long wave route");
             int guard=0;
             while(!run.waiting){
-                if(run.Choosing){run.SimulateAction();continue;}
-                Check(++guard<=run.Level.gate+10&&!run.ended&&run.enemies.Count(e=>run.Visible(e)&&e.kind==0)<=8&&run.enemies.Count(e=>run.Visible(e)&&e.kind!=0)<=2,"no stall");
+                if(run.Choosing||run.NearbyBook!=null){run.SimulateAction();continue;}
+                Check(++guard<=run.Gate+10&&!run.ended&&run.enemies.Count(e=>run.Visible(e)&&e.kind==0)<=8&&run.enemies.Count(e=>run.Visible(e)&&e.kind!=0)<=2,"no stall");
                 run.hero.hp=run.maxLife; // Isolate scrolling from cumulative minimum damage.
                 int origin=run.position;
                 bool atGate=run.Blocked;
@@ -348,7 +425,7 @@ partial class DinerCheck
                 var trial=new StarRun(fresh,member,rng);
                 while(!trial.waiting&&!trial.ended){
                     Check(trial.round<500,"turn limit");
-                    if(trial.Choosing){trial.SimulateAction();continue;}
+                    if(trial.Choosing||trial.NearbyBook!=null){trial.SimulateAction();continue;}
                     var visible=trial.enemies.Where(trial.Visible).ToArray();
                     if(visible.Length==0)gaps++;
                     if(visible.Length>1)choices++;
@@ -363,13 +440,13 @@ partial class DinerCheck
         var sample=fresh.Draw(new FixedRoll(80,1));
         var first=new StarRun(fresh,sample,new Random(22));
         var enemy=first.enemies.Last();
-        first.position=first.Level.gate;
+        first.position=first.Gate;
         first.hero.hp=30;enemy.hp=1;
         var victory=first.Act(enemy);
         Check(victory.healed==first.maxLife*30/100&&first.hero.hp==29+victory.healed,"heal amount");
         Check(first.Act(enemy)==null,"wait for switch");
         first.Continue();
-        first.position=first.Level.gate;
+        first.position=first.Gate;
         first.hero.hp=first.maxLife;enemy=first.enemies.Last();enemy.hp=1;
         first.Act(enemy);Check(first.hero.hp==first.maxLife,"overheal");
         var meal=StarGame();meal.coins=0;
@@ -391,18 +468,7 @@ partial class DinerCheck
         for(int step=0;step<50000;step++)totals[balance.Draw(rngStats).spec.quality]++;
         Check(balance.roster.Count==15,"unique hero count");
         Console.WriteLine("50000 draws (all unlocked) "+string.Join(",",totals));
-        foreach(var unit in balance.roster.Where(a=>a.skin<5)){
-            var campaign=StarGame();
-            var fighter=new Employee{id=unit.id};
-            campaign.roster.Add(fighter);campaign.Configure(campaign.rules);
-            int cleared=0;
-            while(cleared<200 && campaign.collection.Count(x=>x.cards>0)<6){
-                var mission=new StarRun(campaign,fighter,rngStats);
-                while(!mission.waiting&&!mission.ended)mission.SimulateAction();
-                cleared++;
-            }
-            Console.WriteLine(unit.id+" first seen six foods after "+cleared+" wins");
-        }
+        BossMaterialChecks();
         var longRun=StarGame();
         var carry=longRun.Draw(new FixedRoll(80,1));
         longRun.coins=10000000;carry.experience=1000000;
@@ -417,24 +483,6 @@ partial class DinerCheck
             Console.WriteLine($"Lv45 Yan stage {stage}, remaining HP {route.hero.hp} / {route.maxLife}, XP {route.earned}");
             route.Continue();
         }
-        // Measure actual completion, including the slower 30% card branch.
-        var efforts=new List<int>();
-        for(int trial=0;trial<50;trial++){
-            var collect=StarGame();
-            var tester=collect.Draw(new FixedRoll(50,0));
-            var effort=new StarRun(collect,tester,new Random(507+trial));
-            var random=new Random(910+trial);
-            int attempts=0;
-            while(collect.discovered.Count(v=>v)<9&&attempts<5000){
-                attempts++;
-                int draws=random.Next(effort.Level.low,effort.Level.high+1);
-                for(int j=0;j<draws;j++)if(random.Next(100)<collect.rules.dropChance)effort.Drop();
-            }
-            Check(collect.discovered.Count(v=>v)==9,"collect six");
-            efforts.Add(attempts);
-        }
-        efforts.Sort();
-        Console.WriteLine($"First pool six unlocks, 50 trials min/median/max {efforts.First()}/{efforts[25]}/{efforts.Last()}");
         var sim=StarGame();
         sim.coins=99999999;sim.victories.AddRange(sim.rules.stages.Select(x=>x.boss));
         var prices=new List<int>();

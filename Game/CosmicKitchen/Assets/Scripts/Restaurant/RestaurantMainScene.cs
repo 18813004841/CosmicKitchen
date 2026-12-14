@@ -89,9 +89,9 @@ namespace CosmicKitchen
             yield return null;
             run=new StarRun(game,chosen,new System.Random(13));
             chosen=null;
-            for(int i=0;i<run.Level.gate+30&&!run.waiting&&!run.ended;i++){
+            for(int i=0;i<run.Gate+30&&!run.waiting&&!run.ended;i++){
                 yield return null;
-                if(run.Choosing)run.SimulateAction();else Strike(run.enemies.Find(run.Visible));
+                if(run.Choosing||run.NearbyBook!=null)run.SimulateAction();else Strike(run.enemies.Find(run.Visible));
                 yield return null;
                 AdvanceStars(5);
             }

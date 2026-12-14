@@ -8,8 +8,8 @@ namespace CosmicKitchen
 {
     public sealed partial class RestaurantMainScene
     {
-        static readonly Color Paper=Hex(0xfff1ce), CardFace=Hex(0xfffdf5), Slate=Hex(0x465372),
-            Sea=Hex(0x096758), Berry=Hex(0xb03951), Line=Hex(0xe7ca94);
+        static readonly Color CardFace=Hex(0xfffdf5), Slate=Hex(0x465372),
+            Sea=Hex(0x096758), Berry=Hex(0xb03951), Line=Hex(0xe7d2ae);
         const int MenuRows=6, PantryCells=9;
         int filter, pack=1;
         // Dungeon completion calls this once for each ingredient found.
@@ -31,7 +31,8 @@ namespace CosmicKitchen
         {
             if(page==1 && run!=null){BattlePage();return;}
             if(page==1 && chosen!=null){HeroPage();return;}
-            if(page==1 && crewTab==1 && lastDraw!=null){RevealCard();return;}
+            if(RevealingHero){RevealCard();return;}
+            if(page==AlbumPage){AlbumPanel();return;}
             if(page==TourPage){TourPanel();return;}
             if(page==CookingPage){CookingPanel();return;}
             Box(0,0,720,height,Tint(.04f,.06f,.18f,.66f));
@@ -47,7 +48,7 @@ namespace CosmicKitchen
             Box(31,y+4,658,h-4,Paper,34);
             Box(31,y+4,658,108,Navy,32);
             Box(31,y+66,658,46,Navy);
-            Box(31,y+108,658,5,Gold);
+            Region("CabinRim",31,y+39,658,74,0,0,1,1);
             if(page==3)ShopTabs(y);
             else
             {
@@ -86,14 +87,16 @@ namespace CosmicKitchen
         int crewTab,crewPage,routeChoice;
         bool recruiting,kitchenRole=true;
         Dish shipment;
-        Employee lastDraw;
+        RecruitResult[] draws;
+        int drawIndex;
+        Employee lastDraw=>draws[drawIndex].hero;
         void OpenCrew(int tab)
         {
             chosen=null;run=null;selecting=false;
             page=1;
             crewTab=tab;recruiting=tab==1;routeChoice=0;shipment=null;kitchenRole=game.chefs==0||game.Floors==1||game.staff.Count>0;
             crewPage=0;
-            lastDraw=null;
+            draws=null;
         }
         void Restart()
         {
@@ -105,7 +108,7 @@ namespace CosmicKitchen
             tick=messageTime=receiptTime=celebrationTime=0;
             holdingCook=false;
             ticketPage=page=crewTab=crewPage=listPage=filter=0;
-            lastDraw=null;
+            draws=null;
             Save();
         }
         void Settings(float y)
@@ -129,8 +132,9 @@ namespace CosmicKitchen
                 },23);
             }else
 #endif
-            Icon(confirm?Symbol.Rocket:Symbol.Diner,360,y+201,143);
-            Text(52,y+275,616,54,confirm?"确定清空进度，重新开始？":"重新开始游戏",31,confirm?Berry:Ink);
+            Icon(confirm?Symbol.Rocket:Symbol.Diner,360,y+192,118);
+            if(confirm)Text(52,y+275,616,54,"确定清空进度，重新开始？",31,Berry);
+            else Button(119,y+262,482,58,night?"餐厅灯光  ·  夜景":"餐厅灯光  ·  日景",night?Mint:Gold,ToggleLight,23,night?Symbol.Sun:Symbol.Moon);
             Text(48,y+335,624,48,confirm?"等级、金币、角色和餐厅进度都将清空，无法撤销。":"从一楼开始，初始 100 金币，无上阵员工。",21,Slate);
             if(confirm)
             {
@@ -225,94 +229,232 @@ namespace CosmicKitchen
                 var h=game.roster.Find(c=>c.id==unit.id);
                 float x=55+(index%3)*206,top=y+208+index/3*131;
                 index++;
-                Box(x,top,195,122,h==null?Line:CardFace,18);
+                Color accent=RecruitColors[unit.quality];
+                bool rare=h!=null && unit.quality>=2;
+                Box(x,top,195,122,h==null?Line:accent,18);
+                Box(x+3,top+3,189,115,rare?Navy:CardFace,16);
+                Box(x+53,top+5,90,74,h==null?Paper:accent,35);
+                if(h!=null)Text(x+3,top+6,55,25,game.rules.qualityNames[unit.quality],15,rare?accent:Ink);
                 Image(Portrait(unit),x+98,top+2,78,78,h==null);
                 Text(x,top+78,195,35,h!=null?unit.name+" Lv."+h.level:
-                    unit.boss&&!game.victories.Contains(unit.id)?"首胜第 "+game.BossStage(unit.id)+" 关":"待招募",18,h==null?Slate:Ink);
+                    unit.boss&&!game.victories.Contains(unit.id)?"首胜第 "+game.BossStage(unit.id)+" 关":"待招募",18,h==null?Slate:rare?Cream:Ink);
                 if(h!=null)HitBox(x,top,195,122,()=>chosen=h);
             }
             Button(70,y+873,578,73,"招募英雄   ·   "+game.roster.Count+" / "+index,Gold,()=>recruiting=true,26);
         }
         float drawTime;
+        const float TurnEdge=.26f, DrawReady=.62f;
+        const string RecruitArt="Stars/Recruit";
+        static readonly Color[] RecruitColors={Hex(0xc5e6ff),Hex(0x69ffdf),Hex(0xe1beff),Hex(0xffdb73),Hex(0xffc3f5)};
+        bool RevealingHero=>page==1 && crewTab==1 && draws!=null && chosen==null && run==null;
+        bool DrawSummary=>drawIndex==draws.Length;
+
+        void RecruitButton(float x,float y,float w,string label,int count)
+        {
+            long cost=(long)game.rules.drawPrice*count;
+            System.Action buy=null;
+            var displayed=draws;
+            if(game.coins>=cost && (draws==null || drawTime>=.4f))
+                buy=()=>{
+                    if(draws!=displayed || !recruiting || page!=1 || crewTab!=1)return;
+                    var results=game.Recruit(count);
+                    if(results==null)return;
+                    draws=results;
+                    crewPage=0;
+                    ShowRecruit(0);
+                    Save();
+                };
+            Button(x,y,w,74,label+"  "+cost,count==10?Gold:Mint,buy,23,Symbol.Coin);
+        }
+        void ShowRecruit(int index)
+        {
+            drawTime=0;
+            drawIndex=index;
+            if(draws.Length>1)
+                while(!DrawSummary && !draws[drawIndex].Spotlight)drawIndex++;
+        }
+
         void AdvanceDraw(float dt)
         {
             AdvanceStars(dt);
-            if(page==1 && crewTab==1 && lastDraw!=null)
-                drawTime=Mathf.Min(2,drawTime+Mathf.Min(.06f,dt));
+            if(!RevealingHero)return;
+            float previous=drawTime;
+            drawTime+=dt;
+            if(DrawSummary)return;
+            if(previous<TurnEdge && drawTime>=TurnEdge)Sound(lastDraw.spec.quality>=2?3:2);
+            if(draws.Length>1 && drawTime>=1.55f)ShowRecruit(drawIndex+1);
         }
-        void MysteryCard(float x,float cy,float width,float h,Color edge)
+        static float RevealEase(float p)
         {
-            float inset=Mathf.Min(width*.09f,h*.045f);
-            Box(x-width/2,cy-h/2,width,h,Ink,inset*2);
-            Box(x-width/2+inset*.4f,cy-h/2+inset*.4f,width-inset*.8f,h-inset*.8f,edge,inset*1.6f);
-            Box(x-width/2+inset,cy-h/2+inset,width-2*inset,h-2*inset,Navy,inset*1.3f);
-            if(width<h*.25f)return;
-            Icon(Symbol.Star,x,cy,Mathf.Min(width*.77f,h*.52f));
-            Box(x-width*.19f,cy-h*.35f,width*.38f,h*.023f,edge,3);
-            Box(x-width*.19f,cy+h*.33f,width*.38f,h*.023f,edge,3);
+            p=Mathf.Clamp(p,0,1);
+            return p*p*(3-2*p);
+        }
+        void RecruitOpacity(float alpha)
+        {
+#if ORBIT_DESKTOP
+            cardOpacity=alpha;
+#else
+            ui.cardOpacity=alpha;
+#endif
+        }
+        void Glint(float x,float y,float size)
+        {
+            if(size>2)Image(RecruitArt+"Spark",x,y,size,size);
+        }
+        void RecruitBurst(int quality,float cy,float age)
+        {
+            if(age<0)return;
+            float p=Mathf.Min(1,age/.65f),travel=p*(2-p);
+            float pulse=(float)System.Math.Sin(age*2.6);
+            float halo=780+quality*78+30*pulse+250*(1-p);
+            RecruitOpacity(quality==4?.34f:.21f+quality*.08f+.44f*(1-p));
+            Image(RecruitArt+"Halo",360,cy-halo/2,halo,halo);
+            if(quality==4){
+                float ring=744+15*pulse;
+                RecruitOpacity(.82f);
+                Image(RecruitArt+"Prism",360,cy-ring/2,ring,ring);
+                if(p<1 && !economyMode){
+                    float shock=270+1230*travel;
+                    RecruitOpacity(1-p);
+                    Image(RecruitArt+"Prism",360,cy-shock/2,shock,shock);
+                }
+            }
+            RecruitOpacity(1);
+            int count=(economyMode?6:12)+quality*(economyMode?2:5);
+            for(int i=0;i<count;i++)
+            {
+                double angle=i*2.39996+age*.09;
+                float radius=110+travel*(154+i*47%143);
+                float x=360+radius*(float)System.Math.Cos(angle);
+                float y=cy+radius*1.23f*(float)System.Math.Sin(angle);
+                float blink=.5f+.5f*(float)System.Math.Sin(i*4+age*4);
+                Glint(x,y,(1-p)*(42+quality*9)+(10+i%4*7)*blink);
+            }
+        }
+        void RecruitFace(float cy,float scale,float turn,float age)
+        {
+            var unit=lastDraw.spec;
+            int q=unit.quality;
+            Color accent=RecruitColors[q];
+            float top=cy-300*scale,w=420*scale*turn;
+            Region(RecruitArt+q,360-w/2,top,w,600*scale,0,0,1,1);
+            // Square portraits share the frame's horizontal foreshortening.
+            float size=(unit.skin<5?357:310)*scale;
+            float bob=q<2?0:4*(float)System.Math.Sin(age*3);
+            Region(Portrait(unit),360-size*turn/2,cy-42*scale-size/2+bob,size*turn,size,0,0,1,1);
+            float alpha=RevealEase((age-.11f)/.14f);
+            if(alpha>0)
+            {
+                RecruitOpacity(alpha);
+                Text(200,top+11*scale,320,54,game.rules.qualityNames[q],32,accent);
+                Text(180,top+456*scale,360,62,unit.name,39,Cream);
+                Text(180,top+528*scale,360,42,game.rules.jobs[unit.role].name+"   ·   日薪 "+lastDraw.Wage+" 金币",23,accent);
+                RecruitOpacity(1);
+            }
+            if(q<2)return;
+            // Two light points chase each other around the foil trim.
+            float phase=(age*650)%2040;
+            for(int i=0;i<2;i++)
+            {
+                float d=(phase+i*1020)%2040;
+                float x=d<420?d:d<1020?420:d<1440?1440-d:0;
+                float y=d<420?0:d<1020?d-420:d<1440?600:2040-d;
+                Glint(360+(x-210)*scale*turn,top+y*scale,46+q*9);
+            }
         }
         void RevealCard()
         {
-            var c=lastDraw;
-            float t=drawTime,mid=height*.5f;
-            float rise=Mathf.Clamp(t/.53f,0,1);
-            float flip=Mathf.Clamp((t-.49f)/.66f,0,1);
-            float pop=Mathf.Clamp((t-1.15f)/.36f,0,1);
-            float wave=(float)System.Math.Sin(pop*System.Math.PI);
-            float cy=mid-55+325*(1-rise)*(1-rise)-24*wave;
-            float h=260+265*rise+24*wave;
-            float width=Mathf.Max(5,h*.71f*(float)System.Math.Abs(System.Math.Cos(flip*System.Math.PI)));
-            Color edge=flip<.5f?Gold:Mint;
-            Box(0,0,720,height,Tint(.03f,.05f,.17f,.93f));
-            float burst=Mathf.Clamp((t-.81f)/.9f,0,1);
-            for(int j=0;j<18;j++)
-            {
-                double angle=j*System.Math.PI/9+t*.36;
-                float radius=burst>0?90+burst*(215+j%3*32):230-115*rise;
-                float cx=360+(float)System.Math.Cos(angle)*radius;
-                float sy=cy+(float)System.Math.Sin(angle)*radius*1.14f;
-                float size=12+j%3*6+32*(float)System.Math.Sin(burst*System.Math.PI);
-                if(j%3==0)Icon(Symbol.Star,cx,sy,size);
-                else Box(cx-size*.15f,sy-size*.15f,size*.3f,size*.3f,j%2==0?edge:Cream,size*.15f);
-            }
-            Text(30,mid-462,660,80,t<1.1f?"星际招募":(game.gainedPoints>0?"升阶点数 +"+game.gainedPoints:"新英雄加入！"),39,Gold);
-            if(flip<.5f)MysteryCard(360,cy,width,h,edge);
-            else
-            {
-                float x=360-width/2,top=cy-h/2;
-                Box(x,top,width,h,edge,Mathf.Min(34,width*.2f));
-                if(width>28)Box(x+9,top+9,width-18,h-18,Paper,Mathf.Min(27,width*.13f));
-                if(width>52)Image(Portrait(c.spec),360,top+66,width-48,306);
-                if(width>308)
-                {
-                    Text(x,top+18,width,56,game.rules.qualityNames[c.spec.quality]+" · "+game.rules.jobs[c.spec.role].name,27,Slate);
-                    Text(x,top+369,width,60,c.spec.name,35,Ink);
-                    Box(x+23,top+440,width-46,58,Mint,24);
-                    Text(x+23,top+440,width-46,58,$"日薪 {c.Wage} 金币",24,Ink);
-                }
-            }
-            if(t<1.48f)return;
-            Text(0,mid+282,720,58,game.gainedPoints>0?"已转为该英雄专属点数":"已加入英雄库",24,Cream);
-            Button(62,mid+367,278,79,"返回抽卡",Gold,()=>lastDraw=null,26);
-            Button(380,mid+367,278,79,"查看角色",Mint,()=>{chosen=lastDraw;lastDraw=null;recruiting=false;},26);
-        }
+            if(DrawSummary){RecruitSummary();return;}
+            int points=draws[drawIndex].points;
+            float t=drawTime,mid=height*.5f,age=t-TurnEdge;
+            int q=lastDraw.spec.quality;
+            float rise=RevealEase(t/.24f);
+            float turn=Mathf.Max(.012f,(float)System.Math.Abs(System.Math.Sin(Mathf.Clamp(age/.20f,-1,1)*System.Math.PI*.5)));
+            float kick=RevealEase(age/.18f)*(1-RevealEase((age-.18f)/.18f));
+            float scale=.32f+.68f*rise+.055f*kick;
+            float cy=mid-46-103*(1-rise)-10*kick;
+            Region(RecruitArt+"Sky",0,0,720,height,0,0,1,1);
+            RecruitBurst(q,cy,age);
+            if(age<0)Region(RecruitArt+"Back",360-210*scale*turn,cy-300*scale,420*scale*turn,600*scale,0,0,1,1);
+            else RecruitFace(cy,scale,turn,age);
 
+            float flash=1-Mathf.Min(1,System.Math.Abs(age-.035f)/.16f);
+            if(flash>0)
+            {
+                RecruitOpacity(flash*flash);
+                Region(RecruitArt+"Spark",0,cy-410,720,820,0,0,1,1);
+                RecruitOpacity(1);
+            }
+            float title=RevealEase((age-.12f)/.20f);
+            if(title>0)
+            {
+                RecruitOpacity(title);
+                Text(0,mid-458+20*(1-title),720,80,points>0?"升阶点数 +"+points:"新英雄加入！",42,RecruitColors[q]);
+                Glint(163,mid-418,45);Glint(557,mid-418,45);
+                Text(0,mid+269,720,52,points>0?"已转为该英雄专属点数":"已加入英雄库",24,Cream);
+                RecruitOpacity(1);
+            }
+            if(t<DrawReady)return;
+            if(draws.Length>1){
+                Text(0,mid+321,720,40,"十连招募   ·   第 "+(drawIndex+1)+" 张",21,Gold);
+                Button(199,mid+378,322,70,"继续",Mint,()=>{
+                    if(RevealingHero && !DrawSummary && drawTime>=DrawReady)ShowRecruit(drawIndex+1);
+                },25);
+                return;
+            }
+            RecruitBalance(mid);
+            Button(34,mid+378,180,74,"返回抽卡",Cream,()=>draws=null,23);
+            RecruitButton(228,mid+378,264,"继续抽卡",1);
+            Button(506,mid+378,180,74,"查看角色",Gold,()=>{chosen=lastDraw;draws=null;recruiting=false;},23);
+        }
+        void RecruitBalance(float mid)
+        {
+            bool shortfall=game.coins<(long)game.rules.drawPrice*draws.Length;
+            Text(0,mid+318,720,44,"剩余 "+game.coins+" 金币"+(shortfall?"   ·   金币不足":""),21,Gold);
+        }
+        void RecruitSummary()
+        {
+            float mid=height*.5f;
+            Region(RecruitArt+"Sky",0,0,720,height,0,0,1,1);
+            Text(0,mid-465,720,78,"十连招募",44,Gold);
+            Glint(202,mid-426,52);Glint(518,mid-426,52);
+            int fresh=0,rare=0;
+            for(int i=0;i<draws.Length;i++){
+                var result=draws[i];
+                var unit=result.hero.spec;
+                int q=unit.quality;
+                if(result.points==0)fresh++;
+                if(q>=2)rare++;
+                float x=20+(i%5)*138,y=mid-309+(i/5)*280;
+                Color accent=RecruitColors[q];
+                Box(x,y,128,262,accent,16);
+                Box(x+3,y+3,122,256,Hex(0x10112f),14);
+                Region(RecruitArt+q,x+3,y+3,122,136,0,0,1,.78f);
+                Box(x+29,y+4,70,24,Hex(0x151434),9);
+                Text(x,y+4,128,24,game.rules.qualityNames[q],16,accent);
+                Image(Portrait(unit),x+64,y+24,104,101);
+                Text(x,y+137,128,40,unit.name,19,Cream);
+                Text(x,y+173,128,33,game.rules.jobs[unit.role].name,17,accent);
+                Box(x+10,y+211,108,39,result.points==0?Gold:Navy,13);
+                Text(x+10,y+211,108,39,result.points==0?"首次获得":"点数 +"+result.points,17,result.points==0?Ink:Cream);
+                if(q>=2)Glint(x+122,y+6,39);
+            }
+            Text(0,mid-392,720,52,"新英雄 "+fresh+" 位     ·     SR 及以上 "+rare+" 张",23,Cream);
+            Text(0,mid+251,720,54,"重复英雄已转为各自的升阶点数",21,Cream);
+            RecruitBalance(mid);
+            Button(48,mid+378,255,74,"返回抽卡",Cream,()=>draws=null,24);
+            RecruitButton(321,mid+378,351,"再抽十次",10);
+        }
         void DrawCards(float y)
         {
             Card(55,y+225,609,326);
-            MysteryCard(360,y+341,140,190,Gold);
+            Image(RecruitArt+"Back",360,y+245,140,192);
             Icon(Symbol.Star,218,y+307,55);
             Icon(Symbol.Star,502,y+307,55);
             Icon(Symbol.Star,253,y+389,30);
             Icon(Symbol.Star,467,y+389,30);
-            Button(164,y+453,392,72,game.rules.drawPrice+"  抽一次",Gold,
-                game.coins<game.rules.drawPrice?(System.Action)null:()=>{
-                    if(lastDraw!=null)return;
-                    drawTime=0;
-                    lastDraw=game.Draw();
-                    crewPage=0;
-                    Save();
-                },26,Symbol.Coin);
+            RecruitButton(75,y+453,277,"抽一次",1);
+            RecruitButton(366,y+453,277,"十连抽",10);
             Card(55,y+572,609,165);
 
             Icon(Symbol.Chest,148,y+652,127);
@@ -415,15 +557,12 @@ namespace CosmicKitchen
             var food=game.foods[n];
             bool known=game.discovered[n];
             Card(x,y,200,195);
-            Image(food.icon,x+100,y+4,92,81,!known);
+            Image("CabinPlate",x+100,y+3,86,86);
+            Image(food.icon,x+100,y+10,74,72,!known);
             if(!known)
             {
                 Text(x,y+87,200,40,food.label,food.label.Length>7?16:19,Slate);
-                int stage=System.Array.FindIndex(game.rules.stages,s=>System.Array.Exists(s.pool,p=>p.id==food.id));
-                if(stage>=0){
-                    int rarity=System.Array.Find(game.rules.stages[stage].pool,p=>p.id==food.id).rarity;
-                    Text(x,y+131,200,43,game.FoodSource(n)+$"  {game.Cards(food.id)}/{game.rules.required[rarity]}",16,Slate);
-                }
+                Text(x,y+131,200,43,game.FoodSource(n),18,Slate);
                 return;
             }
             Text(x+2,y+84,196,41,food.label+" ×"+game.stock[n],food.label.Length>5?17:20,Ink);

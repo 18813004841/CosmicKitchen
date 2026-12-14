@@ -6,7 +6,7 @@ try {
     $output=$OutputPath
     New-Item -ItemType Directory -Force -Path $output | Out-Null
     $art=(Resolve-Path Assets/Art/Resources).Path
-    $resources=Get-ChildItem $art -Recurse -Filter '*.png' | ForEach-Object {
+    $resources=Get-ChildItem $art -Recurse -Include '*.png','*.jpg' -File | ForEach-Object {
 
         $name=$_.FullName.Substring($art.Length+1).Replace('\','/')
         "-resource:$($_.FullName),$name"

@@ -30,8 +30,26 @@ namespace CosmicKitchen
             clip.SetData(samples,0);
             return clip;
         }
+        static AudioClip ShutterClip()
+        {
+            const int hz=22050;
+            var samples=new float[3500];
+            var noise=new System.Random(17);
+            // Two short mechanical clicks, for closing and reopening the shutter.
+            for(int i=0;i<samples.Length;i++)
+            {
+                bool second=i>=1450;
+                double t=(i-(second?1450:0))/(double)hz;
+                double click=.32*(noise.NextDouble()-.5)+.09*Math.Sin(2*Math.PI*(second?730:1250)*t);
+                samples[i]=(float)(click*Math.Exp(-85*t));
+            }
+            var clip=AudioClip.Create("Shutter",samples.Length,1,hz,false);
+            clip.SetData(samples,0);
+            return clip;
+        }
         void StartFeedback()
         {
+            night=PlayerPrefs.GetInt("ck.night",0)==1;
             economyMode=PlayerPrefs.GetInt("ck.power",SystemInfo.systemMemorySize>0&&SystemInfo.systemMemorySize<=3072?1:0)==1;
             Application.targetFrameRate=economyMode?30:60;
             if(Application.isBatchMode)return;
@@ -39,7 +57,7 @@ namespace CosmicKitchen
             speaker=gameObject.AddComponent<AudioSource>();
             speaker.playOnAwake=false;
             speaker.mute=PlayerPrefs.GetInt("ck.silent",0)==1;
-            sounds=new[]{Chime("Tap",660),Chime("Cook",392,523),Chime("Coin",1046,1318),Chime("Recipe",523,659,784,1046)};
+            sounds=new[]{Chime("Tap",660),Chime("Cook",392,523),Chime("Coin",1046,1318),Chime("Recipe",523,659,784,1046),ShutterClip()};
             kitchenMusic=Resources.Load<AudioClip>("PicnicOrbit");
             battleMusic=Resources.Load<AudioClip>("BlackSignal");
             if(!kitchenMusic || !battleMusic)
@@ -160,11 +178,11 @@ namespace CosmicKitchen
                     icon=Symbol.Diner;go=()=>focus=0;
                 }else return;
             }
-            Badge(83,y,554,57,Ink);
-            Icon(icon,120,y+28,37);
-            Text(145,y,446,57,title,20,Cream);
-            Text(581,y,45,57,"›",31,Gold);
-            HitBox(83,y,554,57,go);
+            Badge(43,y,634,57,night?Ink:Paper);
+            Icon(icon,99,y+28,45);
+            Text(127,y,479,57,title,20,night?Cream:Ink);
+            Text(605,y,45,57,"›",31,night?Gold:Sea);
+            HitBox(43,y,634,57,go);
         }
     }
 }

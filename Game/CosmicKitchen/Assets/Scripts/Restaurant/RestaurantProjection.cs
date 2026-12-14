@@ -20,14 +20,8 @@ namespace CosmicKitchen
         Sprite round,white;
         Texture2D mask;
         readonly Dictionary<string,Sprite> dishes=new Dictionary<string,Sprite>();
-        readonly Dictionary<Transform,List<SpriteRenderer>> decor=new Dictionary<Transform,List<SpriteRenderer>>();
-        Transform decorParent;
-        List<SpriteRenderer> marks;
-        int mark;
-        float originY;
         CanvasGroup hudGroup;
         SpriteRenderer floorExtension;
-        Sprite wood;
         float viewportHeight;
         float BottomInset { get; set; }
 
@@ -50,7 +44,7 @@ namespace CosmicKitchen
             }
             mask.Apply(false,true);
             round=Sprite.Create(mask,new Rect(0,0,66,66),Vector2.one*.5f,100,0,SpriteMeshType.FullRect,new Vector4(32,32,32,32));
-            panels[0].BindNavigation(font,round,()=>focus=focus==0?1:0,()=>OpenCrew(0),()=>OpenList(2),()=>OpenList(3));
+            panels[0].BindNavigation(font,()=>focus=focus==0?1:0,()=>OpenCrew(0),()=>OpenList(2),()=>OpenList(3));
             white=Sprite.Create(mask,new Rect(32,32,2,2),Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
         }
         void OnDestroy()
@@ -59,8 +53,8 @@ namespace CosmicKitchen
             foreach(var s in dishes.Values)Destroy(s);
             foreach(var set in roomArt.Values)foreach(var sprite in set)Destroy(sprite);
             if(skyMaterial)Destroy(skyMaterial);
-            foreach(var pane in panes)if(pane!=null){Destroy(pane.mesh);if(pane.renderer)Destroy(pane.renderer.gameObject);}
-            if(wood)Destroy(wood);
+            if(skyMesh)Destroy(skyMesh);
+            if(sky)Destroy(sky.gameObject);
             if(round)Destroy(round);
             if(white)Destroy(white);
             if(mask)Destroy(mask);
@@ -83,42 +77,12 @@ namespace CosmicKitchen
         void ShowFloor(int number,float y,float h,bool detail)
         {
             currentFloor=floors[number-1];
-            currentFloor.SetStyle(game.floorStyles[number-1],this);
-            currentFloor.Layout(y,h,detail,detail?topInset:0);
-        }
-        void BeginDecor()
-        {
-            decorParent=currentFloor.deck;
-            originY=currentFloor.top;
-            if(!decor.TryGetValue(decorParent,out marks))
-                decor.Add(decorParent,marks=new List<SpriteRenderer>());
-            mark=0;
-        }
-        void EndDecor()
-        {
-            for(int i=mark;i<marks.Count;i++)marks[i].enabled=false;
-            marks=null;
-        }
-        void Mark(float x,float y,float w,float h,Color c)
-        {
-            if(mark==marks.Count)
-            {
-                var sr=new GameObject("Tile").AddComponent<SpriteRenderer>();
-                sr.transform.SetParent(decorParent,false);
-                sr.sprite=white;
-                marks.Add(sr);
-            }
-            var shape=marks[mark++];
-            shape.enabled=true;
-            shape.color=c;
-            shape.sortingOrder=-1000+mark;
-            RestaurantFloor.Fit(shape,x+w*.5f,y-originY,w,h);
+            currentFloor.SetStyle(Look(game.floorStyles[number-1]),this);
+            currentFloor.Layout(y,h,detail,detail?WallStart:0,ShowingPhotoWall);
         }
         void Box(float x,float y,float w,float h,Color c,float radius=0)
         {
-            if(w<=0||h<=0)return;
-            if(marks!=null)Mark(x,y,w,h,c);
-            else ui.Box(ShipX(x),y,ShipWidth(w),h,c,radius,round);
+            if(w>0&&h>0)ui.Box(ShipX(x),y,ShipWidth(w),h,c,radius,round);
         }
         void Text(float x,float y,float w,float h,string value,int size,Color c,bool start=false)
             =>ui.Label(ShipX(x),y,ShipWidth(w),h,value,size,c,start,font);
@@ -145,20 +109,12 @@ namespace CosmicKitchen
             mainCamera.pixelRect=new Rect(left,0,720*scale,viewportHeight);
             mainCamera.orthographicSize=(worldHeight+topInset)*.005f;
             mainCamera.transform.position=new Vector3(3.6f,(topInset-worldHeight)*.005f,-10);
-            floorExtension.enabled=focus==1 || (focus==0 && BottomInset>0);
+            floorExtension.enabled=BottomInset>0;
             if(floorExtension.enabled)
             {
-                if(focus==1)groundFloor.SetStyle(game.floorStyles[0],this);
-                if(focus==1 && (!wood || wood.texture!=groundFloor.closeStools[0].texture))
-                {
-                    if(wood)Destroy(wood);
-                    var tex=groundFloor.closeStools[0].texture;
-                    wood=Sprite.Create(tex,new Rect(0,0,tex.width,tex.height*WoodFraction),Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
-                }
-                floorExtension.sprite=focus==1?wood:white;
-                floorExtension.color=focus==1?Color.white:Hex(0x238883);
-                float start=focus==1?WoodTop:height-1;
-                RestaurantFloor.Fit(floorExtension,360,start,720,worldHeight-start+1);
+                floorExtension.sprite=white;
+                floorExtension.color=Paper;
+                RestaurantFloor.Fit(floorExtension,360,height-1,720,BottomInset+1);
             }
             safeRoot.anchoredPosition=new Vector2(left,BottomInset*scale);
             safeRoot.localScale=new Vector3(scale,scale,1);
@@ -178,10 +134,9 @@ namespace CosmicKitchen
             if(focus!=0)
             {
                 ShowFloor(focus,0,height,true);
-                if(focus==1){BeginDecor();EndDecor();}
             }
             // Both kitchen modes share the existing modal canvas, never the hold target.
-            int layer=page==TourPage?CookingPage:page;
+            int layer=page==TourPage||page==AlbumPage?CookingPage:page;
             if(page!=CookingPage&&holdTarget&&holdTarget.gameObject.activeSelf)holdTarget.gameObject.SetActive(false);
             for(int i=1;i<panels.Length;i++)
                 if(panels[i].gameObject.activeSelf!=(layer==i))panels[i].gameObject.SetActive(layer==i);

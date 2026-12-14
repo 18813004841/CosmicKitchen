@@ -75,10 +75,18 @@ namespace CosmicKitchen
         }
         static Color Hex(uint rgb) => Color.FromArgb(unchecked((int)(0xff000000|rgb)));
         static Color Tint(float r,float g,float b,float a) => Color.FromArgb((int)(a*255),(int)(r*255),(int)(g*255),(int)(b*255));
+        float cardOpacity=1;
+        void FadingImage(Bitmap image,RectangleF bounds,float x,float y,float w,float h)
+        {
+            using(var attrs=new System.Drawing.Imaging.ImageAttributes()){
+                attrs.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix{Matrix33=cardOpacity});
+                canvas.DrawImage(image,Rectangle.Round(bounds),x,y,w,h,GraphicsUnit.Pixel,attrs);
+            }
+        }
         void Box(float x,float y,float w,float h,Color c,float radius=0)
         {
             if(w<=0||h<=0) return;
-            using(var brush=new SolidBrush(c))
+            using(var brush=new SolidBrush(Color.FromArgb((int)(c.A*cardOpacity),c)))
             using(var shape=new GraphicsPath())
             {
                 float d=Math.Min(radius*2,Math.Min(w,h));
@@ -94,7 +102,7 @@ namespace CosmicKitchen
         void Text(float x,float y,float w,float h,string value,int size,Color color,bool start=false)
         {
             using(var font=new Font("Microsoft YaHei",size,FontStyle.Bold,GraphicsUnit.Pixel))
-            using(var brush=new SolidBrush(color))
+            using(var brush=new SolidBrush(Color.FromArgb((int)(color.A*cardOpacity),color)))
             using(var fmt=new StringFormat {Alignment=start?StringAlignment.Near:StringAlignment.Center,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap})
                 canvas.DrawString(value,font,brush,new RectangleF(x,y,w,h),fmt);
         }
@@ -107,7 +115,7 @@ namespace CosmicKitchen
         {
             if(!images.TryGetValue(name,out var bitmap))
             {
-                using(var stream=Resource(name+".png"))
+                using(var stream=Resource(name+(name.StartsWith("TourAlbum/")?".jpg":".png")))
                 using(var source=new Bitmap(stream)) bitmap=images[name]=new Bitmap(source);
             }
             return bitmap;
@@ -127,6 +135,7 @@ namespace CosmicKitchen
                 }
                 return;
             }
+            if(cardOpacity<1){FadingImage(tex,new RectangleF(x-tex.Width*s/2,y+(h-tex.Height*s)/2,tex.Width*s,tex.Height*s),0,0,tex.Width,tex.Height);return;}
             canvas.DrawImage(tex,x-tex.Width*s/2,y+(h-tex.Height*s)/2,tex.Width*s,tex.Height*s);
         }
         void Region(string name,float x,float y,float w,float h,float u,float v,float sw,float sh)
@@ -141,6 +150,7 @@ namespace CosmicKitchen
                 canvas.Restore(state);
                 return;
             }
+            if(cardOpacity<1){FadingImage(t,new RectangleF(x,y,w,h),t.Width*u,t.Height*v,t.Width*sw,t.Height*sh);return;}
             canvas.DrawImage(t,new RectangleF(x,y,w,h),new RectangleF(t.Width*u,t.Height*v,t.Width*sw,t.Height*sh),GraphicsUnit.Pixel);
         }
         void Draw(Graphics g,float scale)
@@ -151,6 +161,7 @@ namespace CosmicKitchen
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.InterpolationMode=InterpolationMode.HighQualityBilinear;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            if(RevealingHero){RevealCard();return;}
             DrawRestaurant();
             if(page!=0){buttons.Clear();Panel();}
         }
@@ -242,6 +253,87 @@ namespace CosmicKitchen
             }
             height=1280;
         }
+        void VerifyRecruit(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            OpenCrew(1);
+            for(int q=0;q<5;q++)
+            {
+                var unit=game.rules.units.First(u=>u.quality==q&&!u.monster);
+                draws=new[]{new RecruitResult(new Employee{id=unit.id,spec=unit,chef=unit.cook>=unit.serve},0)};
+                game.roster.Add(lastDraw);
+                drawTime=0;
+                if(q==4)
+                {
+                    for(int i=0;i<45;i++){
+                        Capture(dir+"/Frame"+i+".png");
+                        if(buttons.Count!=(drawTime<DrawReady?0:3))throw new Exception("Recruit controls");
+                        AdvanceDraw(1f/30);
+                    }
+                }
+                AdvanceDraw(1);
+                Capture(dir+"/Tier"+q+".png");
+            }
+            height=1040;
+            draws[0]=new RecruitResult(lastDraw,game.rules.points[4]);
+            Capture(dir+"/Duplicate.png");
+            Click(120,height/2+408);
+            if(draws!=null)throw new Exception("Recruit return");
+            height=1280;
+            recruiting=false;
+            Capture(dir+"/Collection.png");
+            VerifyMultiRecruit(dir);
+        }
+        void VerifyMultiRecruit(string dir)
+        {
+            path=Path.Combine(dir,"recruit-test.json");
+            game=new Diner{viewFloor=1};Bind();OpenCrew(1);
+            int price=game.rules.drawPrice;
+            game.coins=10*price-1;
+            if(game.Recruit(10)!=null || game.coins!=10*price-1 || game.roster.Count!=0)
+                throw new Exception("Unaffordable batch");
+            game.coins=22*price;
+            Capture(dir+"/RecruitShop.png");
+            Click(210,640);AdvanceDraw(1);Capture(dir+"/Single.png");
+            Click(360,1050);Click(360,1050);
+            if(game.roster.Count!=2 || game.coins!=20*price)throw new Exception("Repeat single");
+            AdvanceDraw(1);Capture(dir+"/Second.png");Click(120,1050);
+            Capture(dir+"/RecruitShop.png");Click(500,640);Click(500,640);
+            if(draws.Length!=10 || game.coins!=10*price || saveError || Restore(File.ReadAllText(path)).coins!=10*price)
+                throw new Exception("Ten draw charge or save");
+            for(int i=0;i<10;i++){
+                var card=draws[i];
+                if(card.points!=0 && card.hero.spec.quality<2)continue;
+                if(i!=drawIndex)throw new Exception("Spotlight order");
+                AdvanceDraw(.8f);
+                Capture(dir+"/Spotlight"+i+".png");
+                if(i%2==0)Click(360,1050);else AdvanceDraw(.8f);
+            }
+            if(!DrawSummary)throw new Exception("Summary");
+            AdvanceDraw(.5f);Capture(dir+"/Ten.png");
+            Click(500,1050);
+            if(game.coins!=0 || draws.Length!=10)throw new Exception("Repeat ten");
+            for(int i=0;i<10;i++)AdvanceDraw(1.6f);
+            height=1040;AdvanceDraw(.5f);Capture(dir+"/TenShort.png");
+            if(!DrawSummary || buttons.Count!=1)throw new Exception("Insufficient balance controls");
+            Click(165,930);
+            if(draws!=null)throw new Exception("Leave summary");
+            game=new Diner{coins=10*price};Bind();
+            draws=game.Recruit(10,new Random(17));
+            var seen=new HashSet<string>();
+            foreach(var result in draws){
+                bool first=seen.Add(result.hero.id);
+                if(result.points!=(first?0:game.rules.points[result.hero.spec.quality]))
+                    throw new Exception("Per-card duplicate reward");
+            }
+            if(game.roster.Count!=seen.Count || game.roster.Sum(h=>h.points)!=draws.Sum(r=>r.points))
+                throw new Exception("Batch rewards");
+            var low=game.rules.units.First(u=>u.quality==0 && !u.monster);
+            draws=Enumerable.Repeat(new RecruitResult(new Employee{spec=low},game.rules.points[0]),10).ToArray();
+            ShowRecruit(0);
+            if(!DrawSummary)throw new Exception("Low duplicates should skip");
+            Capture(dir+"/NoSpotlight.png");
+        }
         void Verify(string dir)
         {
             // Check every packaged texture, including late unlocks and rear views.
@@ -303,6 +395,20 @@ namespace CosmicKitchen
             game.chefs=3;
             if(StaffSize(0)!=firstChef) throw new Exception("Hiring resized the first chef");
             Capture(dir+"/CounterTeam.png");
+            Click(616,42);
+            if(!night||page!=0)throw new Exception("Kitchen light shortcut");
+            Capture(dir+"/ShortcutNight.png");
+            Click(616,42);
+            if(night)throw new Exception("Kitchen light restore");
+            Capture(dir+"/ShortcutDay.png");
+            Click(670,44);
+            Capture(dir+"/LightSettings.png");
+            Click(360,(height-540)/2+290);
+            if(!night)throw new Exception("Night switch");
+            Capture(dir+"/NightSettings.png");
+            Click(10,10);
+            Capture(dir+"/CounterNight.png");
+            night=false;
             foreach(var diner in game.guests)diner.seatedFor=1;
             focus=0;Capture(dir+"/MealOverview.png");
             VerifyNotch(dir+"/NotchOverview.png");focus=1;
@@ -345,6 +451,22 @@ namespace CosmicKitchen
             }
             Capture(dir+"/TableService.png");
             VerifyNotch(dir+"/NotchDining.png");
+            game.staff.Clear();
+            game.staff.Add(new Server{floor=1});
+            for(int i=2;i<4;i++)
+                game.guests.Add(new Customer { id=i+1, floor=2, level=2, seat=i, skin=i, dish=i });
+            for(int i=0;i<4;i++){
+                var diner=game.guests[i];
+                diner.seatedFor=2;
+                diner.phase=i%2==0?Phase.Eating:Phase.Queue;
+                diner.time=6;
+                diner.patience=Diner.MealTime;
+            }
+            Capture(dir+"/DiningSeated.png");
+            focus=0;Capture(dir+"/DiningSeatedDeck.png");focus=2;
+            game.guests[1].skin=4;
+            height=1040;Capture(dir+"/DiningSeatedShort.png");
+            height=1560;Capture(dir+"/DiningSeatedTall.png");
             VerifyDiningRoutes(dir);
             game=live;
             Capture(dir+"/FirstKitchen.png");
@@ -356,7 +478,7 @@ namespace CosmicKitchen
             Capture(dir+"/CrewLocked.png");
             Click(510,310);Capture(dir+"/HeroPool.png");Click(360,1050);
             Capture(dir+"/Draw.png");
-            Click(360,645);
+            Click(215,645);
             if(game.roster.Count!=1 || game.chefs!=0)throw new Exception("draw");
             Directory.CreateDirectory(dir+"/DrawFrames");
             for(int i=0;i<35;i++)
@@ -365,7 +487,7 @@ namespace CosmicKitchen
                 Capture(dir+"/DrawFrames/"+i+".png");
             }
             Capture(dir+"/DrawResult.png");
-            Click(501,1040);Capture(dir+"/HeroDetails.png");Click(110,215);Capture(dir+"/PoolOwned.png");Click(130,306);
+            Click(590,1040);Capture(dir+"/HeroDetails.png");Click(110,215);Capture(dir+"/PoolOwned.png");Click(130,306);
             game.level=10;
             Capture(dir+"/Crew.png");
             Click(573,492);
@@ -401,7 +523,9 @@ namespace CosmicKitchen
             game.lift=new Lift{floor=1,next=2,progress=.5f};
             Capture(dir+"/LiftMoving.png");
             game.lift=new Lift{floor=2,stop=.5f};
-            Capture(dir+"/Lift2.png");
+            height=1040;Capture(dir+"/LiftShort.png");
+            height=1560;Capture(dir+"/LiftTall.png");
+            height=1280;Capture(dir+"/Lift2.png");
             game.lift=savedLift;
             Click(322,449);
             if(focus!=2) throw new Exception("floor");
@@ -492,20 +616,125 @@ namespace CosmicKitchen
             Click(356,997);
             if(game.floorStyles[1]!=1 || game.coins!=292000)throw new Exception("skin reuse");
             page=0;
-            for(int i=1;i<=4;i++)
+            for(int i=0;i<Diner.Styles.Length;i++)
             {
-                game.EquipStyle(1,i);game.EquipStyle(2,i);
+                game.EquipStyle(1,i);game.EquipStyle(2,i);game.EquipStyle(3,i);
+                if(game.floorStyles.Take(3).Any(s=>s!=i))throw new Exception("Style setup "+i);
+                focus=0;Capture(dir+"/DeckDay"+i+".png");
                 focus=1; Capture(dir+"/StyleKitchen"+i+".png");
                 focus=2; Capture(dir+"/StyleDining"+i+".png");
+                Click(616,42);
+                if(!night||focus!=2||page!=0)throw new Exception("Dining light shortcut");
+                Capture(dir+"/DiningNight"+i+".png");
+                focus=1;Capture(dir+"/KitchenNight"+i+".png");
+                focus=0;Capture(dir+"/DeckNight"+i+".png");
+                night=false;
             }
             game.EquipStyle(1,1);game.EquipStyle(2,2);game.EquipStyle(3,3);
             focus=0;
             Capture(dir+"/RoomMix.png");
+            Click(616,42);
+            if(!night||focus!=0||page!=0)throw new Exception("Deck light shortcut");
+            Capture(dir+"/RoomMixNight.png");
+            Click(616,42);
+            if(night)throw new Exception("Deck light restore");
+            // Check both lintels with another dining room above the ice suite.
+            savedLift=game.lift;
+            game.EquipStyle(2,3);game.EquipStyle(3,2);
+            game.lift=new Lift{floor=2,stop=.5f};
+            Capture(dir+"/IceMiddle.png");
+            night=true;Capture(dir+"/IceMiddleNight.png");night=false;
+            game.lift=savedLift;
+            game.EquipStyle(2,2);game.EquipStyle(3,3);
+            new RestaurantMainScene().VerifyWindows(dir);
+            new RestaurantMainScene().VerifyBarSeats(dir);
             VerifyStars(dir);
             new RestaurantMainScene().VerifyKitchen(dir);
             new RestaurantMainScene().VerifyTour(dir);
             File.WriteAllText(dir+"/PreviewCheck.txt","PASS");
         }
+        void VerifyWindows(string dir)
+        {
+            game=new Diner{level=10,spawn=999};
+            Bind();
+            game.staff.Add(new Server{floor=2});
+            for(int i=0;i<Diner.Styles.Length;i++)
+            {
+                for(int j=0;j<3;j++)game.floorStyles[j]=i;
+                foreach(int h in new[]{1040,1280,1560})
+                foreach(int view in new[]{0,1,2})
+                {
+                    height=h;focus=view;
+                    var frame=new RoomFrame(view==1,view!=0,view==0?DeckHeight(h-318):h,view==0?0:WallStart);
+                    float sx=frame.width*(view==0?MiniRoom.HullScale:1)/(720*frame.sw);
+                    float sy=frame.wall/((view==0?720:view==1?BarLayout.SheetHeight:1080)*frame.sh);
+                    if(Math.Abs(sx-sy)>.001f || frame.u<0 || frame.v<0)
+                        throw new Exception("Window scale "+h+" / "+view);
+                    flightSeconds=0;
+                    string file=dir+"/Glass"+i+"_"+h+"_"+view;
+                    Capture(file+".png");
+                    if(h==1280)
+                    {
+                        flightSeconds=8;
+                        Capture(file+"Moving.png");
+                        // Sample clear glass between the lamps and chair backs at 720 x 1280.
+                        int y=view==0?510:view==2?433:(int)(WallStart+frame.wall-suites[i].GlassOffset(true));
+                        VerifySkyDrift(file,y);
+                    }
+                }
+            }
+        }
+        static void VerifySkyDrift(string file,int top)
+        {
+            int Error(Color a,Color b)=>Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B);
+            int fixedError=0,driftError=0;
+            using(var start=new Bitmap(file+".png"))
+            using(var end=new Bitmap(file+"Moving.png"))
+            {
+                for(int y=top;y<top+36;y+=2)
+                for(int x=285;x<316;x+=2)
+                {
+                    var pixel=end.GetPixel(x,y);
+                    fixedError+=Error(pixel,start.GetPixel(x,y));
+                    driftError+=Error(pixel,start.GetPixel(x+80,y));
+                }
+            }
+            if(driftError*2>=fixedError)throw new Exception("Window sky is not scrolling: "+file);
+        }
+        void VerifyBarSeats(string dir)
+        {
+            foreach(int row in new[]{266,310,360,410})
+            {
+                var layout=new BarLayout(row,true);
+                if(Math.Abs(layout.horizontal*MiniRoom.HullScale-layout.scale)>.001f ||
+                    layout.Hip+184*layout.scale>row-5 || new RoomFrame(true,false,row,0).sh>.5f)
+                    throw new Exception("Kitchen overview proportions "+row);
+            }
+            game=new Diner{level=10,viewFloor=1};
+            Bind();
+            game.staff.Add(new Server{floor=2});
+            for(int i=0;i<3;i++)
+                game.guests.Add(new Customer{id=i+1,level=1,floor=1,seat=i,dish=i,phase=Phase.Eating,seatedFor=1,time=6});
+            for(int style=0;style<Diner.Styles.Length;style++)
+            {
+                game.floorStyles[0]=style;
+                foreach(bool dark in new[]{false,true})
+                {
+                    night=dark;
+                    foreach(var guest in game.guests)guest.skin=(guest.seat+(night?2:0))%5;
+                    string name=dir+"/Seats"+style+(night?"Night":"Day");
+                    focus=1;Capture(name+".png");
+                    focus=0;Capture(name+"Deck.png");
+                    if(style==4 && !dark)
+                    {
+                        height=1040;Capture(name+"DeckShort.png");
+                        height=1560;Capture(name+"DeckTall.png");
+                        height=1280;
+                    }
+                }
+            }
+        }
+
         void VerifyKitchen(string dir)
         {
             path=Path.Combine(dir,"kitchen-test.json");
@@ -561,7 +790,17 @@ namespace CosmicKitchen
             AdvanceDraw(.14f);Capture(dir+"/StarEntrance.png");
             AdvanceDraw(.4f);Capture(dir+"/StarField.png");
             VerifyNotch(dir+"/NotchBattle.png");
-            for(int i=0;i<run.Level.gate+24 && !run.waiting&&!run.ended;i++){
+            for(int i=0;i<run.Gate+24 && !run.waiting&&!run.ended;i++){
+                if(Playing){AdvanceDraw(Duration-timeInTurn+.01f);Capture(dir+"/StarReady.png");}
+                if(run.RiftNearby&&run.NearbyBook==null){
+                    Capture(dir+"/RiftRoad.png");Click(605,height-60);AdvanceDraw(.6f);
+                    if(!run.InRift)throw new Exception("Rift input");
+                    Capture(dir+"/RiftFight.png");
+                }
+                if(run.NearbyBook!=null&&!run.Choosing){
+                    Capture(dir+"/Book.png");Click(BookX(run.NearbyBook),BookY(run.NearbyBook));
+                    if(!run.Choosing)throw new Exception("Book input");
+                }
                 if(run.Choosing){
                     if(run.cards.total==0){
                         var options=run.cards.options;
@@ -571,9 +810,16 @@ namespace CosmicKitchen
                         Capture(dir+"/Resume.png");Click(354,height/2+76);
                     }
                     Capture(dir+(run.cards.total==0?"/Draft.png":"/DraftLater.png"));
-                    int pick=Array.IndexOf(run.cards.options,0);
+                    int pick=Array.FindIndex(run.cards.options,id=>run.Price(id)<=run.cards.coins);
+                    if(pick<0){
+                        Click(360,(height-820)/2+770);
+                        if(run.Choosing)throw new Exception("Skip book input");
+                        // Refresh hit targets after closing the modal, just as on purchase.
+                        Capture(dir+"/DraftSkipped.png");
+                        continue;
+                    }
                     int total=run.cards.total;
-                    Click(360,(height-820)/2+226+211*Math.Max(0,pick));
+                    Click(360,(height-820)/2+226+198*pick);
                     if(run.cards.total!=total+1)throw new Exception("Draft input");
                     var savedCard=Restore(File.ReadAllText(path)).challenge;
                     if(savedCard==null||savedCard.cards.total!=total+1||!savedCard.cards.levels.SequenceEqual(run.cards.levels))
@@ -584,7 +830,7 @@ namespace CosmicKitchen
                 if(i==6)Capture(dir+"/StarMarch.png");
                 if(run.Blocked)Capture(dir+"/StarBoss.png");
                 if(target!=null)Click(X(target),Y(target)+(target.boss?Pitch*.38f:0));
-                else Click(508,height-82);
+                else Click(606,height-60);
                 int expected=run.round;
                 if(target!=null)Strike(target);
                 if(run.round!=expected)throw new Exception("double tap");
@@ -697,12 +943,52 @@ namespace CosmicKitchen
                 if(u.skin<3){
                     OpenStars();
                     run=new StarRun(game,h,new Random(1));
-                    turn=null;run.position=2;Strike(run.enemies[2]);
+                    turn=null;run.position=run.enemies[2].row-StarRun.Horizon;
+                    Strike(run.enemies[2]);
+                    if(turn==null)throw new Exception("Attack preview outside board");
                     for(int frame=0;frame<14;frame++){
                         AdvanceDraw(.04f);
                         Capture(dir+"/Attack"+u.role+"-"+frame.ToString("D2")+".png");
                     }
-                    page=0;run=null;
+                    if(u.skin==0){
+                        run=new StarRun(game,h,new Random(1));
+                        var melee=run.enemies.First(e=>e.unit.role==0&&!e.boss);
+                        melee.row=StarRun.Horizon;melee.column=2;melee.hp=500;
+                        turn=run.Act(melee);
+                        int step=turn.attacks.IndexOf(melee);
+                        if(step<0)throw new Exception("Missing distant melee attack");
+                        timeInTurn=AttackTime+(step+.5f)*.38f;
+                        Capture(dir+"/MeleeContact.png");
+                        timeInTurn=Duration;
+                        Capture(dir+"/MeleeReturn.png");
+                        run.position=melee.row;
+                        Capture(dir+"/SharedLane.png");
+                        if(X(run.hero)-X(melee)<CardWidth)throw new Exception("Overlapping cards");
+                        melee.hp=1;
+                        turn=run.Act(melee);
+                        timeInTurn=AttackTime*.5f+.18f;
+                        Capture(dir+"/Fading.png");
+                        run=new StarRun(game,h,new Random(1));
+                        run.cards.rift=run.position=4;
+                        run.hero.attack=999;
+                        turn=null;
+                        Capture(dir+"/RiftBefore.png");
+                        turn=run.Act(run.enemies.First(run.Visible));
+                        timeInTurn=AttackTime*.5f;
+                        Capture(dir+"/RiftDuring.png");
+                        timeInTurn=Duration;
+                        if(!run.EnterRift())throw new Exception("Missing rift after attack");
+                        var elite=run.enemies.Single(run.Visible);
+                        turn=run.Act(elite);
+                        if(turn.coinDrops.Single().amount!=StarRun.EliteCoins)throw new Exception("Missing elite coins");
+                        timeInTurn=DeathTime(elite)+CoinFall;
+                        Capture(dir+"/CoinDrop.png");
+                        timeInTurn+=CoinFlight*.7f;
+                        Capture(dir+"/CoinFlight.png");
+                        timeInTurn=Duration-.04f;
+                        Capture(dir+"/CoinArrival.png");
+                    }
+                    page=0;run=null;turn=null;
                 }
             }
         }
@@ -898,6 +1184,7 @@ namespace CosmicKitchen
             if(args.Length==2 && args[0]=="--chef-faces") {Bind();ChefExpressions(args[1]);return;}
             if(args.Length==2 && args[0]=="--cooking") {RecordMotion(args[1],true);return;}
             if(args.Length==2 && args[0]=="--motion") {RecordMotion(args[1]);return;}
+            if(args.Length==2 && args[0]=="--recruit") {Bind();VerifyRecruit(args[1]);return;}
             if(args.Length==2 && args[0]=="--verify") {Bind();Verify(args[1]);return;}
             game=ProgressFile.Load(path,Restore,null)??new Diner{viewFloor=1};
             Bind();

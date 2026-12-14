@@ -136,6 +136,13 @@ namespace CosmicKitchen
             if(action=="Walk")pose[1].angle-=4;
             if(faceTray)pose[2].x-=4;
             if(actor!=null)BlendPose(actor,rig,clip);
+            var hull=framingShip?canvas.Save():null;
+            if(framingShip)
+            {
+                canvas.TranslateTransform(x,0);
+                canvas.ScaleTransform(1/HullScale,1);
+                canvas.TranslateTransform(-x,0);
+            }
             for(int i=0;i<rig.bones.Length;i++)
             {
                 var q=pose[i];
@@ -171,6 +178,7 @@ namespace CosmicKitchen
                 canvas.Restore(saved);
                 if(region.tray && dish!=null)Image(dish,cx,cy-40*scale,60*scale,44*scale);
             }
+            if(hull!=null)canvas.Restore(hull);
         }
 
 #else
@@ -253,9 +261,9 @@ namespace CosmicKitchen
             if(puff>0){
                 // Two smoke cycles per phrase. The largest burst follows the downstroke.
                 int frame=((int)(phase*32)+11)%smokeFrames.Length;
-                float width=Math.Min(size*.86f,focus==0?158:game.chefs==3?270:326);
+                float width=Math.Min(size*.56f,focus==0?100:game.chefs==3?174:205);
                 // Order 26 keeps smoke above both staff renderers but behind the counter.
-                StarPart(smokeFrames[frame],x-size*.02f,bar-size*(.07f+.068f*puff),
+                StarPart(smokeFrames[frame],x-size*.02f,bar-size*(.048f+.04f*puff),
                     width*puff,0,index==1,true,6);
             }
         }

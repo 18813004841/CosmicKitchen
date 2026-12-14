@@ -47,7 +47,8 @@ namespace CosmicKitchen
             if(!b.actor.freezePose)
             {
                 tr.localPosition=pos;
-                tr.localScale=new Vector3(flip?-size:size,size,1);
+                float width=floor.overview.enabled?size/MiniRoom.HullScale:size;
+                tr.localScale=new Vector3(flip?-width:width,size,1);
             }
             b.actor.Apply(clip,time,seated?40:guest!=null?70:server!=null?80:20,dish,expression);
         }

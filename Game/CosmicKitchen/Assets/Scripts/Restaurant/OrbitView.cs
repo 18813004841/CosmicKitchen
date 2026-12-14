@@ -11,36 +11,76 @@ namespace CosmicKitchen
     // are fractions of one overview floor, horizontal ones use the 720-wide HUD.
     static class MiniRoom
     {
-        public const float Wall=.68f, TableY=.735f, Bar=.51f, Seats=.615f, SeatWidth=106, TableScale=.54f;
-        public readonly struct Slice
+        public const float Wall=.68f, TableY=.735f, Bar=.47f, Seats=.615f, SeatWidth=106, TableScale=.51f;
+        // CabinLift has five columns and two states per lighting pass. Only
+        // the ship's horizontal axis is scaled, so compensate in screen space.
+        public const float HullScale=.92f, LiftWidth=120, LiftHeight=LiftWidth*HullScale*292/168;
+        public const float LiftX=720-LiftWidth, LiftU=.2f, LiftV=.25f;
+        public static float LiftTop(float row)=>row-5-LiftHeight;
+    }
+
+    // The seated rig and the stool share a hip mark. The mini view crops the
+    // window and compensates for hull width instead of flattening the furniture.
+    readonly struct BarLayout
+    {
+        public const float WallPixels=977, SheetHeight=1536;
+        public const float WallUV=WallPixels/SheetHeight, TrimUV=(WallPixels+125)/SheetHeight;
+        public readonly float bar,depth,scale,width,horizontal;
+        public readonly bool deck;
+        public BarLayout(float h,bool deck)
         {
-            public readonly float x,y,w,h,u,v,sw,sh;
-            public Slice(float x,float y,float w,float h,float u,float v,float sw,float sh)
+            this.deck=deck;
+            width=deck?600:720;
+            depth=deck?h*(1-MiniRoom.Bar)-5:Math.Min((h-112)*.43f,515);
+            bar=deck?h*MiniRoom.Bar:h-112-depth;
+            scale=deck?Math.Min(.49f,depth/362):depth/495;
+            horizontal=deck?scale/MiniRoom.HullScale:scale;
+        }
+        public float Edge=>125*scale;
+        public float Hip=>bar+166*scale;
+        public float X(int seat)=>width*.5f+(seat-1)*(deck?178:220);
+    }
+
+    // One unit per painted pixel. Extra headroom lives above the detail wall.
+    // Mini views use the same 600 x 360 window, centred and clipped vertically.
+    readonly struct RoomFrame
+    {
+        public const float HallUV=600/1080f;
+        public readonly float wall,width,u,v,sw,sh;
+        public RoomFrame(bool kitchen,bool detail,float h,float start,bool photoWall=false)
+        {
+            width=detail?720:600;
+            wall=kitchen?new BarLayout(h,!detail).bar-start:detail?(h-start)*.4f:h*.65f;
+            // Raise the window above the front chairs without moving any seat anchors.
+            if(photoWall&&detail&&!kitchen)
+                wall=Math.Max(230,h*.455f-145*Mathf.Clamp(h/1280,.81f,1.14f)-start);
+            if(detail)
             {
-                this.x=x;this.y=y;this.w=w;this.h=h;
-                this.u=u;this.v=v;this.sw=sw;this.sh=sh;
+                float pixels=kitchen?BarLayout.WallPixels:600,texHeight=kitchen?BarLayout.SheetHeight:1080;
+                sw=Math.Min(1,pixels/wall);
+                u=(1-sw)*.5f;
+                sh=Math.Min(wall,pixels)/texHeight;
+                v=pixels/texHeight-sh;
+            }
+            else
+            {
+                u=0;sw=5/6f;
+                sh=wall/(720*MiniRoom.HullScale);
+                v=.25f-sh*.5f;
             }
         }
-        public static readonly Slice[] Dining={
-            new Slice(0,0,600,.195f,0,0,1,.142f),
-            new Slice(0,.195f,600,Wall-.195f,0,.142f,1,.223f)
-        };
-        public static readonly Slice[] Wood={
-            new Slice(600,.80f,120,.2f,.4f,.93f,.2f,.07f),
-            new Slice(0,.914f,720,.086f,0,.93f,1,.07f)
-        };
-        public static readonly Slice[] Kitchen={
-            // Blank wall, window, hanging pans, spice shelf.
-            new Slice(0,0,600,Bar,0,.307f,1,.056f),
-            new Slice(137,.022f,326,.322f,0,.088f,1,.208f),
-            new Slice(5,.192f,127,.261f,0,.372f,.28f,.119f),
-            new Slice(464,.196f,134,.19f,.696f,.372f,.304f,.09f),
-            // Continue the panel and wood between the three uncompressed stools.
-            new Slice(0,Seats,71,1-Seats,.009f,1136f/1672,.031f,536f/1672),
-            new Slice(175,Seats,76,1-Seats,.326f,1136f/1672,.028f,536f/1672),
-            new Slice(355,Seats,76,1-Seats,.646f,1136f/1672,.028f,536f/1672),
-            new Slice(535,Seats,65,1-Seats,.96f,1136f/1672,.031f,536f/1672)
-        };
+    }
+
+    // The top third of the table sprite is clear except for the vase.
+    // Keep the feet on the existing floor mark, and seat guests behind the rim.
+    static class DiningLayout
+    {
+        public const float ChairWidth=248*350f/403;
+        public const float DeskHeight=204, DeskTop=108-DeskHeight;
+        public const float Surface=DeskTop+DeskHeight*.41f;
+        public const float NumberY=Surface+30;
+        public static float SeatedFeet(float anchor,float size,float scale)
+            =>anchor+Math.Max(size*.30f,size*.86f-172*scale)-16*scale;
     }
 
     public sealed partial class RestaurantMainScene
@@ -92,46 +132,46 @@ namespace CosmicKitchen
         float ActorBasis => focus==0 ? 140 : focus==1 ? Mathf.Min(310,CounterHeight*.64f) : 250*Zoom;
         float GuestSize(int skin) => ActorBasis*guestFits[skin].Scale;
         float StaffSize(int skin) => ActorBasis*(skin<heroArt.Length?heroArt[skin].scale:1.1f);
-        static readonly Color Ink = Hex(0x101432), Navy = Hex(0x16445a), Gold = Hex(0xffd34a),
-            Pink = Hex(0xff8191), Mint = Hex(0x66efda), Cream = Hex(0xfff4db), Muted = Hex(0xc0d9e6);
+        // Preserve the same ink, action and warning semantics between rooms.
+        // Secondary surfaces pick up the current room, or the kitchen on overview.
+        static readonly Color[] enamel = { Hex(0x15465a), Hex(0x783c58), Hex(0x145343), Hex(0x2a5387), Hex(0x513771) };
+        static readonly Color[] porcelain = { Hex(0xfff4df), Hex(0xffefe9), Hex(0xf6f8df), Hex(0xeff9ff), Hex(0xf9f0ff) };
+        int ThemeId=>game.floorStyles[Math.Max(0,focus-1)];
+        Color Navy=>enamel[ThemeId];
+        Color Paper=>porcelain[ThemeId];
+        static readonly Color Ink = Hex(0x10233e), Gold = Hex(0xffcf55),
+            Pink = Hex(0xff8191), Mint = Hex(0x79ebcf), Cream = Hex(0xfff4db), Muted = Hex(0xc0d9e6);
         void Badge(float x, float y, float w, float h, Color color)
         {
-            Box(x-3,y-3,w+6,h+9,Ink,h*.48f);
-            Box(x,y,w,h,color,h*.45f);
-            Box(x+w*.15f,y+4,w*.27f,3,Tint(1,1,1,.48f),2);
-            Box(x+w*.44f,y+4,w*.04f,3,Tint(1,1,1,.48f),2);
+            Box(x,y+3,w,h,Tint(.03f,.07f,.15f,.31f),h*.48f);
+            Box(x,y,w,h,color,h*.48f);
         }
-        enum Symbol { Diner, Hat, Book, Crate, Coin, Star, Dish, Rocket, Chest }
+        enum Symbol { Diner, Hat, Book, Crate, Coin, Star, Dish, Rocket, Chest, Sun, Moon, Settings }
         void Icon(Symbol symbol,float cx,float cy,float side)
         {
             int i=(int)symbol;
-            // The comet tail crosses the mathematical middle/right cell boundary.
-            float u=i%3==2?.657f:(i%3)/3f;
-            float width=i%3==1?.322f:i%3==2?.343f:1/3f;
-            Region("DinerIcons",cx-side/2,cy-side/2,side,side,u,(i/3)/3f,width,1/3f);
+            Region("CabinIcons",cx-side/2,cy-side/2,side,side,(i%4)*.25f,(i/4)/3f,.25f,1/3f);
         }
         void Button(float x,float y,float w,float h,string label,Color bg,Action action,int size=24,Symbol? icon=null)
         {
             bool enabled=action!=null;
             if(enabled) HitBox(x,y,w,h,action);
             bool down=enabled && Holding(x,y,w,h);
-            float r=Mathf.Min(24,h*.42f);
-            Box(x-3,y-3,w+6,h+11,Ink,r+3);
-            if(down) y+=5;
-            Box(x,y,w,h+(down?0:5),enabled?bg:Hex(0xd7d9dc),r);
-            if(!down) Box(x,y+5,w,h,Tint(.13f,.06f,.2f,.23f),r);
-            Box(x,y,w,h,enabled?bg:Hex(0xd7d9dc),r);
-            if(enabled) Box(x+r*.8f,y+4,w-r*1.6f,4,Tint(1,1,1,.56f),2);
+            float r=Mathf.Min(25,h*.48f);
+            if(down)y+=3;
+            else Box(x,y+4,w,h,Tint(.04f,.09f,.19f,.26f),r);
+            Box(x,y,w,h,enabled?bg:Hex(0xdde2e6),r);
+            if(enabled&&!down&&w>1.5f*h)Region("ButtonGlass",x,y,w,h,0,0,1,1);
             float offset=icon.HasValue?h*.75f:0;
             if(icon.HasValue) Icon(icon.Value,x+offset*.63f,y+h*.5f,offset);
             Text(x+offset,y,w-offset,h,label,size,enabled?Ink:Hex(0x555b70));
         }
-        void Wallet(float x,float y,float w,float h)
+        void Wallet(float x,float y,float w,float h,bool pill=true)
         {
-            Box(x,y,w,h,Ink,h/2);
+            if(pill)Box(x,y,w,h,Ink,h/2);
             Icon(Symbol.Coin,x+h*.48f,y+h*.5f,h*.88f);
             string balance=game.coins.ToString("N0");
-            int fontSize=balance.Length>10?15:balance.Length>8?19:24;
+            int fontSize=Math.Min(24,(int)((w-h)*1.6f/balance.Length));
             Text(x+h*.85f,y,w-h,h,balance,fontSize,Gold);
         }
         float topInset;
@@ -148,15 +188,19 @@ namespace CosmicKitchen
                 Footer();
                 return;
             }
-            roomStyle=Diner.Styles[game.floorStyles[focus-1]];
+            roomStyle=suites[Look(game.floorStyles[focus-1])];
+            var frame=new RoomFrame(focus==1,true,height,WallStart,ShowingPhotoWall);
+            DetailSky(frame);
+#if ORBIT_DESKTOP
+            Region(focus==1?roomStyle.kitchen:roomStyle.dining,0,WallStart,720,frame.wall,frame.u,frame.v,frame.sw,frame.sh);
+#endif
             if (focus == 1) CloseKitchen();
             else
             {
 #if ORBIT_DESKTOP
-                Region(roomStyle.dining,0,-topInset,720,height+topInset,0,0,1,1);
+                Region(roomStyle.dining,0,WallStart+frame.wall,720,height-WallStart-frame.wall,0,RoomFrame.HallUV,1,1-RoomFrame.HallUV);
 #endif
-                Porthole(focus,0,height,true);
-                Deck((height+topInset)*.365f-topInset,height+BottomInset,6);
+                if(focus==2)PhotoWall(frame,true);
                 RoomAmbience(focus);
                 CloseDining();
             }
@@ -170,56 +214,9 @@ namespace CosmicKitchen
             }
         }
 
-        // Cover the baked perspective floor. Both axes have constant pitch
-        // throughout a room, independent of a character's position.
-        void Deck(float top,float end,int columns,bool overview=false)
-        {
-#if !ORBIT_DESKTOP
-            BeginDecor();
-#endif
-            // The illustrated floors include their own paving and shadows.
-            if(roomStyle.mini!=null)
-            {
-#if !ORBIT_DESKTOP
-                if(!overview && BottomInset>0)Box(0,height-.5f,720,BottomInset+1,Hex(roomStyle.trim));
-                EndDecor();
-#endif
-                return;
-            }
-            float width=overview?600:720;
-            float tile=720f/columns;
-            int rows=overview?3:Math.Max(1,Mathf.CeilToInt((end-top)/(tile*.8f)));
-            float step=(end-top)/rows;
-            Box(0,top,width,end-top,Hex(roomStyle.trim));
-            if(overview)Box(width,top+step,720-width,2*step,Hex(roomStyle.trim));
-            for(int row=0;row<rows;row++)
-            {
-                float y=top+row*step;
-                for(int col=0;col<columns;col++)
-                {
-                    if(overview && row==0 && col>=10)continue;
-                    float x=col*tile;
-                    bool light=(row+col)%2==0;
-                    Box(x+1,y+1,tile-2,step-2,Hex(light?roomStyle.tileA:roomStyle.tileB),3);
-                    Box(x+3,y+2,tile-6,3,Tint(1,1,1,.65f),1);
-                    Box(x+3,y+step-5,tile-6,3,Tint(.88f,.4f,.12f,.14f),1);
-                    if(row>0 && col>0)
-                    {
-                        Box(x-6,y-6,12,12,Hex(0xc78544),6);
-                        Box(x-4,y-4,8,8,Gold,4);
-                        Box(x-2,y-3,4,3,Cream,1);
-                    }
-                }
-            }
-            Box(0,top,width,3,Hex(0x6f352c));
-            Box(0,top+3,width,6,Tint(.49f,.21f,.08f,.19f));
-#if !ORBIT_DESKTOP
-            EndDecor();
-#endif
-        }
-
         float Zoom => Mathf.Clamp(height/1280f,.81f,1.14f);
-        float SeatX(int seat) => focus==1 ? 134+seat*226 : 174+(seat%2)*324;
+        BarLayout Kitchen=>new BarLayout(height,false);
+        float SeatX(int seat) => focus==1 ? Kitchen.X(seat) : 174+(seat%2)*324;
         float SeatY(int seat) => focus==1 ? CounterY+CounterHeight*.90f : height*(seat<2 ? .455f : .763f);
         Customer Seated(int seat)
         {
@@ -233,7 +230,7 @@ namespace CosmicKitchen
             int occupied=0, capacity=focus==1?3:4;
             for(int i=0;i<capacity;i++) if(Seated(i)!=null) occupied++;
             PlayerBar();
-            Badge(175,16,252,64,Ink);
+            Box(174,20,2,51,Navy);
             if(focus>1) Button(175,16,53,59,"‹",Gold,()=>focus=Math.Max(1,focus-1),35);
             if(focus<game.Floors) Button(374,16,53,59,"›",Gold,()=>focus=Math.Min(game.Floors,focus+1),35);
             Text(228,15,146,36,focus+"F  "+(focus==1?"厨房":"餐厅"),23,Cream);
@@ -285,58 +282,63 @@ namespace CosmicKitchen
                 float s=Zoom;
                 var g=Seated(i);
 #if ORBIT_DESKTOP
-                if(roomStyle.mini==null)Box(x-114,y+85*s,228,27*s,Tint(.24f,.1f,.08f,.24f),14);
-                Furniture(roomStyle,x-79*s,y-156*s,158*s,248*s,false);
+                Region(roomStyle.furniture,x-160*s,y+78*s,320*s,48*s,20/720f,472/540f,320/720f,48/540f);
+                Furniture(roomStyle,x-DiningLayout.ChairWidth*s/2,y-156*s,DiningLayout.ChairWidth*s,248*s,false);
 #endif
                 if(g!=null)
                 {
                     float size=GuestSize(g.skin);
-                    float feet=y+Mathf.Max(size*.30f,size*.86f-172*s);
+                    float feet=DiningLayout.SeatedFeet(y,size,s);
                     SeatedMotion(g,x,feet,size,false);
                 }
 #if ORBIT_DESKTOP
-                Furniture(roomStyle,x-128*s,y-14*s,256*s,122*s,true);
+                Furniture(roomStyle,x-128*s,y+DiningLayout.DeskTop*s,256*s,DiningLayout.DeskHeight*s,true);
 #endif
-                Badge(x-103*s,y+30*s,52*s,37*s,Ink);
-                Text(x-103*s,y+30*s,52*s,37*s,"0"+(i+1),18,Gold);
+                Badge(x-103*s,y+DiningLayout.NumberY*s,52*s,37*s,Ink);
+                Text(x-103*s,y+DiningLayout.NumberY*s,52*s,37*s,"0"+(i+1),18,Gold);
                 if(g==null) continue;
                 if(g.phase==Phase.Eating)
-                    ServedMeal(g,x,y-52*s,91*s,68*s);
-                else OrderBubble(g,x,y-265*s,215);
+                    ServedMeal(g,x,y+(DiningLayout.Surface-41)*s,74*s,52*s);
+                else OrderBubble(g,x,y+(ShowingPhotoWall?54:-265)*s,215);
             }
         }
 
         // Rear rigs use hip anchors measured on the original 2172 x 724 painting.
-        void BarGuest(Customer guest,float x,float cushion)
+        void BarGuest(Customer guest,BarLayout layout,float y)
         {
+            float x=layout.X(guest.seat),cushion=y+layout.Hip;
+            if(guest.phase==Phase.Eating)
+            {
+                float mealScale=layout.scale*(layout.deck?1.42f:1);
+                ServedMeal(guest,x+(layout.deck?116:89)*layout.horizontal,y+layout.bar+61*layout.scale-30*mealScale,
+                    64*mealScale,60*mealScale);
+            }
             int skin=guest.skin;
-            float scale=GuestSize(skin)*guestFits[skin].SeatRatio;
-#if ORBIT_DESKTOP
-            if(focus!=0)Box(x-69,cushion-13,138,20,Tint(.22f,.03f,.08f,.32f),10);
-#endif
+            float scale=310*layout.scale*guestFits[skin].Scale*guestFits[skin].SeatRatio;
             cushion-=scale*45*(1-Mathf.Clamp(guest.seatedFor/.4f,0,1));
-            // Leave a clear sightline over the diners to the pan and the serving pass.
-            RearAction(guest,x,cushion,scale*580*(focus==1?.73f:.84f));
+            RearAction(guest,x,cushion,scale*580*(layout.deck?.84f:.74f));
         }
 
         // Split the painting at its cream lip so cooks stay behind the counter.
-        // Continue the clean wood grain below the stool feet, keeping the seats
-        // and character anchors at their original height.
-        const float WoodFraction=.076f;
 #if ORBIT_DESKTOP
         const float BottomInset=0;
+        void BarPainting(BarLayout layout,float y,bool foreground)
+        {
+            if(!foreground)
+            {
+                Region(roomStyle.kitchen,0,y+layout.bar,layout.width,layout.Edge+1,0,BarLayout.WallUV,1,BarLayout.TrimUV-BarLayout.WallUV);
+                Region(roomStyle.kitchen,0,y+layout.bar+layout.Edge,layout.width,layout.depth-layout.Edge+1,0,BarLayout.TrimUV,1,1-BarLayout.TrimUV);
+            }
+            if(foreground!=roomStyle.highBack)return;
+            for(int i=0;i<3;i++)
+                DrawStool(roomStyle,layout.X(i),y+layout.Hip,layout.horizontal,layout.scale);
+        }
 #endif
-        float WoodTop=>height-112-CounterHeight*.734f*WoodFraction/(1-1136f/1672);
-        float CounterY => height-112-CounterHeight;
-        float CounterHeight => Mathf.Min((height-112)*.43f,515);
+        float CounterY => Kitchen.bar;
+        float CounterHeight => Kitchen.depth;
         void CloseKitchen()
         {
             float bar=CounterY;
-#if ORBIT_DESKTOP
-            const float lip=942f/1672;
-            Region(roomStyle.kitchen,0,-topInset,720,bar+1+topInset,0,0,1,lip);
-#endif
-            Porthole(1,0,height,true);
             RoomAmbience(1);
             for(int i=0;i<game.chefs;i++)
             {
@@ -348,7 +350,7 @@ namespace CosmicKitchen
                 {
                     if(g.chef!=i) continue;
                     var dish=game.dishes[g.dish];
-                    float y=feet-size*.86f-90;
+                    float y=Mathf.Max(297,feet-size*.86f-90);
                     Badge(x-86,y,172,75,Ink);
                     Image(dish.icon,x-53,y+8,49,46);
                     Text(x-28,y+3,105,26,$"{g.level}F · {g.seat+1}号桌",16,Gold);
@@ -358,24 +360,18 @@ namespace CosmicKitchen
                 }
             }
 #if ORBIT_DESKTOP
-            // Give the worktop more depth without moving the stools or floor.
-            const float rim=1072f/1672, stools=1136f/1672;
-            float edge=CounterHeight*.235f, seatTop=CounterHeight*.266f;
-            Region(roomStyle.kitchen,0,bar,720,edge+1,0,lip,1,rim-lip);
-            Region(roomStyle.kitchen,0,bar+edge,720,seatTop-edge+1,0,rim,1,stools-rim);
-            Region(roomStyle.kitchen,0,bar+seatTop,720,CounterHeight-seatTop+1,0,stools,1,1-stools);
-            Region(roomStyle.kitchen,0,WoodTop,720,height-WoodTop+1,0,1-WoodFraction,1,WoodFraction);
+            BarPainting(Kitchen,0,false);
 #endif
             for(int i=0;i<3;i++)
             {
                 var g=Seated(i);
                 if(g==null) continue;
-                float x=SeatX(i);
-                if(g.phase==Phase.Eating)
-                    ServedMeal(g,x,bar+CounterHeight*.04f-31,68,62);
-                BarGuest(g,x,CounterY+CounterHeight*.325f);
-                if(g.phase!=Phase.Eating) OrderBubble(g,x,bar+CounterHeight*.61f-37,188);
+                BarGuest(g,Kitchen,0);
+                if(g.phase!=Phase.Eating) OrderBubble(g,SeatX(i),Kitchen.Hip+CounterHeight*.285f-37,188);
             }
+#if ORBIT_DESKTOP
+            BarPainting(Kitchen,0,true);
+#endif
         }
 
         // Map the simulation's horizontal aisle onto the two rows in this view.
@@ -452,42 +448,51 @@ namespace CosmicKitchen
 
         void PlayerBar()
         {
-            Badge(14,16,148,64,Ink);
+            Box(0,-topInset,720,150+topInset,Ink);
+            Box(0,82,720,68,Navy);
+            Box(0,82,720,68,Tint(.02f,.08f,.17f,night?.61f:.39f));
+            Region("CabinRim",0,82,720,68,0,0,1,1);
             Box(16,17,62,62,Mint,31);
             Region("Restaurant/Guests/Guest_Luma/South",14,20,66,52,.19f,.14f,.62f,.49f);
             Text(75,16,86,64,$"Lv.{game.level}",22,Gold);
-            Wallet(440,16,184,64);
-            Button(639,16,64,59,"",Mint,()=>OpenCrew(2));
-            for(int i=0;i<8;i++)
-            {
-                double a=i*Math.PI/4;
-                Box(666+16*(float)Math.Cos(a),41+16*(float)Math.Sin(a),10,10,Ink,3);
-            }
-            Box(654,29,34,34,Ink,17);
-            Box(663,38,16,16,Mint,8);
+            Box(439,20,2,51,Navy);
+            Wallet(445,21,141,43,false);
+            Icon(night?Symbol.Sun:Symbol.Moon,616,42,Holding(585,6,62,72)?43:51);
+            HitBox(585,6,62,72,ToggleLight);
+            Icon(Symbol.Settings,678,42,Holding(647,6,62,72)?39:46);
+            HitBox(647,6,62,72,()=>OpenCrew(2));
+        }
+
+        void ToggleLight()
+        {
+            night=!night;
+#if !ORBIT_DESKTOP
+            PlayerPrefs.SetInt("ck.night",night?1:0);
+            PlayerPrefs.Save();
+#endif
         }
 
         void Header()
         {
             OverviewTop();
-            Box(0,0,720,150,Ink);
             PlayerBar();
             Text(176,7,248,43,$"{game.xp:N0} / {game.Goal:N0}  EXP",19,Cream);
             Box(182,53,236,13,Navy,6);
-            Box(182,53,236f*game.xp/game.Goal,13,Mint,6);
-            Box(15,86,690,52,Navy,22);
-            Text(248,92,136,43,$"繁荣 {game.Prosperity}",19,Mint);
-            Text(380,91,164,25,$"接待 {game.completed:N0}",17,Cream);
-            Text(380,114,164,26,$"超时 {game.missed:N0}",16,Pink);
-            Box(0,146,720,4,Hex(0x393b6a));
+            Box(182,53,236f*Mathf.Clamp(game.xp/(float)game.Goal,0,1),13,Mint,6);
+            Text(356,94,90,44,$"繁荣 {game.Prosperity}",16,Mint);
+            Text(444,91,104,25,$"接待 {game.completed:N0}",15,Cream);
+            Text(444,114,104,26,$"超时 {game.missed:N0}",15,Pink);
         }
+
+        float DeckHeight(float available)=>game.Floors==1?Mathf.Min(410,available*.52f):
+            game.Floors==2?360:Mathf.Clamp((available-162)/3,266,360);
 
         void Restaurant()
         {
             int count = game.Floors;
             float available = bottom-150;
             bool detail = count == 1;
-            float row=detail?Mathf.Min(410,available*.52f):360;
+            float row=DeckHeight(available);
             float crown=detail?Mathf.Min(201,available*.247f):185;
             float keel=detail?Mathf.Min(159,available*.19f):142;
             float total=row*count+crown+keel+24;
@@ -535,69 +540,58 @@ namespace CosmicKitchen
 
         void DrawFloor(int f,float y,float h)
         {
-            roomStyle=Diner.Styles[game.floorStyles[f-1]];
+            roomStyle=suites[Look(game.floorStyles[f-1])];
             bool kitchen=f==1;
+            var layout=new BarLayout(h,true);
+            var frame=new RoomFrame(kitchen,false,h,0);
 #if ORBIT_DESKTOP
-            if(roomStyle.mini!=null)Region(roomStyle.mini,0,y,720,h,0,kitchen?0:.5f,1,.5f);
-            else
-            {
-                foreach(var part in kitchen?MiniRoom.Kitchen:MiniRoom.Dining)
-                    Region(kitchen?roomStyle.kitchen:roomStyle.dining,part.x,y+h*part.y,part.w,h*part.h+1,
-                        part.u,part.v,part.sw,part.sh);
-                Region("Orbital",600,y,120,h,5/6f,kitchen?.647f:.337f,1/6f,kitchen?.353f:.31f);
-            }
+            Region(roomStyle.mini,0,y,600,frame.wall,frame.u,frame.v,frame.sw,frame.sh);
+            Region(roomStyle.mini,600,y,120,h,5/6f,0,1/6f,.5f);
+            if(!kitchen)Region(roomStyle.mini,0,y+frame.wall,600,h-frame.wall,0,.5f,5/6f,126/720f);
+            bool open=game.lift.floor==f && game.lift.next==0 && game.lift.stop>0;
+            Region("CabinLift",MiniRoom.LiftX,y+MiniRoom.LiftTop(h),MiniRoom.LiftWidth,MiniRoom.LiftHeight,
+                roomStyle.liftU,roomStyle.liftV+(open?MiniRoom.LiftV:0),MiniRoom.LiftU,MiniRoom.LiftV);
 #else
             ShowFloor(f,y,h,false);
 #endif
-            Porthole(f,y,h,false);
-            if(!kitchen)Deck(y+h*MiniRoom.Wall,y+h,12,true);
+            if(f==2)PhotoWall(frame,false,y);
             Box(0,y,720,4,Ink);
-            Badge(14,y+14,74,43,Gold);
-            Text(14,y+14,74,43,f+"F",25,Ink);
+            Badge(13,y+12,64,39,Hex(0xffdda1));
+            Text(13,y+12,64,39,f+"F",23,Ink);
             var lift=game.lift;
             bool here=lift.floor==f && lift.next==0;
-            Badge(594,y+18,111,45,here?Mint:Hex(0x26344b));
-            Text(594,y+18,111,45,f+"F",22,here?Ink:Hex(0x96a6ba));
-#if ORBIT_DESKTOP
-            if (here && lift.stop>0)
-                Box(633,y+h*.40f,36,h*.35f,Ink,12);
-#endif
+            float lintel=y+MiniRoom.LiftTop(h);
+            float sign=(y+lintel-40)*.5f;
+            Box(613,sign-2,84,44,Gold,22);
+            Badge(615,sign,80,40,here?Mint:Ink);
+            Text(615,sign,80,40,f+"F",22,here?Ink:Cream);
+            Box(600,lintel-4,110,5,Hex(0x743d29));
+            Box(600,lintel-3,110,3,Hex(0xffdd91));
             if(kitchen)
             {
                 for(int i=0;i<game.chefs;i++)
                 {
                     float x=302+(i-(game.chefs-1)*.5f)*163;
-                    float size=StaffSize(game.CookSkin(i));
-                    ChefMotion(i,x,y+h*MiniRoom.Bar,size);
+                    float size=Mathf.Min(StaffSize(game.CookSkin(i)),h*.43f);
+                    ChefMotion(i,x,y+layout.bar,size);
                     foreach (var g in game.guests)
                     {
                         if(g.chef!=i) continue;
                         var d=game.dishes[g.dish];
-                        Badge(x-63,y+12,126,46,Ink);
-                        Image(d.icon,x-36,y+15,43,39);
-                        Text(x-11,y+12,69,46,Mathf.CeilToInt(g.time)+"s",21,Cream);
+                        Badge(x-58,y+10,116,41,Ink);
+                        Image(d.icon,x-32,y+12,41,36);
+                        Text(x-11,y+10,65,41,Mathf.CeilToInt(g.time/game.CookRate(i))+"s",20,Cream);
                     }
                 }
 #if ORBIT_DESKTOP
-                if(roomStyle.mini!=null)
-                    Region(roomStyle.mini,0,y+h*MiniRoom.Bar,600,h*(1-MiniRoom.Bar),
-                        0,MiniRoom.Bar*.5f,5/6f,(1-MiniRoom.Bar)*.5f);
-                else
-                {
-                    Region(roomStyle.kitchen,0,y+h*MiniRoom.Bar,600,h*(.59f-MiniRoom.Bar)+1,0,942f/1672,1,130f/1672);
-                    Region(roomStyle.kitchen,0,y+h*.59f,600,h*(MiniRoom.Seats-.59f)+1,0,1072f/1672,1,64f/1672);
-                    for(int i=0;i<3;i++)
-                        Region(roomStyle.kitchen,123+i*180-MiniRoom.SeatWidth/2,y+h*MiniRoom.Seats,
-                            MiniRoom.SeatWidth,h*(1-MiniRoom.Seats),i/3f,1136f/1672,1/3f,536f/1672);
-                    foreach(var part in MiniRoom.Wood)
-                        Region(roomStyle.kitchen,part.x,y+h*part.y,part.w,h*part.h,part.u,part.v,part.sw,part.sh);
-                }
+                BarPainting(layout,y,false);
             }
             else
             {
                 const float s=MiniRoom.TableScale;
+                const float chair=DiningLayout.ChairWidth*s/MiniRoom.HullScale;
                 for(int i=0;i<4;i++)
-                    Furniture(roomStyle,86+144*i-79*s,y+h*MiniRoom.TableY-156*s,158*s,248*s,false);
+                    Furniture(roomStyle,86+144*i-chair/2,y+h*MiniRoom.TableY-156*s,chair,248*s,false);
             }
 #else
             }
@@ -606,26 +600,29 @@ namespace CosmicKitchen
             {
                 if(g.floor!=f || g.ride==Ride.Inside || g.phase==Phase.Arriving || g.phase==Phase.Leaving) continue;
                 float x=g.Table*7.2f;
-                if(kitchen){
-                    if(g.phase==Phase.Eating)ServedMeal(g,x,y+h*(MiniRoom.Bar+.025f)-26,68,52);
-                    BarGuest(g,x,y+h*.677f);
+                if(kitchen)BarGuest(g,layout,y);
+                else
+                {
+                    float size=GuestSize(g.skin);
+                    SeatedMotion(g,x,DiningLayout.SeatedFeet(y+h*MiniRoom.TableY,size,MiniRoom.TableScale),size,false);
                 }
-                else SeatedMotion(g,x,y+h*MiniRoom.TableY+40,GuestSize(g.skin),false);
             }
 #if ORBIT_DESKTOP
-            if(!kitchen)
+            if(kitchen)BarPainting(layout,y,true);
+            else
                 for(int i=0;i<4;i++)
                 {
                     float x=86+i*144, table=y+h*MiniRoom.TableY;
                     const float s=MiniRoom.TableScale;
-                    Furniture(roomStyle,x-128*s,table-14*s,256*s,122*s,true);
+                    const float desk=256*s/MiniRoom.HullScale;
+                    Furniture(roomStyle,x-desk/2,table+DiningLayout.DeskTop*s,desk,DiningLayout.DeskHeight*s,true);
                 }
 #endif
             if(!kitchen)
             {
                 for(int i=0;i<4;i++)
                 {
-                    float plaqueX=31+i*144,plaqueY=y+h*MiniRoom.TableY+16;
+                    float plaqueX=31+i*144,plaqueY=y+h*MiniRoom.TableY+DiningLayout.NumberY*MiniRoom.TableScale;
                     Badge(plaqueX,plaqueY,31,23,Ink);
                     Text(plaqueX,plaqueY,31,23,"0"+(i+1),14,Gold);
                 }
@@ -636,16 +633,22 @@ namespace CosmicKitchen
                 float x=g.x*7.2f;
                 if(g.phase==Phase.Arriving || g.phase==Phase.Leaving)
                 {
+                    if(kitchen && g.level==1)
+                    {
+                        // Blend from the lift to the painted seat without changing simulation distances.
+                        float approach=Mathf.Clamp((Diner.Door-g.x)/(Diner.Door-g.Table),0,1);
+                        x+=(layout.X(g.seat)-g.Table*7.2f)*approach;
+                    }
                     GuestTravel(g,x,y+h*.95f,GuestSize(g.skin));
                     continue;
                 }
                 if(g.phase==Phase.Eating)
                 {
-                    if(!kitchen)ServedMeal(g,g.Table*7.2f,y+h*(MiniRoom.TableY-.106f),68,52);
+                    if(!kitchen)ServedMeal(g,g.Table*7.2f,y+h*MiniRoom.TableY+DiningLayout.Surface*MiniRoom.TableScale-26,44,34);
                     continue;
                 }
                 float by=y+h*(kitchen?.45f:.12f);
-                if(kitchen) x+=60;
+                if(kitchen) x=layout.X(g.seat)+67;
                 else if(g.seat==0) x+=38;
                 Badge(x-36,by,72,57,Cream);
                 if(g.phase==Phase.Calling) Text(x-40,by,80,55,"点餐",21,Ink);
@@ -676,30 +679,41 @@ namespace CosmicKitchen
 
         void Footer()
         {
-            Box(0,bottom,720,56,Navy);
-            Box(0,height-112,720,112,Hex(0x238883));
-            Box(0,height-112,720,3,Hex(0x79e4cb));
-            Box(0,bottom,720,3,Hex(0x474877));
-            Text(18,bottom+7,348,52,"总览   ·   点击楼层查看",21,Muted,true);
+            Box(0,bottom,720,56,Paper);
+            Box(0,bottom,720,2,Line);
+            Text(18,bottom+3,327,52,"总览   ·   点击楼层查看",21,Ink,true);
+            Box(318,bottom+14,2,27,Line);
             var lift=game.lift;
-            Text(323,bottom+5,380,40,"电梯  "+lift.trip+"    "+lift.last,19,Mint);
-            Box(392,bottom+47,286,6,Navy,3);
-            Box(392+276*(lift.Position-1)/Mathf.Max(1,game.Floors-1),bottom+43,12,14,Gold,5);
+            Text(324,bottom+4,390,42,"电梯  "+lift.trip+"    "+lift.last,19,Sea);
+            Box(392,bottom+46,286,4,Line,2);
+            Box(392+276*(lift.Position-1)/Mathf.Max(1,game.Floors-1),bottom+42,12,12,Sea,6);
             Navigation();
         }
 
         void Navigation()
         {
-            Button(focus==0?548:18,focus==0?95:107,153,47,"副本",Mint,OpenStars,21,Symbol.Rocket);
+            Button(focus==0?548:16,94,153,44,"副本",Mint,OpenStars,21,Symbol.Rocket);
             bool resume=game.tour!=null&&game.tour.started;
             string tourTitle=(resume?"继续开席":"一笔开席")+" "+(game.tourCleared+1);
-            Button(focus==0?16:187,focus==0?94:104,focus==0?228:249,focus==0?48:58,tourTitle,Gold,EnterTour,tourTitle.Length>10?18:22,Symbol.Dish);
+            Button(focus==0?16:188,94,focus==0?228:246,44,tourTitle,Gold,EnterTour,tourTitle.Length>10?18:22,Symbol.Dish);
+            Button(focus==0?251:450,94,focus==0?101:143,44,"相册",Cream,OpenAlbum,21,Symbol.Book);
+            float y=height-112;
+            Box(0,y,720,112+BottomInset,Paper);
+            Box(0,y,720,3,Line);
+            Box(21,y+9,138,95,Mint,26);
 #if ORBIT_DESKTOP
-            float y=height-98;
-            Button(14,y,164,78,focus==0?"单层":"总览",Mint,()=>focus=focus==0?1:0,25,focus==0?Symbol.Dish:Symbol.Diner);
-            Button(190,y,164,78,"员工",Gold,()=>OpenCrew(0),25,Symbol.Hat);
-            Button(366,y,164,78,"菜谱",Pink,()=>OpenList(2),25,Symbol.Book);
-            Button(542,y,164,78,"商店",Hex(0xb7eb87),()=>OpenList(3),25,Symbol.Crate);
+            void Tab(int index,string title,Symbol icon,Action action)
+            {
+                float x=index*180;
+                HitBox(x,y,180,112,action);
+                float dy=Holding(x,y,180,112)?3:0;
+                Icon(icon,x+90,y+38+dy,62);
+                Text(x,y+64+dy,180,36,title,23,Ink);
+            }
+            Tab(0,focus==0?"单层":"总览",focus==0?Symbol.Dish:Symbol.Diner,()=>focus=focus==0?1:0);
+            Tab(1,"员工",Symbol.Hat,()=>OpenCrew(0));
+            Tab(2,"菜谱",Symbol.Book,()=>OpenList(2));
+            Tab(3,"商店",Symbol.Crate,()=>OpenList(3));
 #else
             panels[0].ShowNavigation(focus==0);
 #endif

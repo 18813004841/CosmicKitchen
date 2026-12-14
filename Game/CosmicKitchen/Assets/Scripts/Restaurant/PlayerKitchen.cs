@@ -33,11 +33,12 @@ namespace CosmicKitchen
         }
         void ClosePage()
         {
+            if(page==AlbumPage){AlbumBack();return;}
             if(page==TourPage){TourBack();return;}
             if(page==1 && run!=null){LeaveStars();return;}
             if(page==1 && chosen!=null){chosen=null;return;}
             if(page==1&&selecting&&routeChoice!=0){routeChoice=0;return;}
-            if(page==1&&recruiting){lastDraw=null;recruiting=false;return;}
+            if(page==1&&recruiting){draws=null;recruiting=false;return;}
             if(page==3 && game.PlayerOrder()!=null){ResumeKitchen();return;}
             if(page==CookingPage)
             {
@@ -105,23 +106,23 @@ namespace CosmicKitchen
             foreach(var g in game.guests)if(g.phase==Phase.Queue)tickets.Add(g);
             tickets.Sort(Urgency);
             foreach(var g in game.guests)if(g.phase==Phase.Cooking)tickets.Add(g);
-            const float x=462,y=102,w=241,row=88;
-            float room=CounterY-StaffSize(0)*.63f-100-y;
+            const float x=444,y=150,w=259,row=88;
+            float room=CounterY-ActorBasis*1.18f*.63f-96-y;
             int capacity=Math.Max(1,Math.Min(5,(int)((room-65)/row)));
             int pages=Math.Max(1,(tickets.Count+capacity-1)/capacity);
             ticketPage=Math.Min(ticketPage,pages-1);
             int first=ticketPage*capacity;
             int rows=Math.Min(capacity,tickets.Count-first);
             float h=62+Math.Max(1,rows)*row;
-            Box(x-3,y-3,w+6,h+9,Ink,26);
+            Box(x,y+5,w,h,Tint(.01f,.07f,.16f,.28f),23);
             Box(x,y,w,h,Navy,23);
             Icon(Symbol.Dish,x+29,y+27,43);
-            Text(x+53,y+3,116,47,"点单 "+tickets.Count,23,Cream,true);
+            Text(x+52,y+3,90,47,"点单 "+tickets.Count,21,Cream,true);
             if(pages>1)
             {
-                Button(x+138,y+5,44,38,"‹",Gold,()=>ticketPage=(ticketPage+pages-1)%pages,30);
-                Button(x+188,y+5,44,38,"›",Gold,()=>ticketPage=(ticketPage+1)%pages,30);
-                Text(x,y+h+6,w,32,$"{ticketPage+1} / {pages}",19,Ink);
+                Button(x+132,y+6,38,39,"‹",Gold,()=>ticketPage=(ticketPage+pages-1)%pages,28);
+                Text(x+170,y+4,43,44,$"{ticketPage+1}/{pages}",pages>9?14:17,Cream);
+                Button(x+213,y+6,38,39,"›",Gold,()=>ticketPage=(ticketPage+1)%pages,28);
             }
             if(rows==0)
             {
@@ -134,7 +135,7 @@ namespace CosmicKitchen
                 var d=game.dishes[g.dish];
                 bool free=g.phase==Phase.Queue && g.chef<0 && g.id!=game.playerOrderId;
                 float top=y+54+i*row;
-                Box(x+8,top,w-16,81,free?Paper:Hex(0xdbe8ea),16);
+                Box(x+8,top,w-16,81,free?CardFace:Paper,16);
                 Image(d.icon,x+46,top+9,68,61);
                 Text(x+81,top+5,139,32,d.label,d.label.Length>6?16:20,Ink,true);
                 Text(x+81,top+38,71,33,$"{g.level}F·{g.seat+1}桌",17,Slate,true);
@@ -171,6 +172,7 @@ namespace CosmicKitchen
             Box(32,y+4,656,824,Paper,33);
             Box(32,y+4,656,107,Navy,32);
             Box(32,y+60,656,51,Navy);
+            Region("CabinRim",32,y+51,656,61,0,0,1,1);
             Icon(Symbol.Hat,92,y+57,80);
             Text(147,y+16,300,75,g.trial?"首胜试做":"亲自下厨",36,Cream,true);
             Text(376,y+19,210,71,$"{g.level}F  ·  {g.seat+1} 号桌",25,Gold);

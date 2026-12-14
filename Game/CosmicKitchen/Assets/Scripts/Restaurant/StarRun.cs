@@ -9,6 +9,11 @@ namespace CosmicKitchen
         public int rarity,amount,need,total;
         public bool first,unlocked,stock;
     }
+    public class CoinDrop
+    {
+        public Fighter source;
+        public int amount;
+    }
     public class Turn
     {
         public Fighter target;
@@ -17,6 +22,9 @@ namespace CosmicKitchen
         public string cast,passive;
         public bool immune;
         public List<int> incoming=new List<int>();
+        public int coins,books;
+        public readonly List<CoinDrop> coinDrops=new List<CoinDrop>();
+        public readonly List<Fighter> fallen=new List<Fighter>();
         public int hit,collision,healed,xp,oldPosition;
         public bool victory,newBoss;
         public readonly List<Fighter> attacks=new List<Fighter>();
@@ -37,8 +45,9 @@ namespace CosmicKitchen
         public StageSpec Level=>config.stages[(stage-1)%config.stages.Length];
         public readonly List<Fighter> enemies=new List<Fighter>();
         public const int Horizon=4;
-        public bool Visible(Fighter e)=>e.hp>0 && e.row>=position && e.row-position<=Horizon;
-        public bool Threat(Fighter e)=>Visible(e)&&(e.kind==2||e.kind==0&&(e.boss||e.row-position<=config.jobs[e.unit.role].reach));
+        public int Gate=>enemies.Find(e=>e.boss).row-Horizon;
+        public bool Visible(Fighter e)=>e.hp>0 && (e.label==Elite)==InRift && e.row>=position && e.row-position<=Horizon;
+        public bool Threat(Fighter e)=>Visible(e)&&(e.kind==2||e.kind==0&&(e.boss||e.unit.role==0||e.row-position<=config.jobs[e.unit.role].reach));
         public bool Blocked=>enemies.Any(e=>e.boss&&Visible(e));
         public StarRun(Diner game,Employee h,Random rng,Dish shipment=null)
         {
@@ -61,20 +70,38 @@ namespace CosmicKitchen
             int next=random.Next(config.biomes.Length-(biome<0?0:1));
             biome=biome>=0&&next>=biome?next+1:next;
             var s=Level;
-            int index=(stage-1)%config.stages.Length;
             foreach(var spot in s.enemies){
-                var unit=config.Unit(spot.id);
-                var j=config.jobs[unit.role];
-                enemies.Add(new Fighter{row=spot.row,column=spot.column,unit=unit,attack=Supply?Math.Max(1,j.mobAttack+index-1):Scale(j.mobAttack+index),
-                    armor=Scale(j.mobArmor+index/2),hp=Supply?(j.mobLife+index*4)*7/10:Scale(j.mobLife+index*4)});
+                int row=Horizon+(spot.row-Horizon)*3/2;
+                enemies.Add(Mob(config.Unit(spot.id),row,spot.column,false));
             }
             // Boss enters only when the route reaches its gate.
-            enemies.Add(new Fighter{boss=true,unit=config.Unit(s.boss),row=s.gate+Horizon,column=2,
+            enemies.Add(new Fighter{boss=true,unit=config.Unit(s.boss),row=s.gate*3/2+Horizon,column=2,
                 attack=Scale(s.attack),armor=Scale(s.armor),hp=Supply?BossLife()*4/5:BossLife()});
             cards.timer=cards.rest=cards.sequence=cards.heat=cards.reserve=0;
             cards.used=false;
             BeginDraft();
             if(!Supply)diner.bestStage=Math.Max(diner.bestStage,stage);
+        }
+        public const int BossCoins=18,EliteCoins=14;
+        public const string Elite="裂隙精英";
+        public bool InRift=>cards.inRift;
+        public bool RiftNearby=>!InRift&&!ended&&!waiting&&!Choosing&&cards.rift>0&&position>=cards.rift&&position<cards.rift+4;
+        Fighter Mob(UnitSpec unit,int row,int column,bool elite)
+        {
+            var j=config.jobs[unit.role];
+            int n=stage-1;
+            int hp=j.mobLife+7*n+n*n/5, attack=j.mobAttack+2*n, armor=j.mobArmor+n;
+            if(Supply){hp=hp*7/10;attack=Math.Max(1,attack-1-n);armor-=n/2;}
+            return new Fighter{unit=unit,row=row,column=column,label=elite?Elite:null,
+                hp=elite?hp*2:hp,attack=elite?attack+2+n/2:attack,armor=elite?armor+1:armor};
+        }
+        public bool EnterRift()
+        {
+            if(!RiftNearby)return false;
+            var spot=Level.enemies[random.Next(Level.enemies.Length)];
+            enemies.Add(Mob(config.Unit(spot.id),position+2,2,true));
+            cards.rift=0;cards.inRift=true;
+            return true;
         }
         public void Continue()
         {
@@ -103,11 +130,14 @@ namespace CosmicKitchen
             if(faced&&boss.hp<=0)foreach(var e in enemies){if(e.kind!=0)e.hp=0;}
             else EnemyPhase(t,boss);
             foreach(var victim in active){
+                if(victim.hp<=0)t.fallen.Add(victim);
                 if(victim.hp>0||victim.kind!=0)continue;
-                if(!victim.boss)cards.kills++;
+                if(!victim.boss&&hero.hp>0&&boss.hp>0)DropBook(victim,t);
                 Reward(victim,t);
             }
-            if(faced&&boss.hp<=0){
+            if(InRift){
+                if(target.hp<=0)cards.inRift=false;
+            }else if(faced&&boss.hp<=0){
                 cards.timer=0;
                 t.victory=true;cleared++;
                 if(Supply&&stage==3){
@@ -128,12 +158,13 @@ namespace CosmicKitchen
                     waiting=true;
                 }
             }else if(hero.hp>0){
-                if(!Blocked)position++;
+                // A kill on the bottom row must leave its book within reach.
+                if(!Blocked&&!(t.books>0&&cards.drops.Exists(b=>b.row==position)))position++;
+                cards.drops.RemoveAll(b=>b.row<position);
                 if(Blocked)Telegraph(boss);
             }
             ended=hero.hp==0;
             round++;
-            Offer();
             return t;
         }
         public static int SupplyCount(Dish dish)=>dish.cost<=25?3:dish.cost<=75?2:1;
@@ -145,39 +176,43 @@ namespace CosmicKitchen
         }
         void Reward(Fighter target,Turn t)
         {
-            if(Supply||target.kind!=0)return;
+            int coins=target.boss?BossCoins:target.label==Elite?EliteCoins:Roll(65)?random.Next(2,5):0;
+            if(coins>0)t.coinDrops.Add(new CoinDrop{source=target,amount=coins});
+            cards.coins+=coins;t.coins+=coins;
+            if(Supply)return;
             int xp=Scale(target.boss?config.bossXp*Level.experience/100:config.mobXp);
             owner.experience+=xp;earned+=xp;t.xp+=xp;
             if(!target.boss)return;
             if(!diner.victories.Contains(target.unit.id)){
+                var fixedDrop=config.materials.First(m=>m.id==Level.unlockFood);
+                bool newFood=!diner.discovered[Index(fixedDrop)];
                 diner.FirstVictory(target.unit.id);t.newBoss=true;
+                var reward=GrantStock(fixedDrop);
+                reward.unlocked=newFood;
+                t.loot.Add(reward);
             }
             int rolls=random.Next(Level.low,Level.high+1)+Cycle*config.loopRolls;
-            for(int i=0;i<rolls;i++)if(random.Next(100)<config.dropChance)t.loot.Add(Drop());
+            var pool=StockPool();
+            for(int i=0;i<rolls;i++)if(random.Next(100)<config.dropChance)t.loot.Add(Drop(pool));
         }
         int Index(DropSpec d)=>Array.FindIndex(diner.foods,f=>f.id==d.id);
-        internal Loot Drop()
+        // Draw a rarity first so the number of unlocked items never skews the tier odds.
+        IGrouping<int,DropSpec>[] StockPool()
         {
-            var known=Level.pool.Where(d=>diner.discovered[Index(d)]).ToArray();
-            var unknown=Level.pool.Where(d=>!diner.discovered[Index(d)]).ToArray();
-            bool stock=unknown.Length==0||known.Length>0&&random.Next(100)<config.knownChance;
-            var item=stock?known[random.Next(known.Length)]:Expedition.Pick(unknown,d=>config.rarityWeights[d.rarity],random);
+            return config.materials.Where(m=>diner.discovered[Index(m)]&&Level.materialWeights[m.rarity]>0)
+                .GroupBy(m=>m.rarity).ToArray();
+        }
+        internal Loot Drop(IGrouping<int,DropSpec>[] pool=null)
+        {
+            var tier=Expedition.Pick(pool??StockPool(),g=>Level.materialWeights[g.Key],random);
+            return GrantStock(tier.ElementAt(random.Next(tier.Count())));
+        }
+        Loot GrantStock(DropSpec item)
+        {
             int n=Index(item);
-            var loot=new Loot{id=item.id,label=diner.foods[n].label,rarity=item.rarity,stock=stock,need=config.required[item.rarity]};
-            if(stock){
-                loot.amount=config.stockAmount+Cycle;
-                diner.stock[n]+=loot.amount;
-            }else{
-                var entry=diner.collection.Find(c=>c.id==item.id);
-                if(entry==null){
-                    entry=new CollectionEntry{id=item.id};
-                    diner.collection.Add(entry);
-                    loot.first=true;
-                }
-                loot.total=++entry.cards;
-                if(loot.total>=loot.need)loot.unlocked=diner.DiscoverIngredient(item.id);
-            }
-            return loot;
+            int amount=(int)Math.Min(config.stockAmount+Cycle,int.MaxValue-(long)diner.stock[n]);
+            diner.stock[n]+=amount;
+            return new Loot{id=item.id,label=diner.foods[n].label,rarity=item.rarity,stock=true,amount=amount};
         }
     }
 }

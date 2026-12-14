@@ -64,6 +64,9 @@ namespace CosmicKitchen
             stage=c.stage;round=c.round;position=c.position;biome=c.biome;
             earned=c.earned;cleared=c.cleared;maxLife=c.maxLife;waiting=c.waiting;
             supply=c.supply;portions=c.portions;cards=c.cards;
+            if(cards.drops==null)cards.drops=new List<GroundBook>();
+            for(int i=0;i<cards.books;i++)cards.drops.Add(new GroundBook{row=position+1,column=i%5});
+            cards.books=0;
             hero=c.hero;hero.unit=h.spec;
             enemies.AddRange(c.enemies);
             foreach(var enemy in enemies)enemy.unit=config.Unit(enemy.unitId);
@@ -82,7 +85,10 @@ namespace CosmicKitchen
             if(!string.IsNullOrEmpty(c.supply)&&(c.stage>3||c.portions<1||!game.dishes.Any(d=>d.id==c.supply)))return null;
             var level=game.rules.stages[(c.stage-1)%game.rules.stages.Length];
             var gate=c.enemies.Find(e=>e.boss);
-            if(c.position<0||c.position>level.gate||gate.unitId!=level.boss||c.waiting!=(gate.hp==0))return null;
+            if(c.position<0||c.position>gate.row-Horizon||gate.row!=level.gate+Horizon&&gate.row!=level.gate*3/2+Horizon||
+               c.cards.coins<0||c.cards.books<0||c.cards.books>3*c.stage||
+               c.cards.drops!=null&&c.cards.drops.Any(b=>b==null||b.row<c.position||b.row>c.position+Horizon||b.column<0||b.column>4)||
+               c.cards.inRift!=(c.enemies.Count(e=>e.label==Elite&&e.hp>0)==1)||gate.unitId!=level.boss||c.waiting!=(gate.hp==0))return null;
             var h=game.roster.Find(x=>x.id==c.hero.unitId);
             return h?.spec==null?null:new StarRun(game,c,h);
         }

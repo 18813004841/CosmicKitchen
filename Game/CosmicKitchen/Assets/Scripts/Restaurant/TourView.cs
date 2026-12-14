@@ -11,6 +11,193 @@ namespace CosmicKitchen
     public sealed partial class RestaurantMainScene
     {
         const int TourPage=6;
+        const int AlbumPage=7, PhotosPerPage=6, StagesPerPhoto=5;
+        // The launch collection is complimentary. Later destinations follow saved progress.
+        const int GiftPhotos=30;
+        static readonly string[] Destinations={
+            "赤砂双月","珊瑚浅湾","风龙群岛","星灯菇林","极光雪原",
+            "鲸歌深渊","蜂蜜云海","镜湖花雨","熔糖火山","水母夜航",
+            "琥珀沙丘","翡翠雨谷","贝壳剧场","流星营地","汽泡海岸",
+            "赤枫天桥","紫晶洞窟","浮莲水乡","月面球场","彩虹瀑布",
+            "星轨列车","薄荷冰宫","向日葵星田","遗迹绿洲","霓虹夜市",
+            "绯红潮汐","蒲公英山丘","星环滑道","烟火港湾","银河野餐"
+        };
+        int VisitedStops=>Math.Min(Destinations.Length,game.tourCleared/StagesPerPhoto);
+        int PhotoCount=>Math.Min(Destinations.Length,Math.Max(GiftPhotos,VisitedStops));
+        static bool IsPhotoStop(int stage)=>stage>0&&stage%StagesPerPhoto==0&&stage/StagesPerPhoto<=Destinations.Length;
+        int albumSheet,photo=-1;
+        const float ShutterAt=.62f, StampAt=1.55f, SnapshotEnd=2.12f;
+        float snapshotTime=SnapshotEnd;
+        static string PhotoKey(int index,bool thumb=false)
+            =>"TourAlbum/"+(thumb?"Thumb":"")+(index+1).ToString("00");
+
+        void SelectPhoto(int index)
+        {
+            if(index>=PhotoCount)return;
+            if(photo==index)return;
+            // Only retain the current full-resolution print while paging.
+            if(photo>=0)
+            {
+                string key=PhotoKey(photo);
+#if ORBIT_DESKTOP
+                if(images.TryGetValue(key,out var bitmap)){images.Remove(key);bitmap.Dispose();}
+#else
+                if(art.TryGetValue(key,out var texture)){art.Remove(key);if(texture)Resources.UnloadAsset(texture);}
+#endif
+            }
+            photo=index;
+            snapshotTime=SnapshotEnd;
+            if(index>=0)albumSheet=index/PhotosPerPage;
+        }
+        void OpenAlbum()
+        {
+            if(page!=0)return;
+            page=AlbumPage;
+            albumSheet=0;
+            SelectPhoto(-1);
+        }
+        void AlbumBack()
+        {
+            if(photo>=0)SelectPhoto(-1);
+            else page=0;
+        }
+        void JournalBackground()
+        {
+#if ORBIT_DESKTOP
+            Region("TravelJournal",0,-topInset,720,height+topInset,0,0,1,1);
+#else
+            ui.Picture(Texture("TravelJournal"),new Rect(0,0,1,1),0,-topInset,720,height+topInset+BottomInset,clipToSafeArea:false);
+#endif
+        }
+        void AlbumPanel()
+        {
+            JournalBackground();
+            if(photo>=0){PhotoPanel();return;}
+            int count=PhotoCount,pages=Math.Max(1,(count+PhotosPerPage-1)/PhotosPerPage);
+            float pitch=Math.Min(305,(height-238)/3),top=(height-3*pitch)/2+14;
+            Button(25,top-117,126,62,"回店",Mint,AlbumBack,24);
+            Text(158,top-130,404,64,"星际旅行相册",37,Ink);
+            Badge(556,top-110,142,48,Ink);
+            Text(556,top-110,142,48,count+" / "+Destinations.Length+" 张",22,Cream);
+            Text(90,top-68,540,49,"一笔开席  ·  每 5 关打卡一站",22,Hex(0x774129));
+            if(count==0)Text(0,height/2-30,720,60,"通过第 5 关，收下第一张合影",26,Ink);
+            for(int slot=0;slot<PhotosPerPage;slot++)
+            {
+                int index=albumSheet*PhotosPerPage+slot;
+                if(index>=count)break;
+                float x=26+slot%2*342,y=top+slot/2*pitch;
+                HitBox(x,y,326,254,()=>SelectPhoto(index));
+                if(Holding(x,y,326,254))y+=4;
+                Box(x,y+6,326,254,Tint(.38f,.16f,.04f,.31f),16);
+                Box(x,y,326,254,Hex(0xfffcf3),16);
+                Image(PhotoKey(index,true),x+163,y+10,306,204);
+                Text(x+14,y+214,180,40,Destinations[index],22,Ink,true);
+                Text(x+193,y+214,130,40,"第 "+((index+1)*StagesPerPhoto)+" 关",19,Sea);
+            }
+            float nav=top+pitch*3+7;
+            Button(58,nav,189,65,"‹   上一页",Mint,albumSheet>0?(Action)(()=>albumSheet--):null,23);
+            Text(247,nav,226,65,(albumSheet+1)+"  /  "+pages,25,Ink);
+            Button(473,nav,189,65,"下一页   ›",Gold,albumSheet+1<pages?(Action)(()=>albumSheet++):null,23);
+        }
+        void PhotoPanel()
+        {
+            float y=height/2-230;
+            int number=photo+1;
+            Text(0,y-164,720,54,"星际旅行相册  ·  "+number+" / "+PhotoCount,25,Hex(0x774129));
+            Text(0,y-111,720,84,Destinations[photo],46,Ink);
+            Box(7,y-1,706,480,Tint(.38f,.16f,.04f,.31f),12);
+            Box(7,y-9,706,480,Cream,12);
+            Image(PhotoKey(photo),360,y,690,460);
+            HitBox(15,y,690,460,()=>SelectPhoto(-1));
+            Button(26,y+518,194,72,"‹   上一张",Mint,()=>SelectPhoto((photo+PhotoCount-1)%PhotoCount),24);
+            Button(245,y+518,230,72,"返回相册",Cream,AlbumBack,25);
+            Button(500,y+518,194,72,"下一张   ›",Gold,()=>SelectPhoto((photo+1)%PhotoCount),24);
+        }
+        void SnapshotPanel()
+        {
+            JournalBackground();
+            float t=snapshotTime,mid=height/2;
+            float Progress(float start,float duration)=>Mathf.Clamp((t-start)/duration,0,1);
+            bool aiming=t<ShutterAt;
+            if(t<SnapshotEnd)
+            {
+                HitBox(0,0,720,height,()=>snapshotTime=SnapshotEnd);
+                Text(0,mid+394,720,52,"轻触跳过",21,Ink);
+            }
+            if(aiming)
+            {
+                float focusIn=Progress(0,.45f);
+                float inset=10+35*(1-focusIn)*(1-focusIn);
+                Badge(228,mid-365,264,68,Ink);
+                Box(255,mid-341,20,20,Pink,10);
+                Text(275,mid-365,198,68,"准备拍照",28,Cream);
+                Box(0,mid-244,720,488,Ink);
+                Color mark=focusIn<1?Cream:Mint;
+                // Focus the camera first. The print is drawn only after the flash.
+                float lift=mid+16*(1-focusIn)*(1-focusIn);
+                Box(272,lift-109,57,34,Gold,10);
+                Box(234,lift-88,252,182,Cream,29);
+                Box(234,lift-31,252,92,Hex(0xf27454));
+                Box(419,lift-69,45,23,Ink,7);
+                Box(425,lift-64,33,13,mark,4);
+                float radius=68+15*(1-focusIn);
+                void Lens(float r,Color color)=>Box(360-r,lift+9-r,r*2,r*2,color,r);
+                Lens(radius+7,Ink);
+                Lens(radius,mark);
+                Lens(radius-8,Hex(0x285075));
+                Lens(radius-19,Ink);
+                Lens(radius-33,Hex(0x157484));
+                Lens(radius-41,Ink);
+                Box(326,lift-28,26,26,Cream,13);
+                Box(373,lift+22,12,12,Mint,6);
+                for(int i=0;i<4;i++)
+                {
+                    bool right=i%2==1,lower=i>=2;
+                    float x=right?720-inset:inset,edge=mid+(lower?1:-1)*(240-inset);
+                    Box(x-(right?57:0),edge-(lower?7:0),57,7,mark,3);
+                    Box(x-(right?7:0),edge-(lower?57:0),7,57,mark,3);
+                }
+                float close=244*Progress(ShutterAt-.09f,.09f);
+                Box(0,mid-244,720,close,Ink);
+                Box(0,mid+244-close,720,close,Ink);
+                Text(0,mid+270,720,64,Destinations[photo],34,Ink);
+                return;
+            }
+
+            // The print settles onto the paper while the exposure clears.
+            float drop=Progress(ShutterAt,.78f);
+            float y=mid-270-210*(float)(Math.Exp(-5*drop)*Math.Cos(8*drop))*(1-drop);
+            Text(0,mid-386,720,78,t<StampAt?"照片显影中":"获得旅行合影",40,Ink);
+            Box(24,y+10,672,536,Tint(.38f,.16f,.04f,.32f),14);
+            Box(24,y,672,536,Hex(0xfffcf3),14);
+            float haze=1-Progress(ShutterAt+.07f,.67f);
+            if(haze<1)Image(PhotoKey(photo),360,y+15,642,428);
+            if(haze>0)Box(39,y+15,642,428,Tint(1,.95f,.83f,haze));
+            Text(53,y+449,345,78,Destinations[photo],34,Ink,true);
+            if(t>=StampAt)
+            {
+                float scale=1+.34f*(float)Math.Pow(1-Progress(StampAt,.14f),2);
+                Color stamp=Hex(0xc34331);
+                Box(551-108*scale,y+488-29*scale,216*scale,58*scale,stamp,13);
+                Box(551-104*scale,y+488-25*scale,208*scale,50*scale,Hex(0xfffcf3),10);
+                Text(401,y+449,300,78,"第 "+((photo+1)*StagesPerPhoto)+" 关  ·  已打卡",(int)(22*scale),stamp);
+                float burst=Progress(StampAt+.09f,.48f);
+                if(!economyMode&&burst>0&&burst<1)
+                    for(int i=0;i<10;i++)
+                    {
+                        double a=i*Math.PI/5;
+                        float r=58+burst*113;
+                        Icon(Symbol.Star,551+r*(float)Math.Cos(a),y+488+r*(float)Math.Sin(a),38*(float)Math.Sin(Math.PI*burst));
+                    }
+            }
+            float flash=1-Progress(ShutterAt,.24f);
+            if(flash>0)Box(0,0,720,height,Tint(1,.99f,.94f,.88f*flash*flash));
+            if(t>=SnapshotEnd)
+            {
+                HitBox(24,y,672,536,()=>SelectPhoto(-1));
+                Button(162,mid+290,396,77,"收下合影，查看结算",Gold,()=>SelectPhoto(-1),26);
+            }
+        }
         static readonly string[] Hosts={"Luma","Yan","Jinjin","Bobo","AuntGu"};
         static readonly string[] GuestLines={
             "露玛   能让我给开店第一份沙拉拍张照吗？",
@@ -66,6 +253,7 @@ namespace CosmicKitchen
 
         void ResetTourView()
         {
+            SelectPhoto(-1);
             table=null;receipt=null;tourPaused=tourMap=tourTouch=false;
             flyTime=noteTime=0;lastTile=hintDish=-1;hintRoute=null;
         }
@@ -88,6 +276,7 @@ namespace CosmicKitchen
         }
         void TourBack()
         {
+            if(photo>=0){SelectPhoto(-1);return;}
             if(tourMap){tourMap=false;return;}
             if(receipt!=null||!table.started){ExitTour();return;}
             tourPaused=!tourPaused;
@@ -104,6 +293,11 @@ namespace CosmicKitchen
         {
             if(receipt!=null)return;
             receipt=game.SettleTour(table);
+            if(receipt!=null&&receipt.Won&&IsPhotoStop(table.stage))
+            {
+                SelectPhoto(table.stage/StagesPerPhoto-1);
+                snapshotTime=0;
+            }
             tourTouch=false;
             Sound(table.Full?3:0);
             Save();
@@ -111,6 +305,13 @@ namespace CosmicKitchen
         void AdvanceTour(float delta)
         {
             if(page!=TourPage)return;
+            if(snapshotTime<SnapshotEnd&&delta>flyTime)
+            {
+                float before=snapshotTime;
+                snapshotTime=Math.Min(SnapshotEnd,before+(delta-flyTime));
+                if(before<ShutterAt&&snapshotTime>=ShutterAt)Sound(4);
+                if(before<StampAt&&snapshotTime>=StampAt)Sound(2);
+            }
             flyTime=Math.Max(0,flyTime-delta);
             noteTime=Math.Max(0,noteTime-delta);
             if(receipt!=null||tourPaused||tourMap)return;
@@ -183,8 +384,9 @@ namespace CosmicKitchen
 
         void TourPanel()
         {
+            if(photo>=0&&flyTime<=0){SnapshotPanel();return;}
             var b=table;
-            string sky="Stars/Sky"+SkyIndex[b.World];
+            string sky="OrbitSky"+SkyIndex[b.World];
 #if ORBIT_DESKTOP
             Region(sky,0,-topInset,720,height+topInset,0,0,1,1);
 #else
@@ -197,6 +399,7 @@ namespace CosmicKitchen
             var area=new TableLayout(height,b);
             bool live=receipt==null;
             Box(0,0,720,154,Ink);
+            Region("CabinRim",0,0,720,82,0,0,1,1);
             Button(18,21,120,59,"回店",Mint,live?(Action)ExitTour:null,23);
             Text(149,6,365,41,b.Location,b.stage>100?21:24,Mint);
             Text(142,40,386,48,"第 "+b.stage+" 关 · "+b.Title,b.stage>999?23:28,Cream);
@@ -316,7 +519,8 @@ namespace CosmicKitchen
             var b=table;
             float left=area.x,top=area.gridTop,side=area.side,step=area.pitch;
             Box(left-12,top-12,side+24,side+24,Ink,36);
-            Box(left-8,top-8,side+16,side+16,Tint(.13f,.22f,.39f,.97f),32);
+            Box(left-9,top-9,side+18,side+18,Gold,33);
+            Box(left-6,top-6,side+12,side+12,Navy,30);
             for(int i=0;i<b.size;i++)
             {
                 float a=step*(i+.5f);
@@ -334,8 +538,9 @@ namespace CosmicKitchen
                 if(end)r*=1.09f;
                 Box(x-r,y-r+4,2*r,2*r,Ink,r);
                 Box(x-r,y-r,2*r,2*r,picked>=0?Gold:guide>=0?Mint:Hex(0x78a2cf),r);
-                Box(x-r+4,y-r+4,r*2-8,r*2-8,end?Mint:picked>=0?Paper:Hex(0x304d78),r-4);
-                Image(game.foods[b.cells[i]].icon,x,y-r*.83f,r*1.68f,r*1.68f);
+                if(end||picked>=0)Box(x-r+4,y-r+4,r*2-8,r*2-8,end?Mint:Paper,r-4);
+                else Image("CabinPlate",x,y-r+3,r*2-6,r*2-6);
+                Image(game.foods[b.cells[i]].icon,x,y-r*.74f,r*1.48f,r*1.48f);
                 if(guide>=0){
                     float u=x+r*.57f,v=y-r*.66f;
                     Box(u-16,v-16,32,32,Ink,16);
@@ -354,18 +559,19 @@ namespace CosmicKitchen
             Button(82,y+248,556,78,"继续开席",Gold,()=>tourPaused=false,30);
             Button(82,y+353,556,73,"暂存回店",Mint,ExitTour,25);
         }
-        void TourPhoto(float y,bool full)
+        void TourPhoto(float y,int index,bool visited)
         {
             Box(70,y-4,580,156,Paper,20);
-            Box(78,y+4,564,140,Hex(0x1b4967),16);
-            for(int i=0;i<4;i++)
+            if(index>=PhotoCount)
             {
-                float x=160+i*133;
-                if(full||i<Math.Min(3,game.tourCleared))
-                    Image("Restaurant/Guests/Guest_"+Hosts[i]+"/South",x,y,154,154);
-                else Text(x-50,y,100,140,"?",54,Muted);
+                Text(70,y,580,148,"第 "+((index+1)*StagesPerPhoto)+" 关打卡，获得新合影",26,Ink);
+                return;
             }
-            Box(78,y+127,564,18,Gold,8);
+            Image(PhotoKey(index,true),186,y+6,204,136);
+            string label=visited?"打卡留念":VisitedStops==Destinations.Length?"终点站":"下一站";
+            Text(291,y+15,350,47,label+"  ·  第 "+((index+1)*StagesPerPhoto)+" 关",21,Sea);
+            Text(291,y+60,350,69,Destinations[index],32,Ink);
+            if(visited)HitBox(70,y-4,580,156,()=>SelectPhoto(index));
         }
         void TourAtlas()
         {
@@ -384,8 +590,9 @@ namespace CosmicKitchen
                 Text(132,top,300,64,i<5?TourBoard.Worlds[i]:"无限巡演",25,active?Ink:Cream,true);
                 Text(402,top,246,64,active?"当前 · 第 "+table.stage+" 关":passed?"已完成":i==5?"第 101 关起":from+" – "+(from+19)+" 关",21,active?Ink:Muted);
             }
-            TourPhoto(y+610,game.tourCleared>=5);
-            Text(39,y+771,642,46,game.tourCleared>=5?"开业纪念 · 第四把椅子":"第 5 关完成后，留下四人合照",24,Gold);
+            int stops=VisitedStops;
+            TourPhoto(y+610,Math.Min(stops,Destinations.Length-1),false);
+            Text(39,y+771,642,46,$"旅行打卡   {stops} / {Destinations.Length}  站",24,Gold);
             Text(38,y+827,644,43,"每 5 关有盛宴宝箱 · 通关解锁下一桌 · 免费重试",20,Mint);
             Button(96,y+894,528,76,"回到第 "+table.stage+" 关",Gold,()=>tourMap=false,26);
         }
@@ -413,7 +620,8 @@ namespace CosmicKitchen
             string title=b.longest==b.menu.Length&&b.menu.Length>1?"完美开席！":b.Slot==4?"盛宴圆满！":"全部上桌！";
             Text(37,y+18,646,66,title,43,Gold);
             Text(40,y+86,640,43,$"第 {b.stage} 关 · {b.Title}    {(b.seconds-b.left):0.0} 秒    {game.tourStreak} 连胜",23,Cream);
-            if(b.stage==5)TourPhoto(y+154,true);
+            if(IsPhotoStop(b.stage))
+                TourPhoto(y+154,b.stage/StagesPerPhoto-1,true);
             else
             {
                 int count=b.menu.Length;
