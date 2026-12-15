@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>宇宙厨房 · 卡框对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#222947,#0b0e19 80%) fixed;color:#fff8e7;font:16px system-ui,"Microsoft YaHei",sans-serif;padding:5vw 3vw;min-height:100vh}header{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:3vw}h1{font-size:clamp(24px,3vw,46px);margin:0 auto 0 0}button{font:inherit;cursor:pointer;background:#1a2036;color:inherit;border:1px solid #535b74;border-radius:24px;padding:9px 18px}button[aria-pressed=true]{background:#ffe0a0;color:#181625;border-color:#ffe0a0}main{display:grid;grid-template-columns:repeat(5,1fr);gap:1.35vw}a{color:inherit;text-decoration:none;text-align:center}img{width:100%;aspect-ratio:63/88;display:block;border-radius:4% / 3%;margin-bottom:16px;box-shadow:0 14px 26px #0008}small{display:block;color:#c1c8df;margin-top:6px}footer{margin-top:3em;color:#bbc1d2;font-size:14px}@media(max-width:950px){main{grid-template-columns:repeat(2,1fr);gap:28px 3vw}header{position:sticky;top:0;padding:12px;background:#101422;z-index:1}button{padding:8px 12px;font-size:14px}}@media(max-width:520px){main{grid-template-columns:1fr}h1{width:100%;font-size:20px}}
+@page{size:A4 portrait;margin:10mm}@media print{header,footer,span,small{display:none}body{background:white;padding:0}main{grid-template-columns:repeat(2,63mm);gap:4mm;justify-content:center}img{width:63mm;height:88mm;margin:0;border-radius:0;box-shadow:none}}
+</style><header><h1>宇宙厨房 · 招募卡册</h1><button aria-pressed="false" onclick="showCards(true)">原版薄框</button><button aria-pressed="true" onclick="showCards(false)">新版立体框</button><button onclick="print()">打印样张</button></header><main>
+<a href="01.png"><img src="01.png" alt="普通 · 波波"><span>普通 · 波波</span></a>
+<a href="02.png"><img src="02.png" alt="高级 · 金金"><span>高级 · 金金</span></a>
+<a href="03.png"><img src="03.png" alt="SR · 阿焰"><span>SR · 阿焰</span></a>
+<a href="04.png"><img src="04.png" alt="SSR · 水晶领主"><span>SSR · 水晶领主</span></a>
+<a href="05.png"><img src="05.png" alt="SSSR · 星核吞噬者"><span>SSSR · 星核吞噬者</span></a>
+</main><footer>点击卡面查看原图　·　样张尺寸 63 × 88 mm　·　打印请选 A4 纵向、缩放 100%，关闭页眉页脚。</footer>
+<script>function showCards(old){document.querySelectorAll('a').forEach((a,i)=>{a.href=a.firstChild.src=(old?'original/':'')+'0'+(i+1)+'.png'});document.querySelectorAll('[aria-pressed]').forEach((b,i)=>b.setAttribute('aria-pressed',i===Number(!old)))}</script></html>

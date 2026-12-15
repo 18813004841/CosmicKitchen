@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宇宙厨房 · 行走动作检查</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b2b;color:#f4f6fb;font:15px/1.55 "Microsoft YaHei",sans-serif}
+main{width:min(1180px,94%);margin:auto;padding:4vh 0}
+header,nav,.controls,.scrub{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+h1{font-size:clamp(20px,3vw,30px);letter-spacing:.055em;margin:0}
+small,output{font:600 14px/1.5 ui-monospace,monospace;letter-spacing:.06em;color:#ffca73}
+nav{margin:22px 0 14px}
+.group{display:flex;gap:4px;background:#1b2c42;padding:4px;border-radius:12px}
+#people{margin-top:18px;flex-wrap:wrap;width:fit-content}
+#people:empty,#error:empty{display:none}
+#error{color:#ffbc92}
+button{cursor:pointer;color:#d6e0f0;background:none;border:0;padding:9px 14px;min-width:42px;border-radius:9px;font:inherit}
+button:hover{background:#334762}
+button[aria-pressed=true],#toggle{background:#ffd08b;color:#232532;font-weight:bold}
+button:focus-visible,input:focus-visible{outline:3px solid #95ecdf}
+.stage{background:#edf2f7;border-radius:18px;overflow:hidden}
+canvas{display:block;width:100%;max-height:59vh;object-fit:contain}
+.labels{display:flex;background:#24364e;color:white}
+.labels span{flex:1;text-align:center;padding:9px;font-weight:bold}
+.controls{margin-top:18px;gap:16px}
+.scrub{flex:1;min-width:180px;flex-wrap:nowrap}
+input{width:100%;min-width:60px;accent-color:#ffbb64;cursor:pointer}
+output{white-space:nowrap}
+footer{margin:16px 0;color:#aabad1;font-size:13px}
+@media(max-width:660px){button{font-size:13px;padding:8px 10px}.scrub{order:-1;flex-basis:100%}nav{margin-top:14px}.controls{gap:10px}main{padding-top:2vh}}
+</style>
+<main>
+<header><h1>宇宙厨房 · 行走动作检查</h1><small>24 帧　/　0.96 秒</small></header>
+<div class="group" id="people" aria-label="选择角色"></div>
+<div id="error" role="alert"></div>
+<nav>
+<div class="group" id="views"><button>三向同步</button><button>向右</button><button>正面</button><button>背面</button></div>
+<div class="group" id="regions"><button>全身</button><button>肩肘与手腕</button><button>脚踝与鞋底</button></div>
+</nav>
+<div class="stage"><canvas id="stage" width="1128" height="478"></canvas><div class="labels" id="labels"></div></div>
+<div class="controls">
+<div class="group"><button id="prev" aria-label="上一帧">◀</button><button id="toggle">暂停</button><button id="next" aria-label="下一帧">▶</button></div>
+<div class="scrub"><input type="range" aria-label="当前帧" id="frame" min="0" max="23" value="0"><output id="counter">00 / 23</output></div>
+<div class="group" id="speed"><button>0.25×</button><button>0.5×</button><button>1×</button></div>
+</div>
+<footer>空格暂停或继续，左右方向键逐帧查看。帧号与 PNG 文件名一致。脚部视图的虚线标出侧走地面高度。</footer>
+</main>
+<script>
+const sources={"露玛":["Luma/Right.png","Luma/Front.png","Luma/Back.png"],"阿焰":["Yan/Right.png","Yan/Front.png","Yan/Back.png"],"金金":["Jinjin/Right.png","Jinjin/Front.png","Jinjin/Back.png"],"波波":["Bobo/Right.png","Bobo/Front.png","Bobo/Back.png"],"顾姨":["AuntGu/Right.png","AuntGu/Front.png","AuntGu/Back.png"]};
+const $=id=>document.getElementById(id);
+const ctx=$('stage').getContext('2d');
+const names=['向右','正面','背面'];
+let images=[],request=0;
+let view=0,region=0,speed=1,pos=0,playing=true,last=0,loaded=false;
+function draw(){
+ if(!loaded)return;
+ const i=Math.floor(pos),indices=view?[view-1]:[0,1,2];
+ const [x,y,w,h]=[[68,34,376,478],[106,219,300,185],[108,373,296,135]][region];
+ const c=ctx.canvas;
+ if(c.width!==w*indices.length*2||c.height!==h*2){
+   c.width=w*indices.length*2;c.height=h*2;
+ }
+ ctx.setTransform(2,0,0,2,0,0);
+ ctx.clearRect(0,0,c.width,c.height);
+ ctx.imageSmoothingQuality='high';
+ indices.forEach((n,j)=>{
+   if(region===2&&n===0){
+     ctx.setLineDash([4,4]);ctx.strokeStyle='#6b7c92';ctx.lineWidth=1;
+     ctx.beginPath();ctx.moveTo(j*w,483-y);ctx.lineTo((j+1)*w,483-y);ctx.stroke();
+   }
+   ctx.drawImage(images[n],(i%8)*512+x,Math.floor(i/8)*512+y,w,h,j*w,0,w,h);
+ });
+ $('counter').textContent=String(i).padStart(2,'0')+' / 23';
+ $('frame').value=i;
+}
+function select(group,start,onChange){
+ const items=Array.from($(group).children);
+ function set(i){items.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));onChange(i);draw()}
+ items.forEach((b,j)=>b.onclick=()=>set(j));set(start);
+}
+select('views',0,i=>{view=i;$('labels').innerHTML=(view?[names[view-1]]:names).map(n=>'<span>'+n+'</span>').join('')});
+select('regions',0,i=>region=i);
+select('speed',2,i=>speed=[.25,.5,1][i]);
+function play(p){playing=p;last=0;$('toggle').textContent=p?'暂停':'播放'}
+function go(i){play(false);pos=(i+24)%24;draw()}
+$('toggle').onclick=()=>play(!playing);
+$('prev').onclick=()=>go(Math.floor(pos)-1);
+$('next').onclick=()=>go(Math.floor(pos)+1);
+$('frame').oninput=e=>go(+e.target.value);
+document.addEventListener('keydown',e=>{
+ if(!['Space','ArrowRight','ArrowLeft'].includes(e.code))return;
+ e.preventDefault();
+ if(e.code==='Space')play(!playing);else go(Math.floor(pos)+(e.code==='ArrowRight'?1:-1));
+});
+function tick(now){
+ if(playing&&last&&loaded){
+   const old=Math.floor(pos);pos=(pos+(now-last)*speed/40)%24;
+   if(old!==Math.floor(pos))draw();
+ }
+ last=now;requestAnimationFrame(tick);
+}
+async function show(urls){
+ const current=++request;
+ loaded=false;
+ $('error').textContent='';
+ const batch=urls.map(src=>{const image=new Image();image.src=src;return image});
+ try{
+   await Promise.all(batch.map(i=>i.decode()));
+   if(current!==request)return;
+   images=batch;loaded=true;last=0;draw();
+ }catch(error){
+   if(current!==request)return;
+   ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+   $('error').textContent='无法读取图集。请先完整解压，保留各角色文件夹，再打开预览。';
+ }
+}
+if(Array.isArray(sources))show(sources);
+else{
+ const roster=Object.entries(sources);
+ for(const [name] of roster){
+   const b=document.createElement('button');b.textContent=name;$('people').append(b);
+ }
+ select('people',0,i=>show(roster[i][1]));
+}
+requestAnimationFrame(tick);
+</script>
+</html>

@@ -2,6 +2,15 @@
 Builds/** -text
 
 # Large build artifacts stored in Git LFS.
+Builds/CardPop/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/CardZoom/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/CrewCardsFinal/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/EightHeroes/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/HeroCardsPreview/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/TrioFinal/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+Builds/TrioPreview/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
+CrewService/Crew-Service.zip filter=lfs diff=lfs merge=lfs -text
+WaiterTrio/Waiter-Trio.zip filter=lfs diff=lfs merge=lfs -text
 Builds/AlbumPreview/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
 Builds/AlbumVisibility/Check.exe filter=lfs diff=lfs merge=lfs -text
 Builds/RecruitPreview/CosmicKitchen.exe filter=lfs diff=lfs merge=lfs -text
