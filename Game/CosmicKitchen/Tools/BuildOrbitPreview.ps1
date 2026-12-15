@@ -13,6 +13,7 @@ try {
     }
     $resources+="-win32icon:Tools/CosmicKitchen.ico"
     $resources+="-resource:$art/KitchenRigs/Cast.json,Cast.json"
+    $resources+="-resource:$art/CrewWalk/TrayMotion.json,CrewWalk/TrayMotion.json"
     foreach($file in 'Menu','Ingredients','Expedition'){
         $resources+="-resource:Assets/Configs/Resources/RestaurantConfig/$file.json,$file.json"
     }

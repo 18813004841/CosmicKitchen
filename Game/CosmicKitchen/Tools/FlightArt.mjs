@@ -123,13 +123,16 @@ function planet(x,y,r,a,b,c,ring=true){
  ${path('M-110 8 Q-55 112 52 54 Q95 30 94 -61 L130 130 H-110Z','#391a6d',0).replace('<path','<path opacity=".27"')}</g>
  ${ring?path('M-97 -19 C-230 -6 -208 17 0 17 S230 -6 97 -19 C212 -20 268 32 0 32 S-212 -20 -97 -19Z','#ffeb9b',0):''}</g>`;
 }
-art+=planet(317,1051,51,'#ff9674','#ff6861','#ffca8c')+planet(528,1028,19,'#47cffe','#227bde','#93fcf1',false)+
- planet(592,555,83,'#ab73ef','#fa76ba','#ffcd81')+planet(132,614,28,'#22c7e5','#31a2c9','#7feeb9',false)+
- planet(962,735,57,'#fe887b','#ffa258','#ffeb99')+planet(1134,1089,72,'#5f9dff','#79efff','#84baff')+
- planet(868,1564,103,'#ad6bf9','#fc74aa','#fee6ad')+planet(248,1690,45,'#12accc','#81f6e4','#4375e7',false)+
+// On the 350-unit three-deck cutaway the glass centres pass through
+// texture latitudes 200, 800 and 1280. Repeat the near planet across the seam.
+const peach=x=>planet(x,1310,142,'#ffb168','#ff8d75','#fee09b');
+art+=planet(278,202,72,'#357de3','#47bfff','#6bdaff')+
+ planet(506,708,137,'#a577ed','#f580ab','#ffd28a')+
+ planet(860,874,57,'#ff997e','#ff7380','#ffd395',false)+
+ peach(25)+peach(D+25)+planet(765,1266,62,'#268cec','#40b4fa','#6de6ff',false)+
+ planet(1102,1694,103,'#ad6bf9','#fc74aa','#fee6ad')+planet(248,1690,45,'#12accc','#81f6e4','#4375e7',false)+
  planet(1514,361,88,'#eb94ff','#9d6ef8','#fee8ff')+planet(1690,933,48,'#e9795c','#ef915b','#ffd282')+
- planet(1765,1540,71,'#1574fc','#12dddf','#93eeff')+planet(415,163,48,'#258eea','#4ed4ee','#99ffef')+
- planet(1265,1899,26,'#ff8b94','#ffd479','#ffe8e6',false);
+ planet(1765,1540,71,'#1574fc','#12dddf','#93eeff')+planet(1265,1899,26,'#ff8b94','#ffd479','#ffe8e6',false);
 const overlay=Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${D}" height="${D}" stroke="none">${art}</svg>`);
 await sharp(data,{raw:{width:D,height:D,channels:3}}).composite([{input:overlay}]).png().toFile(out+'FlightSky.png');
 

@@ -36,6 +36,7 @@ namespace CosmicKitchen
             if(page==AlbumPage){AlbumBack();return;}
             if(page==TourPage){TourBack();return;}
             if(page==1 && run!=null){LeaveStars();return;}
+            if(page==1 && zoomHero!=null){CloseCardZoom();return;}
             if(page==1 && chosen!=null){chosen=null;return;}
             if(page==1&&selecting&&routeChoice!=0){routeChoice=0;return;}
             if(page==1&&recruiting){draws=null;recruiting=false;return;}
@@ -106,7 +107,8 @@ namespace CosmicKitchen
             foreach(var g in game.guests)if(g.phase==Phase.Queue)tickets.Add(g);
             tickets.Sort(Urgency);
             foreach(var g in game.guests)if(g.phase==Phase.Cooking)tickets.Add(g);
-            const float x=444,y=150,w=259,row=88;
+            const float x=434,w=274,row=88;
+            float y=150+Mathf.Clamp((height-1150)*.10f,0,26);
             float room=CounterY-ActorBasis*1.18f*.63f-96-y;
             int capacity=Math.Max(1,Math.Min(5,(int)((room-65)/row)));
             int pages=Math.Max(1,(tickets.Count+capacity-1)/capacity);

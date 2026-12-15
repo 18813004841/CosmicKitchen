@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 #if ORBIT_DESKTOP
 using Color=System.Drawing.Color;
@@ -9,16 +10,136 @@ namespace CosmicKitchen
 {
     public sealed partial class RestaurantMainScene
     {
+        enum WalkView { Right, Front, Back }
+        const int WalkColumns=8,WalkRows=3,WalkCount=WalkColumns*WalkRows;
+        static readonly string[] walkNames={"Right","Front","Back"};
+        static readonly string[] carryNames={"CarryRight","CarryFront","CarryBack"};
+        [Serializable] public class TrayFrame { public float x,y,size; }
+        [Serializable] public class TrayTrack { public string name; public TrayFrame[] keys; }
+        [Serializable] public class TrayMotion { public TrayTrack[] clips; }
+        TrayMotion trayMotion;
+        sealed class CrewSheet
+        {
+            public string asset;
+            public bool checkedAsset,available;
+            public TrayFrame[] tray;
 #if !ORBIT_DESKTOP
+            public Sprite[] frames;
+#endif
+        }
+        readonly Dictionary<UnitSpec,Dictionary<string,CrewSheet>> crewSheets=
+            new Dictionary<UnitSpec,Dictionary<string,CrewSheet>>();
+        CrewSheet FindWalk(UnitSpec unit,WalkView view)=>FindCrewSheet(unit,walkNames[(int)view]);
+        CrewSheet FindCrewSheet(UnitSpec unit,string motion)
+        {
+            if(!crewSheets.TryGetValue(unit,out var sheets)){
+                sheets=new Dictionary<string,CrewSheet>();
+                crewSheets.Add(unit,sheets);
+            }
+            if(!sheets.TryGetValue(motion,out var sheet)){
+                sheet=new CrewSheet{asset="CrewWalk/"+unit.id+"/"+motion};
+                sheets.Add(motion,sheet);
+            }
+            if(!sheet.checkedAsset){
+                sheet.checkedAsset=true;
+#if ORBIT_DESKTOP
+                sheet.available=typeof(RestaurantMainScene).Assembly.GetManifestResourceInfo(sheet.asset+".png")!=null;
+#else
+                var tex=Texture(sheet.asset);
+                sheet.available=tex && tex.width*WalkRows==tex.height*WalkColumns;
+                if(sheet.available)sheet.frames=new Sprite[WalkCount];
+#endif
+            }
+            return sheet.available?sheet:null;
+        }
+        CrewSheet FindService(UnitSpec unit,string motion)
+        {
+            var sheet=FindCrewSheet(unit,motion);
+            if(sheet==null || sheet.tray!=null)return sheet;
+            if(trayMotion==null){
+#if ORBIT_DESKTOP
+                trayMotion=Read<TrayMotion>("CrewWalk/TrayMotion.json");
+#else
+                var data=Resources.Load<TextAsset>("CrewWalk/TrayMotion");
+                if(!data)return null;
+                trayMotion=JsonUtility.FromJson<TrayMotion>(data.text);
+#endif
+            }
+            foreach(var track in trayMotion.clips)
+                if(track.name==motion && track.keys.Length==WalkCount){
+                    sheet.tray=track.keys;
+                    return sheet;
+                }
+            return null;
+        }
+        // Positions come from the same poses as the baked hands. Only the dish
+        // changes with the order. In the rear view it passes behind the actor.
+        bool DrawService(UnitSpec unit,string motion,float phase,float x,float y,float size,bool flip,string dish,int layer=0)
+        {
+            var sheet=FindService(unit,motion);
+            if(sheet==null)return false;
+            int frame=Math.Min(WalkCount-1,Math.Max(0,(int)(phase*WalkCount)));
+            var key=sheet.tray[frame];
+            bool rear=motion=="CarryBack";
+            void Food()
+            {
+                if(dish==null || key.size<=0)return;
+                float scale=size/512;
+                float dx=(key.x-256)*scale*(flip?-1:1);
+                StarPart(dish,x+(framingShip?dx/HullScale:dx),y+(key.y-256)*scale,
+                    key.size*scale,0,false,false,layer+(rear?-1:1));
+            }
+            if(rear)Food();
+            StarPart(sheet.asset,x,y,size,0,flip,false,layer,frame,sheet);
+            if(!rear)Food();
+            return true;
+        }
+        bool DrawCrewWalk(UnitSpec unit,WalkView view,float phase,float x,float y,float size,bool flip,int layer=0)
+        {
+            var sheet=FindWalk(unit,view);
+            if(sheet==null)return false;
+            int frame=(int)(phase*WalkCount)%WalkCount;
+            StarPart(sheet.asset,x,y,size,0,view==WalkView.Right&&flip,false,layer,frame,sheet);
+            return true;
+        }
+#if !ORBIT_DESKTOP
+        Sprite CrewFrame(CrewSheet sheet,int index)
+        {
+            if(!sheet.frames[index]){
+                var tex=Texture(sheet.asset);
+                float cell=tex.width/(float)WalkColumns;
+                var rect=new Rect(index%WalkColumns*cell,tex.height-(1+index/WalkColumns)*cell,cell,cell);
+                sheet.frames[index]=Sprite.Create(tex,rect,Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
+            }
+            return sheet.frames[index];
+        }
+        void ReleaseCrewFrames()
+        {
+            foreach(var sheets in crewSheets.Values)
+                foreach(var sheet in sheets.Values)
+                    if(sheet?.frames!=null)foreach(var sprite in sheet.frames)if(sprite)Destroy(sprite);
+        }
         readonly System.Collections.Generic.List<SpriteRenderer> starSprites=new System.Collections.Generic.List<SpriteRenderer>();
         int activeSprites;
+        readonly Sprite[] walkFrames=new Sprite[29*8];
+        Sprite WalkFrame(int index)
+        {
+            if(!walkFrames[index])
+            {
+                var tex=Texture("LiftWalk");
+                float cell=tex.width/16f;
+                var rect=new Rect(index%16*cell,tex.height-(1+index/16)*cell,cell,cell);
+                walkFrames[index]=Sprite.Create(tex,rect,Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
+            }
+            return walkFrames[index];
+        }
         void FinishStarStaff()
         {
             for(int i=activeSprites;i<starSprites.Count;i++)starSprites[i].enabled=false;
             activeSprites=0;
         }
 #endif
-        void StarPart(string asset,float x,float y,float size,float angle,bool flip,bool chef,int layer)
+        void StarPart(string asset,float x,float y,float size,float angle,bool flip,bool chef,int layer,int walkFrame=-1,CrewSheet sheet=null)
         {
 #if ORBIT_DESKTOP
             var old=canvas.Save();
@@ -26,22 +147,32 @@ namespace CosmicKitchen
             if(framingShip)canvas.ScaleTransform(1/HullScale,1);
             canvas.RotateTransform(angle);
             canvas.ScaleTransform(flip?-1:1,1);
-            Image(asset,0,-size/2,size,size);
+            if(sheet!=null)Region(asset,-size/2,-size/2,size,size,
+                (walkFrame%WalkColumns)/(float)WalkColumns,(walkFrame/WalkColumns)/(float)WalkRows,1f/WalkColumns,1f/WalkRows);
+            else if(walkFrame<0)Image(asset,0,-size/2,size,size);
+            else Region(asset,-size/2,-size/2,size,size,walkFrame%16/16f,(walkFrame/16)/15f,1/16f,1/15f);
             canvas.Restore(old);
 #else
+            Sprite sprite=sheet!=null?CrewFrame(sheet,walkFrame):walkFrame<0?DishSprite(asset):WalkFrame(walkFrame);
+            PlaceStarSprite(sprite,x,y,size,angle,flip,chef,layer);
+#endif
+        }
+#if !ORBIT_DESKTOP
+        void PlaceStarSprite(Sprite sprite,float x,float y,float size,float angle,bool flip,bool chef,int layer)
+        {
             if(activeSprites==starSprites.Count)starSprites.Add(new GameObject("StarCrew").AddComponent<SpriteRenderer>());
             var sr=starSprites[activeSprites++];
             sr.enabled=true;
-            sr.transform.SetParent(chef?currentFloor.chefs:currentFloor.servers,false);
-            sr.sprite=DishSprite(asset);
+            sr.transform.SetParent(characterGallery?restaurant:chef?currentFloor.chefs:currentFloor.servers,false);
+            sr.sprite=sprite;
             sr.sortingOrder=(chef?20:80)+layer;
             sr.flipX=flip;
             float ratio=size*.01f/Math.Max(sr.sprite.bounds.size.x,sr.sprite.bounds.size.y);
-            sr.transform.localPosition=new Vector3(x,currentFloor.top-y,0)*.01f;
+            sr.transform.localPosition=new Vector3(x,(characterGallery?0:currentFloor.top)-y,0)*.01f;
             sr.transform.localScale=new Vector3(framingShip?ratio/HullScale:ratio,ratio,1);
             sr.transform.localRotation=Quaternion.Euler(0,0,-angle);
-#endif
         }
+#endif
         void StarStaff(int skin,bool chef,float x,float feet,float size,string clip,float phase,string dish,bool mirror)
         {
             float wave=(float)Math.Sin(phase*2*Math.PI);
@@ -55,9 +186,6 @@ namespace CosmicKitchen
             float snap=toss?Pulse(.375f,.16f):0;
             float load=toss?Pulse(.2f,.19f)+Pulse(.75f,.16f):0;
             float strike=chop?Pulse(.56f,.19f):0;
-            // The single-sprite crew breathe about the bottom edge, without rocking.
-            float breath=idle?(float)Math.Pow(Math.Sin(phase*2*Math.PI),2)*(.88f+.12f*wave):0;
-            if(idle)size*=1+.008f*breath;
             float drive=stir?.72f*Pulse(.18f,.085f)+Pulse(.665f,.10f):0;
             float raise=stir?.56f*Pulse(.09f,.09f)+Pulse(.54f,.13f)+.42f*Pulse(.805f,.115f):0;
             float lean=stir?2*drive-2.5f*raise:idle?0:chef?3*wave+3*load-5*snap:4*wave;
@@ -66,10 +194,16 @@ namespace CosmicKitchen
                 y+=size*(.049f*drive-.038f*raise);
                 x+=size*(.012f*raise-.008f*drive);
             }
+            // Respect both immediate drawing order and SpriteRenderer depth for tall eye stalks.
+            bool hat=chef && skin>=5;
+            bool behind=hat && heroArt.TryGetValue(skin,out var look) && look.hatBehindEyes;
+            void Toque()=>StarPart("Stars/Toque",x+size*lean*.0068f,y-size*.39f,
+                size*(behind?.37f:.47f),idle?.35f*wave:lean-2*wave,false,true,behind?-1:2);
+            if(behind)Toque();
             StarPart(Portrait(skin),x,y,size,lean,mirror,chef,0);
             string expression=chef?CookFace(skin,clip):null;
             if(expression!=null)StarPart(expression,x,y,size,lean,mirror,true,1);
-            if(chef&&skin>=5)StarPart("Stars/Toque",x+size*lean*.0068f,y-size*.39f,size*.47f,idle?.35f*wave:lean-2*wave,false,true,2);
+            if(hat && !behind)Toque();
             if(idle&&dish==null)return;
             float side=mirror?1:-1;
             if(chef&&dish==null){
@@ -143,7 +277,67 @@ namespace CosmicKitchen
             if(!run.ended){leavePrompt=!leavePrompt;return;}
             ReturnToKitchen();
         }
+        // Keep the thumbnail in place behind the centred pop-up.
+        const float DetailCardWidth=217, DetailCardX=67, DetailCardAspect=600f/420;
+        const float CardOpenTime=.38f, CardCloseTime=.20f;
+        Employee zoomHero;
+        float zoomTime,zoomReturn;
+        bool zoomClosing;
+
+        void CloseCardZoom()
+        {
+            if(zoomHero==null||zoomClosing)return;
+            zoomClosing=true;
+            zoomReturn=0;
+        }
+        void AdvanceCardZoom(float dt)
+        {
+            if(zoomHero==null)return;
+            if(page!=1||chosen!=zoomHero||run!=null){zoomHero=null;return;}
+            if(!zoomClosing)zoomTime=Math.Min(CardOpenTime,zoomTime+dt);
+            else{
+                zoomReturn+=dt;
+                if(zoomReturn>=CardCloseTime)zoomHero=null;
+            }
+        }
+        void DetailCard(Employee h,bool owned,float top)
+        {
+            HeroCard(h.spec,DetailCardX,top,DetailCardWidth,owned?h:null);
+            if(zoomHero!=h){
+                HitBox(DetailCardX,top,DetailCardWidth,DetailCardWidth*DetailCardAspect,()=>{
+                    zoomHero=h;zoomTime=zoomReturn=0;zoomClosing=false;
+                });
+                return;
+            }
+
+            // Freeze the current pose on a mid-flight tap, then ease out of that pose.
+            float remaining=1-RevealEase(zoomReturn/CardCloseTime);
+            float shade=RevealEase(zoomTime/.16f)*remaining;
+            float pop=.34f+.74f*RevealEase(zoomTime/.19f)
+                -.105f*RevealEase((zoomTime-.19f)/.11f)
+                +.025f*RevealEase((zoomTime-.30f)/.08f);
+            float target=Math.Min(622,(height-146)/DetailCardAspect);
+            float width=target*pop*(.52f+.48f*remaining);
+            float cardHeight=width*DetailCardAspect;
+            float x=360-width*.5f;
+            float y=height*.5f-24-cardHeight*.5f;
+            Box(0,0,720,height,Tint(.018f,.023f,.075f,.88f*shade));
+            Box(x-5,y+12,width+10,cardHeight+6,Tint(0,0,.04f,.46f*shade),32);
+            RecruitOpacity(RevealEase(zoomTime/.08f)*remaining);
+            HeroCard(h.spec,x,y,width,owned?h:null);
+            RecruitOpacity(1);
+            float hint=RevealEase((zoomTime-.23f)/.15f)*remaining;
+            if(hint>0)Text(0,height*.5f+target*DetailCardAspect*.5f-2,720,44,
+                "轻触任意位置收起",21,Tint(.91f,.94f,1,.86f*hint));
+            HitBox(0,0,720,height,CloseCardZoom);
+        }
+
         void HeroPage()
+        {
+            HeroDetails();
+            DetailCard(chosen,game.roster.Contains(chosen),(height-980)/2+101);
+        }
+        void HeroDetails()
         {
             var h=chosen;
             var u=h.spec;
@@ -152,26 +346,36 @@ namespace CosmicKitchen
             Box(0,0,720,height,Tint(.03f,.04f,.14f,.87f));
             Box(32,y,656,980,Ink,42);
             Box(40,y+8,640,964,Paper,36);
-            Box(49,y+16,622,309,Navy,29);
+            bool owned=game.roster.Contains(h);
+            Box(49,y+16,622,410,Navy,29);
             Button(70,y+39,100,52,"返回",Mint,ClosePage,21);
             Wallet(457,y+38,192,56);
-            Image(Portrait(u),360,y+22,226,212);
-            Text(55,y+217,610,52,u.name+"  ·  "+game.rules.jobs[u.role].name,33,Cream);
-            Text(55,y+268,610,44,game.rules.qualityNames[u.quality]+"     Lv."+h.level+"     "+h.rank+" 阶",24,tiers[u.quality]);
-            Text(56,y+337,608,61,$"攻击 {a.attack}       防御 {a.armor}       生命 {a.hp}",26,Ink);
-            if(!selecting){
-            Card(68,y+409,584,151);
-            Text(88,y+418,540,53,$"个人经验 {h.experience}     专属点数 {h.points}",23,Ink);
+            Color accent=RecruitColors[u.quality];
+            Text(305,y+109,346,48,u.name,32,Cream,true);
+            Text(305,y+160,346,36,game.rules.qualityNames[u.quality]+"  ·  "+game.rules.jobs[u.role].name+
+                (owned?"  Lv."+h.level+"  "+h.rank+" 阶":"  ·  未拥有"),20,accent,true);
+            Box(304,y+211,340,2,accent);
+            Text(305,y+226,346,36,"角色介绍",21,Gold,true);
+            string intro=u.intro??"";
+            for(int i=0;i<intro.Length;i+=16)
+                Text(305,y+268+i/16*31,346,31,intro.Substring(i,Math.Min(16,intro.Length-i)),20,Cream,true);
+            Text(305,y+363,350,37,$"烹饪 {h.Rate(true)*100:0.#}%    服务 {h.Rate(false)*100:0.#}%",20,Mint,true);
+            Text(56,y+431,608,50,$"{(owned?"":"初始   ")}攻击 {a.attack}       防御 {a.armor}       生命 {a.hp}",24,Ink);
+            if(!owned){
+                Text(55,y+488,610,46,"可通过招募获得",22,Sea);
+                Button(89,y+545,542,59,"前往招募",Gold,()=>{chosen=null;recruiting=true;},23);
+            }else if(!selecting){
+            Card(68,y+484,584,135);
+            Text(88,y+487,540,53,$"个人经验 {h.experience}     专属点数 {h.points}",23,Ink);
             string label=h.Locked?"升阶  ·  "+h.Cost+" 点":"升级  ·  "+h.CoinCost+" 金币  +  "+h.XpCost+" 经验";
             bool ok=h.Locked?h.points>=h.Cost:game.coins>=h.CoinCost&&h.experience>=h.XpCost;
-            Button(89,y+477,542,59,label,Gold,ok?()=>{if(game.Train(h))Save();}:(Action)null,22);
-            Text(55,y+577,610,44,$"烹饪效率 {h.Rate(true)*100:0.#}%       服务效率 {h.Rate(false)*100:0.#}%",22,Sea);
+            Button(89,y+544,542,59,label,Gold,ok?()=>{if(game.Train(h))Save();}:(Action)null,22);
             }
             for(int i=0;i<3;i++){
-                float top=y+(selecting?413:633)+i*(selecting?126:102);
+                float top=y+(selecting?488:633)+i*(selecting?112:102);
                 var art=Art.Heroes[h.id][i];
                 SkillIcon(h.id,i,105,top+43,69);
-                Text(151,top,499,36,art.name+"  ·  "+(i==0?"主攻":"辅助")+(h.rank<i?"  升至 "+i+" 阶解锁":"  已开放"),22,h.rank<i?Slate:Sea,true);
+                Text(151,top,499,36,art.name+"  ·  "+(i==0?"主攻":"辅助")+(h.rank<i?"  升至 "+i+" 阶解锁":owned?"  已开放":"  初始技能"),22,h.rank<i?Slate:Sea,true);
                 SkillDescription(art.effect,151,top+36,499,26,27,18);
             }
             if(!selecting)return;
@@ -253,10 +457,10 @@ namespace CosmicKitchen
         }
         float Y(Fighter f)=>BoardY+Pitch*(StarRun.Horizon-(f==run.hero?0:f.row-run.position));
         float CardWidth=>Math.Min(116,(Pitch-13)/1.38f);
-        void UnitCard(Fighter f,float x,float y,float size,bool danger)
+        void UnitCard(Fighter f,float x,float y,float size,bool danger,bool preview=false)
         {
             var u=f.unit;
-            bool mine=f==run.hero;
+            bool mine=!preview && f==run.hero;
             float h=size*1.38f,l=x-size/2,t=y-h/2;
             float band=h*.17f;
             Color edge=mine?Mint:f.boss||f.kind>0?Gold:Hex(0xff736c);
@@ -269,7 +473,7 @@ namespace CosmicKitchen
             Box(l+4,t+4,size-8,h-8,Ink,11);
             Region("Stars/CardSky",l+5,t+band,size-10,h-2*band,0,0,1,1);
             if(f.kind==1)Icon(Symbol.Star,x,y,size*.6f);
-            else if(u.skin<5)Region(Portrait(u),x-size*.43f,y-size*.416f,size*.86f,size*.86f,.17f,.07f,.66f,.66f);
+            else if(heroArt.ContainsKey(u.skin))Region(Portrait(u),x-size*.43f,y-size*.416f,size*.86f,size*.86f,.17f,.07f,.66f,.66f);
             else Image(Portrait(u),x,y-size*.435f,size*.91f,size*.87f);
             Box(l+4,t+3,size-8,band,Paper,9);
             string name=f.kind==0?u.name:f.label;
@@ -294,7 +498,7 @@ namespace CosmicKitchen
                     SkillIcon(run.owner.id,slot,l+size-d*.36f,by+d*(slot+.5f),d);
                 }
             }
-            if(!mine&&!run.Choosing&&!Entering&&!Playing&&!run.ended&&!run.waiting&&!saveError)HitBox(l,t,size,h,()=>Strike(f));
+            if(!preview&&!mine&&!run.Choosing&&!Entering&&!Playing&&!run.ended&&!run.waiting&&!saveError)HitBox(l,t,size,h,()=>Strike(f));
         }
 
         void DrawRoute(float shift)
@@ -326,10 +530,12 @@ namespace CosmicKitchen
             Box(30,94,660f*s.position/s.Gate,6,Gold,3);
         }
         // Keep in sync with Tools/SkillArt.mjs. Each row owns three consecutive icons.
-        static readonly string[] skillRows={"Yan","Bobo","Meteor","Lava","Crystal","Core","Jinjin","Orbit","Aurora","Galaxy","Luma","AuntGu","Spore","Tide","Void"};
+        static readonly string[] skillRows={"Yan","Bobo",null,null,null,null,"Jinjin","Taoyu",null,null,"Luma","AuntGu"};
+        // Share effect atlas rows with matching elements, independently of combat logic.
+        static string SkillVisual(string id)=>id=="Motuan"?"AuntGu":id=="Rongqiu"?"Bobo":id;
         void SkillIcon(string id,int slot,float x,float y,float d)
         {
-            int i=slot<3?Array.IndexOf(skillRows,id)*3+slot:45+slot-3;
+            int i=slot<3?Array.IndexOf(skillRows,SkillVisual(id))*3+slot:45+slot-3;
             Region("Stars/SkillIcons",x-d/2,y-d/2,d,d,(i%8)/8f,(i/8)/8f,1f/8,1f/8);
         }
         void SkillDescription(string text,float x,float y,float width,int columns,int spacing,int fontSize)
@@ -369,7 +575,7 @@ namespace CosmicKitchen
         void SpellHit(Fighter e,float f,float shift,int amount)
         {
             bool primary=e==turn.target;
-            string id=run.owner.id;
+            string id=SkillVisual(run.owner.id);
             int row=Array.IndexOf(skillRows,id);
             float x=X(e),y=Y(e)-shift+(e.boss?Pitch*.38f:0);
             if(turn.cast==null&&turn.passive==null){
@@ -380,31 +586,15 @@ namespace CosmicKitchen
             float u=(f-start)/(1-start);
             if(turn.cast!=null){
                 float flight=f/start;
-                if(id=="Jinjin"||id=="Meteor"){
-                    float offset=id=="Meteor"?136:86;
-                    SpellFlight(row,x+offset,y-265,x,y,flight,0,id=="Meteor"?6:0);
-                }else if(id=="Aurora"||id=="Galaxy"){
-                    float bottom=Math.Max(Y(run.hero),y+90),length=bottom-y;
-                    float distance=length*Math.Min(1,flight);
-                    if(u<.48f&&distance>0){
-                        float beam=(float)Math.Sin(f*4.1f)*(id=="Aurora"?59:38);
-                        Box(x-beam/2,bottom-distance,beam,distance,id=="Aurora"?Tint(.18f,.94f,1,.72f):Tint(.89f,.37f,1,.74f),5);
-                        Box(x-3,bottom-distance,6,distance,Cream,3);
-                        Spark(row,0,x,bottom-distance,74);
-                    }
-                }else if(id=="Tide"||id=="Lava"||id=="AuntGu"){
-                    SpellFlight(row,x-176,y+30,x,y,flight,id=="Tide"?38:98,id=="Tide"?5:-1);
-                }else if(id=="Core"||id=="Void"){
-                    for(int k=0;k<3;k++){
-                        double a=k*2*Math.PI/3+flight*2;
-                        float radius=95*Math.Max(0,1-flight);
-                        if(radius>0)Spark(row,0,x+radius*(float)Math.Cos(a),y+radius*(float)Math.Sin(a),29);
-                    }
+                if(id=="Jinjin"){
+                    SpellFlight(row,x+86,y-265,x,y,flight,0,0);
+                }else if(id=="AuntGu"){
+                    SpellFlight(row,x-176,y+30,x,y,flight,98);
                 }else if(id=="Yan"||id=="Bobo"){
                     SpellFlight(row,x,y+(id=="Yan"?115:-125),x,y,flight,0);
-                }else if(primary||id=="Crystal"){
-                    int projectile=id=="Crystal"?1:id=="Luma"?2:id=="Spore"?3:4;
-                    SpellFlight(row,X(run.hero),Y(run.hero),x,y,flight,id=="Orbit"?156:65,projectile);
+                }else if(primary){
+                    int projectile=id=="Luma"?2:4;
+                    SpellFlight(row,X(run.hero),Y(run.hero),x,y,flight,id=="Taoyu"?156:65,projectile);
                 }else{
                     SpellFlight(row,X(turn.target),Y(turn.target)-shift,x,y,(f-.32f)*4,47);
                 }
@@ -608,7 +798,7 @@ namespace CosmicKitchen
                 float intensity=Math.Min(1,Math.Min(phase*6,(1-phase)*3));
                 Box(0,TopBar,720,height-TopBar-BottomBar,Tint(.035f,.025f,.14f,.39f*intensity));
                 if(phase<.37f){
-                    int row=Array.IndexOf(skillRows,s.owner.id);
+                    int row=Array.IndexOf(skillRows,SkillVisual(s.owner.id));
                     float charge=phase/.37f;
                     for(int k=0;k<6;k++){
                         double a=k*Math.PI/3+charge*1.8;
@@ -628,8 +818,8 @@ namespace CosmicKitchen
             }
             if(Playing&&timeInTurn<AttackTime){
                 float f=timeInTurn/AttackTime;
-                if(turn.immune||s.cards.shield>0){
-                    Color border=turn.immune?Gold:Mint;
+                if(s.cards.shield>0){
+                    Color border=Mint;
                     for(int i=0;i<14;i++){
                         double angle=i*Math.PI/7+f;
                         Box(xx+(float)Math.Cos(angle)*69,yy+(float)Math.Sin(angle)*81,6,6,border,3);
@@ -703,7 +893,7 @@ namespace CosmicKitchen
             Text(50,y+107,620,45,run.Supply?"食材补给   ·   "+run.stage+" / 3 关":$"击败 {run.cleared} 位首领   ·   个人经验 +{run.earned}",24,Cream);
             bool won=turn!=null&&turn.victory;
             if(won){
-                Text(55,y+156,610,44,run.Level.boss==null?"":game.rules.Unit(run.Level.boss).name+(turn.newBoss?" 已加入召唤池":" 已击败")+"   生命 +"+turn.healed+"   副本币 +"+StarRun.BossCoins,22,Mint);
+                Text(55,y+156,610,44,run.Level.boss==null?"":game.rules.Unit(run.Level.boss).name+(turn.newBoss?" 首胜":" 已击败")+"   生命 +"+turn.healed+"   副本币 +"+StarRun.BossCoins,22,Mint);
                 if(turn.loot.Count>0){
                     var item=turn.loot[notice];
                     var color=tiers[item.rarity];

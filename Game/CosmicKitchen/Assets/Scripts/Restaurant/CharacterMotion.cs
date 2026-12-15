@@ -41,6 +41,9 @@ namespace CosmicKitchen
                 return values[i]+(values[i+1]-values[i])*t;
             }
         }
+        // Guest clothing and limbs share a narrow painted overlap. Keep the
+        // walking rhythm and foot lift, but limit lateral motion at the seams.
+        internal const float GuestSwing=.26f,GuestSway=.45f,GuestFootInset=1.5f;
 #if ORBIT_DESKTOP
         struct Transform2
         {
@@ -133,7 +136,19 @@ namespace CosmicKitchen
                 }
             }
             bool faceTray=FacesTray(action);
-            if(action=="Walk")pose[1].angle-=4;
+            if(action=="Walk" && index<guestFits.Length)
+            {
+                // Front guest rigs start with root, body, head and both feet.
+                for(int i=1;i<rig.bones.Length;i++)
+                {
+                    if(i==2)continue;
+                    pose[i].angle*=i==1?GuestSway:GuestSwing;
+                    pose[i].x=rig.bones[i].x+(pose[i].x-rig.bones[i].x)*GuestSwing;
+                    if(i==1)pose[i].y=rig.bones[i].y+(pose[i].y-rig.bones[i].y)*GuestSway;
+                    if(i==3 || i==4)pose[i].y+=GuestFootInset;
+                }
+            }
+            else if(action=="Walk")pose[1].angle-=4;
             if(faceTray)pose[2].x-=4;
             if(actor!=null)BlendPose(actor,rig,clip);
             var hull=framingShip?canvas.Save():null;
@@ -207,6 +222,7 @@ namespace CosmicKitchen
             i=>new[]{"Stars/Face"+i+"Focus","Stars/Face"+i+"Smile"});
         static string CookFace(int skin,string clip)
         {
+            if(skin>=5 && heroArt.ContainsKey(skin))return null; // No matching expression overlay.
             int eyes=(skin-5)%4;
             int model=skin<5?skin:eyes==1?6:eyes==3?7:5;
             var set=cookFaces[model];
@@ -254,7 +270,7 @@ namespace CosmicKitchen
                 }
             }
             int skin=game.CookSkin(index);
-            int rig=skin<heroArt.Length?heroArt[skin].cookRig:-1;
+            int rig=heroArt.TryGetValue(skin,out var rigArt)?rigArt.cookRig:-1;
             if(rig<0){
                 StarStaff(skin,true,x,bar+size*.19f,size,clip,phase,food,false);
             }else PlayRig(rig,clip,phase,x,bar+size*.19f,size/200,false,food,cooks[index]);
@@ -267,8 +283,130 @@ namespace CosmicKitchen
                     width*puff,0,index==1,true,6);
             }
         }
+        // Riders are behind the sliding panels until both leaves clear the sill.
+        bool BoardLift(int floor,float top,LiftFrame gate)
+        {
+            bool Boarding(Person p)=>p.ride==Ride.Inside && (p.floor==floor || p.target==floor);
+            int count=0,slot=0;
+            foreach(var g in game.guests)if(Boarding(g))count++;
+            foreach(var w in game.staff)if(Boarding(w))count++;
+            if(count==0)return false;
+            bool behindFrame=true;
+
+            void Enter(Person p,bool server)
+            {
+                bool arriving=p.target==floor;
+                float age=Lift.Dwell-p.boardingLeft+tick;
+                float t=Mathf.Clamp((age-.055f)/.54f,0,1);
+                float depth=t*t*(3-2*t);
+                if(depth<.99f)behindFrame=false;
+                float start=DeckSize(p,gate);
+                float end=gate.CabinSize(p,start);
+                float size=start+(end-start)*depth;
+                // Stagger riders in depth and across the car. Occupancy does
+                // not change anyone's height, even if a late rider joins.
+                float lane=count==1?0:slot/(float)(count-1)-.5f;
+                float outside=gate.OutsideX(p,start,LiftFrame.Center);
+                float spacing=server && p.skin<5?.22f:.065f;
+                float x=outside+(LiftFrame.Center+gate.w*lane*spacing-outside)*depth;
+                float inside=gate.InsideFeet-(slot%2)*gate.h*6/344;
+                float feet=top+gate.Threshold+(inside-gate.Threshold)*depth;
+                LiftPose(p,arriving,t,x,feet,size,-15-slot);
+                slot++;
+            }
+            foreach(var g in game.guests)if(Boarding(g))Enter(g,false);
+            foreach(var w in game.staff)if(Boarding(w))Enter(w,true);
+            return behindFrame;
+        }
+
+        // Waiting uses the first rear frame at full size, with feet on the sill.
+        // Only the boarding animation advances the stride and changes the scale.
+        void LiftPose(Person p,bool arriving,float t,float x,float feet,float size,int layer)
+        {
+            bool server=p is Server;
+            var view=arriving?WalkView.Front:WalkView.Back;
+            float phase=arriving?0:t;
+            float y=feet-size*.44f;
+            if(p is Server waiter)
+            {
+                var unit=game.rules.units[p.skin];
+                // Rear frame 5 has both soles at y=466/512. Ease back to the
+                // walking baseline over the first step, including tray poses.
+                float crewPhase=arriving?0:(5+t*(WalkCount-6))/WalkCount;
+                float crewY=arriving?y:y+size*.03f*(1-Math.Min(1,t*6));
+                if(waiter.carrying)
+                {
+                    string meal=null;
+                    foreach(var order in game.guests)
+                        if(order.id==waiter.job){meal=game.dishes[order.dish].icon;break;}
+                    if(DrawService(unit,carryNames[(int)view],crewPhase,x,crewY,size,false,meal,layer))return;
+                }
+                if(DrawCrewWalk(unit,view,crewPhase,x,crewY,size,false,layer))return;
+                // These waiters have their own directional art outside the legacy lift atlas.
+                if(!arriving && heroArt.TryGetValue(p.skin,out var art) && art.serverRig>=0){
+                    float stride=(float)Math.Sin(phase*2*Math.PI);
+                    StarPart(art.rear,x,y-size*.02f*stride*stride,size,2*stride,false,false,layer);
+                    return;
+                }
+            }
+            if(arriving)
+            {
+                float origin=server && p.skin>=5?.475f:.44f;
+                StarPart(server?Portrait(p.skin):guestFits[p.skin].south,x,feet-size*origin,size,0,false,false,layer);
+            }
+            else
+            {
+                if(!server){GuestLiftStep(p.skin,t,x,y,size,layer);return;}
+                int frame=(5+p.skin)*8+((int)(t*8+.5f)%8);
+                StarPart("LiftWalk",x,y,size,0,false,false,layer,frame);
+            }
+        }
+
+        // Use the original 512px North painting, including while boarding.
+        // Split each silhouette between its shoes on the 200-unit canvas.
+        static readonly int[] guestKnees={169,171,173,165,163};
+        static readonly int[] guestSplits={100,100,94,101,101};
+#if !ORBIT_DESKTOP
+        readonly Sprite[,] guestRearParts=new Sprite[guestKnees.Length,3];
+#endif
+        void GuestLiftStep(int skin,float phase,float x,float y,float size,int layer)
+        {
+            string art=guestFits[skin].north;
+            if(phase<=0 || phase>=1){StarPart(art,x,y,size,0,false,false,layer);return;}
+            int knee=guestKnees[skin],split=guestSplits[skin];
+            float step=(float)Math.Sin(phase*2*Math.PI),unit=size/200;
+            void Piece(int index,int u,int v,int w,int h,int pivot,float lift,float angle)
+            {
+                float px=x+(pivot-100)*unit/(framingShip?HullScale:1);
+                float py=y+(knee-100-lift)*unit;
+#if ORBIT_DESKTOP
+                var saved=canvas.Save();
+                canvas.TranslateTransform(px,py);
+                if(framingShip)canvas.ScaleTransform(1/HullScale,1);
+                canvas.RotateTransform(angle);
+                Region(art,(u-pivot)*unit,(v-knee)*unit,w*unit,h*unit,u/200f,v/200f,w/200f,h/200f);
+                canvas.Restore(saved);
+#else
+                if(!guestRearParts[skin,index])
+                {
+                    var tex=Texture(art);
+                    float scale=tex.width/200f;
+                    var rect=new Rect(u*scale,(200-v-h)*scale,w*scale,h*scale);
+                    var anchor=new Vector2((pivot-u)/(float)w,1-(knee-v)/(float)h);
+                    guestRearParts[skin,index]=Sprite.Create(tex,rect,anchor,100,0,SpriteMeshType.FullRect);
+                }
+                PlaceStarSprite(guestRearParts[skin,index],px,py,w*unit,angle,false,false,layer);
+#endif
+            }
+            float left=Math.Max(0,-step),right=Math.Max(0,step);
+            Piece(0,0,knee,split,200-knee,split-12,5*left,-4*left);
+            Piece(1,split,knee,200-split,200-knee,split+12,5*right,4*right);
+            Piece(2,0,0,200,knee+2,100,step*step,1.8f*step);
+        }
+
         void GuestTravel(Customer g,float x,float feet,float size)
         {
+            if(g.ride==Ride.Waiting){LiftPose(g,false,0,x,feet,size,-10);return;}
             bool walking=g.ride==Ride.Walking && g.facing!=0 && g.standTime<=0;
             string clip=walking?"Walk":"Idle";
             // The standing artwork faces right, but the authored lifted foot travels left.
@@ -276,15 +414,10 @@ namespace CosmicKitchen
             if(g.standTime>0){clip=g.unhappy?"Angry":"Happy";phase=1-(g.standTime-tick)/.55f;}
             PlayRig(g.skin,clip,phase,x,feet-size*.06f,size/200,g.facing<0,null,g);
         }
-        void SeatedMotion(Customer g,float x,float feet,float size,bool back)
+        void SeatedMotion(Customer g,float x,float feet,float size)
         {
             float settle=1-Mathf.Clamp(g.seatedFor/.4f,0,1);
-            if(back)RearAction(g,x,feet-size*(.055f+.074f*settle),size*.77f);
-            else AtTable(g,x,feet-size*(.06f+.074f*settle),size/200,false);
-        }
-        void RearAction(Customer g,float x,float feet,float h)
-        {
-            AtTable(g,x,feet,h*2.172f/580,true);
+            AtTable(g,x,feet-size*(.06f+.074f*settle),size/200,false);
         }
         void AtTable(Customer g,float x,float feet,float scale,bool back)
         {
@@ -296,8 +429,10 @@ namespace CosmicKitchen
             else if(g.phase==Phase.Calling||back&&g.seatedFor<.75f){clip="Call";t=Cycle(g.id,1.2f);}
             PlayRig((back?13:0)+g.skin,clip,t,x,feet,scale,false,null,g);
         }
+        const float CrewRestPeriod=2.4f;
         void ServerMotion(Server w,Customer job,float x,float feet,float size)
         {
+            if(w.ride==Ride.Waiting){LiftPose(w,false,0,x,feet,size,0);return;}
             bool acting=w.interaction>0 && job!=null;
             bool walk=!acting && w.ride==Ride.Walking && w.facing!=0;
             string clip=walk?"Walk":"Idle",dish=null;
@@ -308,11 +443,29 @@ namespace CosmicKitchen
             }else if(w.carrying)clip=walk?"Carry":"Hold";
             if(job!=null && (w.carrying || clip=="Pickup"&&t>.5f))dish=game.dishes[job.dish].icon;
             int direction=focus>1 && w.ride==Ride.Walking && w.roomFacing!=0?w.roomFacing:w.facing;
+            if(walk){
+                var view=WalkView.Right;
+                if(focus>1 && Math.Abs(height*w.roomStepY)>Math.Abs(w.roomStepX))
+                    view=w.roomStepY>0?WalkView.Front:WalkView.Back;
+                if(focus==0 && w.exitLeft>tick)view=WalkView.Front;
+                var unit=game.rules.units[w.skin];
+                if(clip=="Carry"){
+                    if(DrawService(unit,carryNames[(int)view],t,x,feet-size*.5f,size,
+                        view==WalkView.Right && direction<0,dish))return;
+                }else if(DrawCrewWalk(unit,view,t,x,feet-size*.5f,size,direction<0))return;
+            }else if(acting){
+                // Both the pickup counter and the guest are left of the service position.
+                string meal=clip=="Order"?null:game.dishes[job.dish].icon;
+                if(DrawService(game.rules.units[w.skin],clip,t,x,feet-size*.5f,size,clip!="Order",meal))return;
+            }else{
+                float rest=Cycle(31+w.skin*7+game.staff.IndexOf(w),CrewRestPeriod);
+                if(DrawService(game.rules.units[w.skin],clip,rest,x,feet-size*.5f,size,false,dish))return;
+            }
             // The tray arm is on the left. Keep the carry stride and mirror its
             // head separately so both the face and the dish lead the motion.
             if(clip=="Walk")t=1-t;
             bool mirror=!acting && (w.carrying?direction>0:direction<0);
-            int rig=w.skin<heroArt.Length?heroArt[w.skin].serverRig:-1;
+            int rig=heroArt.TryGetValue(w.skin,out var rigArt)?rigArt.serverRig:-1;
             if(rig<0){
                 StarStaff(w.skin,false,x,feet-size*.06f,size,clip,t,dish,mirror);
                 return;

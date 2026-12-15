@@ -17,7 +17,7 @@ p{color:#b4c9d3;margin:18px 0 2px;font-size:14px}a{color:#ffcf55}
 <main></main>
 <script>
 const sets=['经典星港','春樱小筑','翡翠花园','冰晶雪境','星辉宫殿'];
-const screens=['厨房','餐厅','总览','楼层混搭','经营界面','玩法界面','舷窗 · 总览','舷窗 · 厨房','舷窗 · 餐厅'];
+const screens=['厨房','餐厅','总览','楼层混搭','经营界面','玩法界面','舷窗 · 总览','舷窗 · 厨房','舷窗 · 餐厅','场景对照','二楼照片','电梯与地面'];
 const pairs=[['StyleKitchen','KitchenNight'],['StyleDining','DiningNight'],['DeckDay','DeckNight']];
 const extras=[
  [['冰晶中层 · 日景','IceMiddle'],['冰晶中层 · 夜景','IceMiddleNight'],['花园中层 · 日景','RoomMix'],['花园中层 · 夜景','RoomMixNight']],
@@ -35,6 +35,15 @@ function show(id){
  main.replaceChildren();
  document.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===id)));
  if(id<3)pairs[id].forEach((stem,n)=>sets.forEach((s,i)=>add(s+' · '+(n?'夜景':'日景'),stem+i)));
+ else if(id===11){
+  sets.forEach((s,i)=>add(s+' · 二楼开门','Landing'+(i||'')));
+  sets.forEach((s,i)=>add(s+' · 一楼开门','DeckDay'+i));
+  sets.forEach((s,i)=>add(s+' · 夜景','DeckNight'+i));
+ }
+ else if(id>=9){
+  const views=id===9?[['厨房','ReferenceKitchen'],['总览','ReferenceShip']]:[['单层','ReferencePhotos'],['总览','ReferenceDeckPhotos']];
+  views.forEach(([label,stem])=>sets.forEach((s,i)=>add(s+' · '+label,stem+(i||''))));
+ }
  else if(id>=6){
   for(const [height,label,suffix] of [[1280,'起始帧',''],[1280,'8 秒后','Moving'],[1040,'短屏',''],[1560,'长屏','']]){
    sets.forEach((s,i)=>add(s+' · '+label+' · '+height,'Glass'+i+'_'+height+'_'+(id-6)+suffix));
@@ -43,5 +52,5 @@ function show(id){
  else extras[id-3].forEach(([name,file])=>add(name,file));
 }
 screens.forEach((name,id)=>{const button=document.createElement('button');button.textContent=name;button.onclick=()=>show(id);document.querySelector('nav').append(button)});
-show(location.hash==='#windows'?6:0);
+show(location.hash==='#landing'?11:location.hash==='#windows'?6:location.hash==='#photos'?10:9);
 </script></html>

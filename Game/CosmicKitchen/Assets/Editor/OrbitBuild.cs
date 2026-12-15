@@ -37,7 +37,10 @@ public static class OrbitBuild
         }
         var rules=JsonUtility.FromJson<Expedition>(Resources.Load<TextAsset>("RestaurantConfig/Expedition").text);
         d.Configure(rules);
-        for(int i=5;i<rules.units.Length;i++)Require("Stars/Unit"+i);
+        foreach(var unit in rules.units){
+            Require(RestaurantMainScene.Portrait(unit.skin));
+            if(!string.IsNullOrEmpty(unit.card))Require(unit.card);
+        }
         for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);
         foreach(var name in new[]{"Back","Sky","Spark","Halo","Prism"})Require("Stars/Recruit"+name);
         for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);
@@ -74,7 +77,10 @@ public static class OrbitBuild
         Require("FlightSky",1,1);
         Require("CabinPlate",1,1);
         Require("CabinRim",720,80);
-        Require("CabinLift",840,1168);
+        Require("CabinLift",720,1376);
+        Require("LiftPanels",1600,2040);
+        Require("LiftRim",720,688);
+        Require("LiftWalk",2048,1920);
         Require("CabinStools",1100,660);
         Require("ButtonGlass",240,72);
         for(int i=0;i<6;i++)Require("OrbitSky"+i,416,624);
@@ -86,7 +92,7 @@ public static class OrbitBuild
                 string name="Suite"+i+light;
                 Require(name+"Kitchen",720,1536);
                 Require(name+"Dining",720,1080);
-                Require(name+"Mini",720,720);
+                Require(name+"Mini",720,1080);
             }
         }
         foreach(var style in Diner.Styles)

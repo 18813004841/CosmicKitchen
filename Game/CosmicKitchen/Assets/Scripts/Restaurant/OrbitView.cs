@@ -11,16 +11,71 @@ namespace CosmicKitchen
     // are fractions of one overview floor, horizontal ones use the 720-wide HUD.
     static class MiniRoom
     {
-        public const float Wall=.68f, TableY=.735f, Bar=.47f, Seats=.615f, SeatWidth=106, TableScale=.51f;
-        // CabinLift has five columns and two states per lighting pass. Only
-        // the ship's horizontal axis is scaled, so compensate in screen space.
-        public const float HullScale=.92f, LiftWidth=120, LiftHeight=LiftWidth*HullScale*292/168;
-        public const float LiftX=720-LiftWidth, LiftU=.2f, LiftV=.25f;
-        public static float LiftTop(float row)=>row-5-LiftHeight;
+        public const float TableY=.806f, Bar=.608f, TableScale=.447f;
+        public const float HullScale=1, LiftU=.2f, LiftV=.25f;
+        public const float DesignRow=350, KitchenRatio=1.115f;
+        public static float TableX(int index)=>98+134*index;
+        public static float Anchor(float h)=>Math.Min(h*TableY,h-56);
+        public static float StoolDeck(float row)=>row*KitchenRatio;
     }
 
-    // The seated rig and the stool share a hip mark. The mini view crops the
-    // window and compensates for hull width instead of flattening the furniture.
+    // Register the threshold to the landing. The extra strip on 1F is foreground.
+    readonly struct LiftFrame
+    {
+        public readonly float x,y,w,h,level;
+        public const float Center=657;
+        // Approach the same threshold on every deck. The kitchen has more
+        // foreground tiles, so using a fraction of its full height is too low.
+        public float Threshold=>y+h-5;
+        public float InsideFeet=>y+h*318/344;
+        // Front and rear artwork share a canvas, but the silhouettes have
+        // different widths. Bound only the pose inside the arch, never the aisle.
+        static readonly float[] guestFit={1.52f,1.55f,1.7f,1.58f,1.44f};
+        public float CabinSize(Person person,float normal)
+        {
+            float fit=person is Customer?guestFit[person.skin]:person.skin>=5?1f:1.7f;
+            return Math.Min(normal*.90f,w*fit);
+        }
+        public float OutsideX(Person person,float size,float actorX)
+        {
+            // Leave room for wide headgear at the right edge without shrinking it.
+            return person is Server && person.skin>=5?Math.Min(actorX,718-size*.5f):actorX;
+        }
+        public void Place(Person person,float lane,float normal,float tick,ref float actorX,out float size,out float feet)
+        {
+            if(person.ride==Ride.Waiting)
+            {
+                actorX=OutsideX(person,normal,Center);
+                size=normal;
+                feet=Threshold;
+                return;
+            }
+            float t=Mathf.Clamp(1-Math.Abs(actorX-Diner.Door*7.2f)/85,0,1);
+            t=t*t*(3-2*t);
+            actorX=OutsideX(person,normal,actorX+(Center-Diner.Door*7.2f)*t);
+            // Proximity affects only the path to the sill. A passer-by or a
+            // person waiting for the doors never enters the resize transition.
+            float depth=person.ride==Ride.Walking?Mathf.Clamp((person.exitLeft-tick)/Lift.ExitTime,0,1):0;
+            depth=depth*depth*(3-2*depth);
+            actorX+=(Center-actorX)*depth;
+            size=depth>0?normal+(CabinSize(person,normal)-normal)*depth:normal;
+            float offset=person is Server && person.skin<3?.118f:person is Server && person.skin>=5?.085f:.06f;
+            feet=lane+(Threshold-lane)*t;
+            feet+=(InsideFeet-feet)*depth+size*offset*t;
+        }
+        public LiftFrame(float row,bool kitchen)
+        {
+            level=kitchen?row/MiniRoom.KitchenRatio:row;
+            float sill=level*.89f;
+            h=Math.Min(258,level*.76f);
+            w=h*144/344;
+            x=Center-w*.5f;
+            y=sill-h;
+        }
+    }
+
+    // 220 x 330 stool cells share the same cushion centre and foot line,
+    // including those with transparent space instead of a backrest.
     readonly struct BarLayout
     {
         public const float WallPixels=977, SheetHeight=1536;
@@ -31,42 +86,54 @@ namespace CosmicKitchen
         {
             this.deck=deck;
             width=deck?600:720;
-            depth=deck?h*(1-MiniRoom.Bar)-5:Math.Min((h-112)*.43f,515);
-            bar=deck?h*MiniRoom.Bar:h-112-depth;
-            scale=deck?Math.Min(.49f,depth/362):depth/495;
+            bar=deck?h*MiniRoom.Bar:149+(h-317)*.653f;
+            depth=h-bar-(deck?0:112);
+            scale=deck?Math.Min(.448f,h/856):Math.Min(.83f,(h-317)/1130);
             horizontal=deck?scale/MiniRoom.HullScale:scale;
         }
-        public float Edge=>125*scale;
-        public float Hip=>bar+166*scale;
-        public float X(int seat)=>width*.5f+(seat-1)*(deck?178:220);
+        public float Edge=>76*scale;
+        // ChefMotion places the feet 19% below this line. Keep the lower
+        // legs behind the counter in both cameras, with the pan just above it.
+        public float PrepLine(float size)=>bar-size*.035f;
+        public float ChefX(int slot,int count)
+        {
+            // Stagger the full team behind the stools so hats don't hide faces.
+            if(count==3)return deck?194+150*slot:207+195*slot;
+            return (deck?305:363)+(slot-(count-1)*.5f)*(deck?153:292);
+        }
+        public float Hip=>bar+(deck?82:112)*scale;
+        public float X(int seat)=>(deck?305:362)+(seat-1)*(deck?163:235);
     }
 
-    // One unit per painted pixel. Extra headroom lives above the detail wall.
-    // Mini views use the same 600 x 360 window, centred and clipped vertically.
+    // The deck sheet contains two independent 600 x 360 wall paintings,
+    // a shaft and two foreground strips for the tiled floor and short bar.
     readonly struct RoomFrame
     {
-        public const float HallUV=600/1080f;
-        public readonly float wall,width,u,v,sw,sh;
+        public const float HallUV=600/1080f, MiniHeight=1080;
+        public readonly float wall,width,u,v,sw,sh,trimBelow;
         public RoomFrame(bool kitchen,bool detail,float h,float start,bool photoWall=false)
         {
             width=detail?720:600;
-            wall=kitchen?new BarLayout(h,!detail).bar-start:detail?(h-start)*.4f:h*.65f;
+            wall=kitchen?new BarLayout(h,!detail).bar-start:detail?(h-start)*.4f:h*.86f;
             // Raise the window above the front chairs without moving any seat anchors.
             if(photoWall&&detail&&!kitchen)
                 wall=Math.Max(230,h*.455f-145*Mathf.Clamp(h/1280,.81f,1.14f)-start);
+            // A short viewport may crop the plain panel below the glass too.
+            // Keep the window and lamp geometry at exactly one uniform scale.
+            trimBelow=detail?Math.Max(0,((kitchen?712:290)-wall)*.5f):0;
             if(detail)
             {
                 float pixels=kitchen?BarLayout.WallPixels:600,texHeight=kitchen?BarLayout.SheetHeight:1080;
                 sw=Math.Min(1,pixels/wall);
                 u=(1-sw)*.5f;
                 sh=Math.Min(wall,pixels)/texHeight;
-                v=pixels/texHeight-sh;
+                v=(pixels-trimBelow)/texHeight-sh;
             }
             else
             {
                 u=0;sw=5/6f;
-                sh=wall/(720*MiniRoom.HullScale);
-                v=.25f-sh*.5f;
+                sh=wall/(MiniHeight*MiniRoom.HullScale);
+                v=kitchen?880/MiniHeight-sh*.5f:360/MiniHeight-sh;
             }
         }
     }
@@ -90,51 +157,66 @@ namespace CosmicKitchen
         // to the seated atlas without treating the chair as part of the body.
         readonly struct GuestFit
         {
-            public readonly float Scale, SeatRatio;
-            public GuestFit(float scale, int standingSpan, int seatedSpan)
+            public readonly string rig,south,north;
+            public readonly float SeatRatio;
+            public GuestFit(string name, int standingSpan, int seatedSpan)
             {
-                Scale = scale;
+                rig="Guest"+name;
+                south="Restaurant/Guests/Guest_"+name+"/South";
+                north="Restaurant/Guests/Guest_"+name+"/North";
                 SeatRatio = (float)standingSpan / (512 * seatedSpan);
             }
         }
         static readonly GuestFit[] guestFits =
         {
-            new GuestFit(1.00f, 292, 390), // Luma
-            new GuestFit(1.05f, 297, 406), // Yan
-            new GuestFit(1.21f, 170, 327), // Jinjin
-            new GuestFit(1.06f, 141, 202), // Bobo
-            new GuestFit( .95f, 321, 402), // AuntGu
+            new GuestFit("Luma", 292, 390),
+            new GuestFit("Yan", 297, 406),
+            new GuestFit("Jinjin", 170, 327),
+            new GuestFit("Bobo", 141, 202),
+            new GuestFit("AuntGu", 321, 402),
         };
         // All in-world actors use the same 512px canvas and camera scale.
         // Cast slots belong to the artwork. Identical suffixes across jobs can depict different people.
         readonly struct HeroArt
         {
-            public readonly string portrait;
+            public readonly string portrait,rear;
             public readonly int cookRig, serverRig;
-            public readonly float scale;
-            public HeroArt(string asset,float scale,int cookRig=-1,int serverRig=-1)
+            public readonly bool hatBehindEyes;
+            public HeroArt(string asset,int cookRig=-1,int serverRig=-1,bool hatBehindEyes=false)
             {
                 portrait="KitchenRigs/"+asset+"Idle";
-                this.scale=scale;
+                rear=serverRig<0?null:"Restaurant/Staff/Waiter_"+asset.Substring("Waiter".Length)+"/North";
                 this.cookRig=cookRig;
                 this.serverRig=serverRig;
+                this.hatBehindEyes=hatBehindEyes;
             }
         }
-        static readonly HeroArt[] heroArt = {
-            new HeroArt("ChefLuma",1.12f,cookRig:10),
-            new HeroArt("ChefYan",1.03f,cookRig:11),
-            new HeroArt("ChefJinjin",1.18f,cookRig:12),
-            new HeroArt("WaiterYan",1.04f,serverRig:6),
-            new HeroArt("WaiterBobo",1.08f,serverRig:8)
+        static readonly System.Collections.Generic.Dictionary<int,HeroArt> heroArt = new System.Collections.Generic.Dictionary<int,HeroArt> {
+            [0]=new HeroArt("ChefLuma",cookRig:10),
+            [1]=new HeroArt("ChefYan",cookRig:11),
+            [2]=new HeroArt("ChefJinjin",cookRig:12),
+            [3]=new HeroArt("WaiterYan",serverRig:6),
+            [4]=new HeroArt("WaiterBobo",serverRig:8),
+            [24]=new HeroArt("WaiterAuntGu",serverRig:9),
+            [25]=new HeroArt("WaiterJinjin",serverRig:7),
+            [26]=new HeroArt("WaiterLuma",serverRig:5,hatBehindEyes:true)
         };
-        static string Portrait(int skin)=>skin<heroArt.Length?heroArt[skin].portrait:"Stars/Unit"+skin;
-        static string Portrait(UnitSpec unit)=>Portrait(unit.skin);
-        float ActorBasis => focus==0 ? 140 : focus==1 ? Mathf.Min(310,CounterHeight*.64f) : 250*Zoom;
-        float GuestSize(int skin) => ActorBasis*guestFits[skin].Scale;
-        float StaffSize(int skin) => ActorBasis*(skin<heroArt.Length?heroArt[skin].scale:1.1f);
+        public static string Portrait(int skin)=>heroArt.TryGetValue(skin,out var art)?art.portrait:"Stars/Unit"+skin;
+        static string Portrait(UnitSpec unit)=>string.IsNullOrEmpty(unit.portrait)?Portrait(unit.skin):unit.portrait;
+        float ActorBasis => focus==0 ? 160 : focus==1 ? Mathf.Min(352,Kitchen.scale*423) : 250*Zoom;
+        float GuestSize(int skin) => ActorBasis*game.rules.RigScale(guestFits[skin].rig);
+        // Fit the camera to the tallest employee once so the ceiling never
+        // flattens the height difference between two people on the same deck.
+        float StaffSize(int skin,float lens=1,float limit=float.MaxValue)
+        {
+            float basis=Math.Min(ActorBasis*1.06f*lens,limit/game.rules.tallestStaff);
+            return basis*game.rules.units[skin].BodyScale;
+        }
+        float DeckSize(Person p,LiftFrame gate)=>p is Server
+            ?StaffSize(p.skin,1.18f,gate.level*.6f):GuestSize(p.skin);
         // Preserve the same ink, action and warning semantics between rooms.
         // Secondary surfaces pick up the current room, or the kitchen on overview.
-        static readonly Color[] enamel = { Hex(0x15465a), Hex(0x783c58), Hex(0x145343), Hex(0x2a5387), Hex(0x513771) };
+        static readonly Color[] enamel = { Hex(0x164157), Hex(0x783c58), Hex(0x145343), Hex(0x2a5387), Hex(0x513771) };
         static readonly Color[] porcelain = { Hex(0xfff4df), Hex(0xffefe9), Hex(0xf6f8df), Hex(0xeff9ff), Hex(0xf9f0ff) };
         int ThemeId=>game.floorStyles[Math.Max(0,focus-1)];
         Color Navy=>enamel[ThemeId];
@@ -289,7 +371,7 @@ namespace CosmicKitchen
                 {
                     float size=GuestSize(g.skin);
                     float feet=DiningLayout.SeatedFeet(y,size,s);
-                    SeatedMotion(g,x,feet,size,false);
+                    SeatedMotion(g,x,feet,size);
                 }
 #if ORBIT_DESKTOP
                 Furniture(roomStyle,x-128*s,y+DiningLayout.DeskTop*s,256*s,DiningLayout.DeskHeight*s,true);
@@ -310,13 +392,17 @@ namespace CosmicKitchen
             if(guest.phase==Phase.Eating)
             {
                 float mealScale=layout.scale*(layout.deck?1.42f:1);
-                ServedMeal(guest,x+(layout.deck?116:89)*layout.horizontal,y+layout.bar+61*layout.scale-30*mealScale,
+                float reach=layout.deck?69:Math.Min(114,layout.scale*140);
+                float plateX=Math.Min(x+reach,layout.width-36*mealScale);
+                ServedMeal(guest,plateX,y+layout.bar+(layout.deck?35:42)*layout.scale-30*mealScale,
                     64*mealScale,60*mealScale);
             }
             int skin=guest.skin;
-            float scale=310*layout.scale*guestFits[skin].Scale*guestFits[skin].SeatRatio;
+            // Match the standing landmark in this camera. Stool scale only sets the hip position.
+            const float seatedFit=.94f;
+            float scale=GuestSize(skin)*guestFits[skin].SeatRatio*seatedFit;
             cushion-=scale*45*(1-Mathf.Clamp(guest.seatedFor/.4f,0,1));
-            RearAction(guest,x,cushion,scale*580*(layout.deck?.84f:.74f));
+            AtTable(guest,x,cushion,scale*2.172f,true);
         }
 
         // Split the painting at its cream lip so cooks stay behind the counter.
@@ -324,7 +410,9 @@ namespace CosmicKitchen
         const float BottomInset=0;
         void BarPainting(BarLayout layout,float y,bool foreground)
         {
-            if(!foreground)
+            if(!foreground && layout.deck)
+                Region(roomStyle.mini,0,y+layout.bar,600,layout.depth,0,486/1080f,5/6f,234/1080f);
+            else if(!foreground)
             {
                 Region(roomStyle.kitchen,0,y+layout.bar,layout.width,layout.Edge+1,0,BarLayout.WallUV,1,BarLayout.TrimUV-BarLayout.WallUV);
                 Region(roomStyle.kitchen,0,y+layout.bar+layout.Edge,layout.width,layout.depth-layout.Edge+1,0,BarLayout.TrimUV,1,1-BarLayout.TrimUV);
@@ -338,12 +426,12 @@ namespace CosmicKitchen
         float CounterHeight => Kitchen.depth;
         void CloseKitchen()
         {
-            float bar=CounterY;
             RoomAmbience(1);
             for(int i=0;i<game.chefs;i++)
             {
-                float x=360+(i-(game.chefs-1)*.5f)*(game.chefs==2?292:229);
+                float x=Kitchen.ChefX(i,game.chefs);
                 float size=StaffSize(game.CookSkin(i));
+                float bar=Kitchen.PrepLine(size);
                 float feet=bar+size*.23f;
                 ChefMotion(i,x,bar,size);
                 foreach(var g in game.guests)
@@ -367,7 +455,7 @@ namespace CosmicKitchen
                 var g=Seated(i);
                 if(g==null) continue;
                 BarGuest(g,Kitchen,0);
-                if(g.phase!=Phase.Eating) OrderBubble(g,SeatX(i),Kitchen.Hip+CounterHeight*.285f-37,188);
+                if(g.phase!=Phase.Eating) OrderBubble(g,SeatX(i),Math.Min(height-199,Kitchen.Hip+169*Kitchen.scale),188);
             }
 #if ORBIT_DESKTOP
             BarPainting(Kitchen,0,true);
@@ -410,12 +498,13 @@ namespace CosmicKitchen
         {
             float size=server?StaffSize(p.skin):GuestSize(p.skin);
             float margin=size*.31f;
-            float x=server?720-margin:(focus==1?740:660), feet=focus==1?SeatY(0):height*.39f;
+            // Leave room for the rear silhouette when waiting on the kitchen's right edge.
+            float x=server || (focus==1 && job==null)?720-margin:(focus==1?740:660), feet=focus==1?SeatY(0):height*.39f;
             if(server && focus>1)
             {
                 var waiter=(Server)p;
                 x=waiter.RoomX;
-                feet=height*(.404f+.13f*Math.Min(1,waiter.row)+.304f*Math.Max(0,waiter.row-1));
+                feet=height*waiter.RoomY;
             }
             else if(server)
             {
@@ -441,6 +530,7 @@ namespace CosmicKitchen
                 if(focus!=1) feet+=height*.14f*away;
             }
             if(focus==1 || server) feet+=size*.055f;
+            if(p.ride==Ride.Waiting) feet-=size*.06f;
             if(server && p.x<=Diner.Door) x=Mathf.Clamp(x,margin,720-margin);
             if(server) ServerMotion((Server)p,job,x,feet,size);
             else GuestTravel((Customer)p,x,feet,size);
@@ -449,9 +539,11 @@ namespace CosmicKitchen
         void PlayerBar()
         {
             Box(0,-topInset,720,150+topInset,Ink);
-            Box(0,82,720,68,Navy);
-            Box(0,82,720,68,Tint(.02f,.08f,.17f,night?.61f:.39f));
-            Region("CabinRim",0,82,720,68,0,0,1,1);
+            Box(0,82,720,68,ThemeId==0?Ink:Navy);
+            if(ThemeId!=0){
+                Box(0,82,720,68,Tint(.02f,.08f,.17f,night?.61f:.39f));
+                Region("CabinRim",0,82,720,68,0,0,1,1);
+            }
             Box(16,17,62,62,Mint,31);
             Region("Restaurant/Guests/Guest_Luma/South",14,20,66,52,.19f,.14f,.62f,.49f);
             Text(75,16,86,64,$"Lv.{game.level}",22,Gold);
@@ -484,8 +576,8 @@ namespace CosmicKitchen
             Text(444,114,104,26,$"超时 {game.missed:N0}",15,Pink);
         }
 
-        float DeckHeight(float available)=>game.Floors==1?Mathf.Min(410,available*.52f):
-            game.Floors==2?360:Mathf.Clamp((available-162)/3,266,360);
+        float DeckHeight(float available)=>game.Floors<3?Mathf.Min(350,available*.46f):
+            Mathf.Clamp(available/(2+MiniRoom.KitchenRatio),276,400);
 
         void Restaurant()
         {
@@ -495,9 +587,13 @@ namespace CosmicKitchen
             float row=DeckHeight(available);
             float crown=detail?Mathf.Min(201,available*.247f):185;
             float keel=detail?Mathf.Min(159,available*.19f):142;
-            float total=row*count+crown+keel+24;
+            bool stack=count>=3;
+            float first=MiniRoom.StoolDeck(row);
+            float rooms=row*(count-1)+first;
+            float total=stack?rooms:rooms+crown+keel+24;
             scroll=Mathf.Clamp(scroll,0,Mathf.Max(0,total-available));
-            float y=162+Mathf.Max(0,(available-total)*.48f)-Mathf.Max(0,total-available)+scroll+Hover;
+            float y=stack?150+Mathf.Min(0,available-rooms)+scroll-crown:
+                162+Mathf.Max(0,(available-total)*.48f)-Mathf.Max(0,total-available)+scroll+Hover;
             BeginShip(y,y+crown+(count-1)*row+row*.185f,crown);
             if(detail && y>226)
             {
@@ -509,6 +605,7 @@ namespace CosmicKitchen
             for (int i=count; i>=1; i--)
             {
                 int f = i;
+                if(f==1)row=first;
 #if !ORBIT_DESKTOP
                 bool visible=y+row>150 && y<bottom;
                 if(floors[f-1].gameObject.activeSelf!=visible)floors[f-1].gameObject.SetActive(visible);
@@ -516,7 +613,7 @@ namespace CosmicKitchen
                 if (y+row>150 && y<bottom)
                 {
                     DrawFloor(f,y,row);
-                    HullEdge(f,y,row);
+                    if(!stack)HullEdge(f,y,row);
                     int captured=f;
                     float top=Mathf.Max(150,y);
                     HitBox(0,top,720,Mathf.Min(y+row,bottom)-top,()=>focus=captured);
@@ -538,42 +635,85 @@ namespace CosmicKitchen
                 Box(711,150+(available-72)*(1-scroll/(total-available)),6,72,Mint,3);
         }
 
+        // The car sits behind the sliding leaves. Riders in the car are
+        // occluded as the leaves close, while waiting actors stay in front.
+        void LiftLayer(int floor,float top,LiftFrame gate,int frame)
+        {
+            // The final slot contains just the moulding, with a transparent opening.
+            bool rim=frame==16;
+            int style=Look(game.floorStyles[floor-1]);
+            float y=gate.y+(rim?0:gate.h*93/344);
+            float w=rim?gate.w:gate.w*112/144,h=rim?gate.h:gate.h*234/344;
+            string asset=rim?"LiftRim":"LiftPanels";
+            float u=rim?roomStyle.liftU:(frame*100+2)/1600f;
+            float v=rim?roomStyle.liftV:(style*204+2)/2040f;
+            float sw=rim?.2f:96/1600f,sh=rim?.5f:200/2040f;
+#if ORBIT_DESKTOP
+            Region(asset,LiftFrame.Center-w/2,top+y,w,h,u,v,sw,sh);
+#else
+            if(!panelFrames[style,frame])
+            {
+                var tex=Texture(asset);
+                var rect=new Rect(u*tex.width,(1-v-sh)*tex.height,sw*tex.width,sh*tex.height);
+                panelFrames[style,frame]=Sprite.Create(tex,rect,Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
+            }
+            if(activeSprites==starSprites.Count)starSprites.Add(new GameObject("LiftPanels").AddComponent<SpriteRenderer>());
+            var sr=starSprites[activeSprites++];
+            sr.enabled=true;
+            sr.sprite=panelFrames[style,frame];
+            sr.transform.SetParent(currentFloor.doorOpen.transform.parent,false);
+            sr.transform.localRotation=Quaternion.identity;
+            sr.flipX=false;
+            sr.sortingOrder=rim?69:68;
+            RestaurantFloor.Fit(sr,LiftFrame.Center,y,w,h);
+#endif
+        }
+#if !ORBIT_DESKTOP
+        readonly Sprite[,] panelFrames=new Sprite[10,17];
+#endif
         void DrawFloor(int f,float y,float h)
         {
             roomStyle=suites[Look(game.floorStyles[f-1])];
             bool kitchen=f==1;
             var layout=new BarLayout(h,true);
             var frame=new RoomFrame(kitchen,false,h,0);
+            var gate=new LiftFrame(h,kitchen);
 #if ORBIT_DESKTOP
             Region(roomStyle.mini,0,y,600,frame.wall,frame.u,frame.v,frame.sw,frame.sh);
-            Region(roomStyle.mini,600,y,120,h,5/6f,0,1/6f,.5f);
-            if(!kitchen)Region(roomStyle.mini,0,y+frame.wall,600,h-frame.wall,0,.5f,5/6f,126/720f);
-            bool open=game.lift.floor==f && game.lift.next==0 && game.lift.stop>0;
-            Region("CabinLift",MiniRoom.LiftX,y+MiniRoom.LiftTop(h),MiniRoom.LiftWidth,MiniRoom.LiftHeight,
-                roomStyle.liftU,roomStyle.liftV+(open?MiniRoom.LiftV:0),MiniRoom.LiftU,MiniRoom.LiftV);
+            Region(roomStyle.mini,600,y,120,h,5/6f,kitchen?1/3f:0,1/6f,1/3f);
+            if(!kitchen)Region(roomStyle.mini,0,y+frame.wall,600,h-frame.wall,0,1/3f,5/6f,126/1080f);
+            bool open=game.lift.IsOpen(f);
+            Region(roomStyle.door,gate.x,y+gate.y,gate.w,gate.h,roomStyle.liftU,roomStyle.DoorV(open),roomStyle.DoorW,roomStyle.DoorH);
 #else
             ShowFloor(f,y,h,false);
 #endif
             if(f==2)PhotoWall(frame,false,y);
-            Box(0,y,720,4,Ink);
-            Badge(13,y+12,64,39,Hex(0xffdda1));
-            Text(13,y+12,64,39,f+"F",23,Ink);
+            Box(0,y,720,4,Hex(0xe3ceaa));
+            Badge(7,y+19,80,52,Cream);
+            Text(7,y+19,80,52,f+"F",30,Ink);
             var lift=game.lift;
-            bool here=lift.floor==f && lift.next==0;
-            float lintel=y+MiniRoom.LiftTop(h);
-            float sign=(y+lintel-40)*.5f;
-            Box(613,sign-2,84,44,Gold,22);
-            Badge(615,sign,80,40,here?Mint:Ink);
-            Text(615,sign,80,40,f+"F",22,here?Ink:Cream);
-            Box(600,lintel-4,110,5,Hex(0x743d29));
-            Box(600,lintel-3,110,3,Hex(0xffdd91));
+            if(lift.IsOpen(f))
+            {
+                bool inside=BoardLift(f,y,gate);
+                int slide=(int)(lift.DoorFraction(tick)*16+.5f);
+                if(slide<16)LiftLayer(f,y,gate,slide);
+                if(inside)LiftLayer(f,y,gate,16);
+            }
+            bool here=lift.LitFloor==f;
+            float lampY=y+gate.y+gate.w*.34f;
+            if(here)
+            {
+                Box(LiftFrame.Center-32,lampY-17,64,34,Tint(1,.77f,.21f,.34f),17);
+                Box(LiftFrame.Center-28,lampY-14,56,28,Hex(0xffe26c),14);
+            }
+            Text(LiftFrame.Center-36,lampY-19,72,38,f+"F",here?23:21,here?Ink:Hex(0xb9c9db));
             if(kitchen)
             {
                 for(int i=0;i<game.chefs;i++)
                 {
-                    float x=302+(i-(game.chefs-1)*.5f)*163;
-                    float size=Mathf.Min(StaffSize(game.CookSkin(i)),h*.43f);
-                    ChefMotion(i,x,y+layout.bar,size);
+                    float x=layout.ChefX(i,game.chefs);
+                    float size=StaffSize(game.CookSkin(i),1.36f,h*.602f);
+                    ChefMotion(i,x,y+layout.PrepLine(size),size);
                     foreach (var g in game.guests)
                     {
                         if(g.chef!=i) continue;
@@ -591,7 +731,10 @@ namespace CosmicKitchen
                 const float s=MiniRoom.TableScale;
                 const float chair=DiningLayout.ChairWidth*s/MiniRoom.HullScale;
                 for(int i=0;i<4;i++)
-                    Furniture(roomStyle,86+144*i-chair/2,y+h*MiniRoom.TableY-156*s,chair,248*s,false);
+                {
+                    Region(roomStyle.furniture,MiniRoom.TableX(i)-160*s,y+MiniRoom.Anchor(h)+78*s,320*s,48*s,20/720f,472/540f,320/720f,48/540f);
+                    Furniture(roomStyle,MiniRoom.TableX(i)-chair/2,y+MiniRoom.Anchor(h)-156*s,chair,248*s,false);
+                }
             }
 #else
             }
@@ -599,12 +742,12 @@ namespace CosmicKitchen
             foreach(var g in game.guests)
             {
                 if(g.floor!=f || g.ride==Ride.Inside || g.phase==Phase.Arriving || g.phase==Phase.Leaving) continue;
-                float x=g.Table*7.2f;
+                float x=MiniRoom.TableX(g.seat);
                 if(kitchen)BarGuest(g,layout,y);
                 else
                 {
                     float size=GuestSize(g.skin);
-                    SeatedMotion(g,x,DiningLayout.SeatedFeet(y+h*MiniRoom.TableY,size,MiniRoom.TableScale),size,false);
+                    SeatedMotion(g,x,DiningLayout.SeatedFeet(y+MiniRoom.Anchor(h),size,MiniRoom.TableScale),size);
                 }
             }
 #if ORBIT_DESKTOP
@@ -612,7 +755,7 @@ namespace CosmicKitchen
             else
                 for(int i=0;i<4;i++)
                 {
-                    float x=86+i*144, table=y+h*MiniRoom.TableY;
+                    float x=MiniRoom.TableX(i), table=y+MiniRoom.Anchor(h);
                     const float s=MiniRoom.TableScale;
                     const float desk=256*s/MiniRoom.HullScale;
                     Furniture(roomStyle,x-desk/2,table+DiningLayout.DeskTop*s,desk,DiningLayout.DeskHeight*s,true);
@@ -622,9 +765,10 @@ namespace CosmicKitchen
             {
                 for(int i=0;i<4;i++)
                 {
-                    float plaqueX=31+i*144,plaqueY=y+h*MiniRoom.TableY+DiningLayout.NumberY*MiniRoom.TableScale;
-                    Badge(plaqueX,plaqueY,31,23,Ink);
-                    Text(plaqueX,plaqueY,31,23,"0"+(i+1),14,Gold);
+                    float plaqueX=MiniRoom.TableX(i)-24,plaqueY=y+MiniRoom.Anchor(h)+DiningLayout.NumberY*MiniRoom.TableScale;
+                    Box(plaqueX-2,plaqueY-2,52,31,Gold,12);
+                    Box(plaqueX,plaqueY,48,27,Ink,10);
+                    Text(plaqueX,plaqueY,48,27,"0"+(i+1),19,Hex(0xffe5a2));
                 }
             }
             foreach(var g in game.guests)
@@ -633,23 +777,24 @@ namespace CosmicKitchen
                 float x=g.x*7.2f;
                 if(g.phase==Phase.Arriving || g.phase==Phase.Leaving)
                 {
-                    if(kitchen && g.level==1)
+                    if(g.level==f)
                     {
                         // Blend from the lift to the painted seat without changing simulation distances.
                         float approach=Mathf.Clamp((Diner.Door-g.x)/(Diner.Door-g.Table),0,1);
-                        x+=(layout.X(g.seat)-g.Table*7.2f)*approach;
+                        x+=((kitchen?layout.X(g.seat):MiniRoom.TableX(g.seat))-g.Table*7.2f)*approach;
                     }
-                    GuestTravel(g,x,y+h*.95f,GuestSize(g.skin));
+                    gate.Place(g,h*.95f,DeckSize(g,gate),tick,ref x,out float walkingSize,out float feet);
+                    GuestTravel(g,x,y+feet,walkingSize);
                     continue;
                 }
                 if(g.phase==Phase.Eating)
                 {
-                    if(!kitchen)ServedMeal(g,g.Table*7.2f,y+h*MiniRoom.TableY+DiningLayout.Surface*MiniRoom.TableScale-26,44,34);
+                    if(!kitchen)ServedMeal(g,MiniRoom.TableX(g.seat),y+MiniRoom.Anchor(h)+DiningLayout.Surface*MiniRoom.TableScale-26,44,34);
                     continue;
                 }
                 float by=y+h*(kitchen?.45f:.12f);
                 if(kitchen) x=layout.X(g.seat)+67;
-                else if(g.seat==0) x+=38;
+                else x=MiniRoom.TableX(g.seat)+(g.seat==0?32:0);
                 Badge(x-36,by,72,57,Cream);
                 if(g.phase==Phase.Calling) Text(x-40,by,80,55,"点餐",21,Ink);
                 else Image(game.dishes[g.dish].icon,x,by+3,51,40);
@@ -661,15 +806,20 @@ namespace CosmicKitchen
             {
                 if(w.floor!=f || w.ride==Ride.Inside) continue;
                 float x=w.x*7.2f;
-                float size=StaffSize(w.skin);
-                float feet=y+h*.96f;
+
                 Customer job=null;
                 if(w.job!=0)
                     foreach(var g in game.guests)
                         if(g.id==w.job) { job=g; break; }
-                ServerMotion(w,job,x,feet,size);
+                if(job!=null && job.level==f && !kitchen){
+                    float remaining=Math.Abs(w.x-job.Table-8);
+                    x+=(MiniRoom.TableX(job.seat)-job.Table*7.2f)*Mathf.Clamp(1-remaining/16,0,1);
+                }
+                gate.Place(w,h*(kitchen?.864f:.96f),DeckSize(w,gate),tick,ref x,out float size,out float feet);
+                ServerMotion(w,job,x,y+feet,size);
             }
-            Box(0,y+h-5,720,5,Ink);
+            Box(0,y+h-9,720,9,Hex(0xf2e1bf));
+            Box(0,y+h-11,720,2,Hex(0xfff8db));
             if(f>game.Open)
             {
                 Box(0,y,720,h,Tint(.04f,.04f,.15f,.68f));

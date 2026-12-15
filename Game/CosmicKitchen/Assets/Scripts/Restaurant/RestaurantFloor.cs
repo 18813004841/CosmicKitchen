@@ -11,13 +11,14 @@ namespace CosmicKitchen
         public Sprite[] closeStools;
         public Sprite stool;
         [System.NonSerialized] public float top;
-        // Older prefabs were authored with the dining anchors at 68% of a 310-unit floor.
-        [SerializeField] float diningAnchor=.68f;
+        // Authoring anchors match the nested table instances in both floor prefabs.
+        [SerializeField] float authoredHeight=MiniRoom.DesignRow;
+        public static float PrefabHeight(bool kitchen)=>kitchen?MiniRoom.StoolDeck(MiniRoom.DesignRow):MiniRoom.DesignRow;
         float lastHeight,lastWallStart;
         bool lastMode,lastPhotoWall;
         public Vector3 SeatOffset(int i)=>tables[i].Offset+tables[i].seat.localPosition;
         int styleId=-1;
-        Sprite paintedRoom,paintedWall,windowCrop,hallFloor,miniFloor;
+        Sprite paintedRoom,paintedWall,windowCrop,hallFloor,miniFloor,deckBar,barEdge;
         SpriteRenderer flooring;
         void OnDestroy()
         {
@@ -38,7 +39,8 @@ namespace CosmicKitchen
             doorOpen.sortingOrder=door.sortingOrder+1;
             if(kitchen)
             {
-                lip.sprite=art[1];
+                barEdge=lip.sprite=art[1];
+                deckBar=art[5];
                 rim.sprite=art[2];
                 int order=scene.HasBackrest(id)?50:33;
                 foreach(var table in tables)
@@ -66,8 +68,10 @@ namespace CosmicKitchen
         }
         void Awake()
         {
+            var bar=new BarLayout(MiniRoom.StoolDeck(authoredHeight),true);
             for(int i=0;i<tables.Length;i++)
-                tables[i].RememberOverview(new Vector3(kitchen?123+180*i:86+144*i,-310*(kitchen?.82f:diningAnchor),0)*.01f);
+                tables[i].RememberOverview(new Vector3(kitchen?bar.X(i):MiniRoom.TableX(i),
+                    kitchen?-bar.Hip:-MiniRoom.Anchor(authoredHeight),0)*.01f,authoredHeight);
         }
 
         public static void Fit(SpriteRenderer sr,float x,float y,float w,float h)
@@ -95,9 +99,11 @@ namespace CosmicKitchen
         {
             var room=new BarLayout(h,!detail);
             counter.enabled=false;
-            lip.enabled=rim.enabled=true;
-            Fit(lip,room.width*.5f,room.bar,room.width,room.Edge+1);
-            Fit(rim,room.width*.5f,room.bar+room.Edge,room.width,room.depth-room.Edge+1);
+            lip.enabled=true;
+            rim.enabled=detail;
+            lip.sprite=detail?barEdge:deckBar;
+            Fit(lip,room.width*.5f,room.bar,room.width,detail?room.Edge+1:room.depth);
+            if(detail)Fit(rim,room.width*.5f,room.bar+room.Edge,room.width,room.depth-room.Edge+1);
             for(int i=0;i<tables.Length;i++)tables[i].PlaceStool(room,i);
         }
         public void Layout(float y,float h,bool detail,float wallStart=0,bool photoWall=false)
@@ -113,58 +119,31 @@ namespace CosmicKitchen
             overview.enabled=!detail;
             door.enabled=!detail;
             detailWall.enabled=detail;
-            if(themed)
+            if(!detail)
             {
-                overview.sprite=paintedRoom;
-                Fit(overview,660,0,120,h);
-            }
-            else
-            {
-                Fit(overview,300,0,600.5f,h);
-            }
-            if(themed)
-            {
-                float center=MiniRoom.LiftX+MiniRoom.LiftWidth*.5f;
-                Fit(door,center,MiniRoom.LiftTop(h),MiniRoom.LiftWidth,MiniRoom.LiftHeight);
-                Fit(doorOpen,center,MiniRoom.LiftTop(h),MiniRoom.LiftWidth,MiniRoom.LiftHeight);
-            }
-            else if(!detail)
-            {
-                Fit(door,660,0,120.5f,h);
-                Fit(doorOpen,651,h*.40f,36,h*.35f);
+                if(themed)overview.sprite=paintedRoom;
+                Fit(overview,themed?660:360,0,themed?120:720,h);
+                door.sortingOrder=overview.sortingOrder+1;
+                var gate=new LiftFrame(h,kitchen);
+                Fit(door,LiftFrame.Center,gate.y,gate.w,gate.h);
+                Fit(doorOpen,LiftFrame.Center,gate.y,gate.w,gate.h);
             }
             float s=Mathf.Clamp(h/1280,.81f,1.14f);
             if(paintedRoom!=null)LayoutWall(h,detail,wallStart,photoWall);
             if(kitchen && paintedRoom!=null)LayoutBar(h,detail);
             else if(kitchen)
             {
-                // The editor prefab still uses its original pre-sliced sprites.
-                counter.enabled=false;
-                rim.enabled=lip.enabled=true;
-                float depth=Mathf.Min((h-112)*.43f,515);
-                float bar=h-112-depth;
-                Fit(detailWall,360,wallStart,720,bar+1-wallStart);
-                Fit(lip,360,bar,720,depth*.235f+1);
-                Fit(rim,360,bar+depth*.235f,720,depth*.031f+1);
-                if(!detail)
-                {
-                    Fit(lip,300,h*MiniRoom.Bar,600,h*(.59f-MiniRoom.Bar)+1);
-                    Fit(rim,300,h*.59f,600,h*(MiniRoom.Seats-.59f)+1);
-                }
-                for(int i=0;i<3;i++)
-                {
-                    tables[i].chair.enabled=true;
-                    tables[i].chair.sprite=closeStools[i];
-                    tables[i].Place(detail?120+i*240:123+i*180,detail?bar+depth*.266f:h*.82f,
-                        1,detail?depth*.734f+1:h,detail,true);
-                }
+                rim.enabled=lip.enabled=false;
+                counter.enabled=true;
+                var bar=new BarLayout(h,true);
+                Fit(counter,300,bar.bar,600,bar.depth);
+                for(int i=0;i<tables.Length;i++)tables[i].PlaceStool(bar,i);
             }
             else
             {
-                if(!detail && !Application.isPlaying)diningAnchor=MiniRoom.TableY;
-                if(paintedRoom==null)Fit(detailWall,360,wallStart,720,h-wallStart);
+                if(paintedRoom==null && detail)Fit(detailWall,360,wallStart,720,h-wallStart);
                 for(int i=0;i<4;i++)
-                    tables[i].Place(detail?174+i%2*324:86+i*144,detail?h*(i<2?.455f:.763f):h*MiniRoom.TableY,s,h,detail,false);
+                    tables[i].Place(detail?174+i%2*324:MiniRoom.TableX(i),detail?h*(i<2?.455f:.763f):MiniRoom.Anchor(h),s,h,detail,false);
             }
         }
     }

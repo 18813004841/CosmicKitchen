@@ -57,9 +57,14 @@ const props={
 const svg=(w,h,body,scale)=>Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+Math.round(w*scale)+'" height="'+Math.round(h*scale)+'" viewBox="0 0 '+w+' '+h+'">'+body+'</svg>');
 const round=x=>Math.round(x*10000)/10000;
 const pairs=a=>a.join(' ');
+// --guests refreshes the diner artwork without regenerating staff or animation keys.
+const guestsOnly=process.argv.includes('--guests');
+const previous=guestsOnly?JSON.parse(fs.readFileSync(out+'Cast.json')).rigs:null;
 const rigs=[];
 for(const role of ['Guest','Waiter','Chef','Bar'])for(let i=0;i<(role==='Chef'?3:5);i++){
  const id=role+skins[i],dir='Assets/KitchenRigs/'+id+'/';
+ const diner=role==='Guest'||role==='Bar';
+ if(guestsOnly&&!diner){rigs.push(previous.find(r=>r.id===id));continue;}
  fs.mkdirSync(dir,{recursive:true});
  const regions=[];
  if(!process.argv.includes('--pack')){
@@ -69,6 +74,13 @@ for(const role of ['Guest','Waiter','Chef','Bar'])for(let i=0;i<(role==='Chef'?3
  const height=back?334:200,unit=back?2:2.56;
  const src=back?art+'BarGuests.png':art+'Restaurant/'+(server||chef?'Staff/':'Guests/')+role+'_'+skins[i]+'/South.png';
  const raw=await sharp(src).resize(back?2000:512).ensureAlpha().png().toBuffer();
+ // Keep the authored 200-unit skeleton and crop bounds. Rasterize the high
+ // contrast face, crown and front torso against the original art at 2x.
+ // The rear painting is sampled directly from its native 2172px source.
+ const detail=diner?await sharp(src).resize({width:back?4000:1024,kernel:'lanczos3'})
+   .sharpen({sigma:1.45,m1:.22,m2:1.6,x1:4,y2:13,y3:10})
+   .ensureAlpha().raw().toBuffer({resolveWithObject:true}):null;
+ const detailed=name=>diner&&(name==='head'||name==='crown'||!back&&name==='body');
  const bones=[],slots=[],attachments={},animations={},at={};
  function bone(name,parent,x,y){
    at[name]=[x,y]; const [px,py]=at[parent]||[x,y];
@@ -88,13 +100,14 @@ for(const role of ['Guest','Waiter','Chef','Bar'])for(let i=0;i<(role==='Chef'?3
  const neckline='M'+jaw+'V'+height+end;
  async function part(name,image,x,y,w,h){
    const input=await image.png().toBuffer();
-   fs.writeFileSync(dir+name+'.png',input);
+   if(!guestsOnly||detailed(name))fs.writeFileSync(dir+name+'.png',input);
 
    slots.push({name,bone:name,attachment:name});
    attachments[name]={[name]:{x:round(x-at[name][0]),y:round(at[name][1]-y),width:round(w),height:round(h)}};
  }
  async function cut(name,path,holes=[],margin=1.4){
-   const mask=svg(back?1000:200,height,'<g fill="white" stroke="white" stroke-width="'+(margin*2)+'"><path d="'+path+'"/></g>'+holes.map(d=>'<path fill="black" stroke="black" stroke-width="0.6" d="'+d+'"/>').join(''),unit);
+   const maskAt=scale=>svg(back?1000:200,height,'<g fill="white" stroke="white" stroke-width="'+(margin*2)+'"><path d="'+path+'"/></g>'+holes.map(d=>'<path fill="black" stroke="black" stroke-width="0.6" d="'+d+'"/>').join(''),scale);
+   const mask=maskAt(unit);
    const alpha=await sharp(mask).flatten({background:'black'}).greyscale().raw().toBuffer();
    const {data,info}=await sharp(raw).raw().toBuffer({resolveWithObject:true});
    let x0=info.width,x1=0,y0=info.height,y1=0;
@@ -126,7 +139,27 @@ for(const role of ['Guest','Waiter','Chef','Bar'])for(let i=0;i<(role==='Chef'?3
    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(data[(y*info.width+x)*4+3]>90)solid++;
    if(solid<70)throw Error('Empty layer '+id+'/'+name);
    const width=x1-x0+1,heightPx=y1-y0+1;
-   await part(name,sharp(data,{raw:info}).extract({left:x0,top:y0,width,height:heightPx}),(x0+width/2)/unit,(y0+heightPx/2)/unit,width/unit,heightPx/unit);
+   let image=sharp(data,{raw:info}).extract({left:x0,top:y0,width,height:heightPx});
+   if(detailed(name)){
+     // Re-evaluate the vector seams at subpixel positions. Reuse the original
+     // connected-component test to exclude adjacent diners from each crop.
+     const crop={left:2*x0,top:2*y0,width:2*width,height:2*heightPx};
+     const coverage=await sharp(maskAt(2*unit)).extract(crop).flatten({background:'black'}).greyscale().raw().toBuffer();
+     const rgba=await sharp(detail.data,{raw:detail.info}).extract(crop).raw().toBuffer();
+     for(let y=0,p=0;y<crop.height;y++)for(let x=0;x<crop.width;x++,p++){
+       const keep=data[4*((y0+(y>>1))*info.width+x0+(x>>1))+3];
+       let opacity=keep?coverage[p]:0;
+       if(name==='body'){
+         // Continue the original fabric under the sleeve cut. Without this
+         // overlap, rotating a sleeve exposes the background at the armpit.
+         const inner=p+(x<crop.width/2?1:-1)*Math.round(unit*12);
+         opacity=Math.max(opacity,coverage[inner]);
+       }
+       rgba[4*p+3]=Math.round(rgba[4*p+3]*opacity/255);
+     }
+     image=sharp(rgba,{raw:{width:crop.width,height:crop.height,channels:4}});
+   }
+   await part(name,image,(x0+width/2)/unit,(y0+heightPx/2)/unit,width/unit,heightPx/unit);
  }
 
  if(!back)for(const k of [0,1]){
@@ -419,9 +452,9 @@ for(const role of ['Guest','Waiter','Chef','Bar'])for(let i=0;i<(role==='Chef'?3
    clip('Sit',.4);clip('Call',1.2);clip('Eat',1.75,back?[]:['Spoon']);clip('Impatient',1,back?[]:['Fume']);
    if(!back){clip('Happy',.55,['Heart']);clip('Angry',.55,['Fume']);}
  }
- fs.writeFileSync(dir+'source.json',JSON.stringify({skeleton:{spine:'3.8.99',images:'./'},bones,slots,skins:[{name:'default',attachments}],animations}));
+ if(!guestsOnly)fs.writeFileSync(dir+'source.json',JSON.stringify({skeleton:{spine:'3.8.99',images:'./'},bones,slots,skins:[{name:'default',attachments}],animations}));
  }
- execFileSync(process.execPath,['Tools/KitchenRig.mjs',id,'--model-only']);
+ if(!guestsOnly)execFileSync(process.execPath,['Tools/KitchenRig.mjs',id,'--model-only']);
  const model=JSON.parse(fs.readFileSync(dir+'model.rig.json'));
  const {bones}=model;
  if(role==="Chef"||role==="Waiter")await portrait(sharp,fs,dir,model,out+id+"Idle.png");
@@ -431,12 +464,13 @@ for(const role of ['Guest','Waiter','Chef','Bar'])for(let i=0;i<(role==='Chef'?3
    regions.push({name:p.name,input,width,height});
  }
  const index=n=>bones.findIndex(b=>b.name===n);
- let x=4,y=4,row=0;
+ const pad=role==='Bar'?3:4;
+ let x=pad,y=pad,row=0;
  for(const region of regions.sort((a,b)=>b.height-a.height)){
    if(region.width>1016)throw Error('Attachment too wide '+id);
-   if(x+region.width+4>1024){x=4;y+=row+8;row=0}
-   if(y+region.height+4>1024)throw Error('atlas overflow '+id);
-   region.left=x;region.top=y;x+=region.width+8;row=Math.max(row,region.height);
+   if(x+region.width+pad>1024){x=pad;y+=row+2*pad;row=0}
+   if(y+region.height+pad>1024)throw Error('atlas overflow '+id);
+   region.left=x;region.top=y;x+=region.width+2*pad;row=Math.max(row,region.height);
  }
  await sharp({create:{width:1024,height:1024,channels:4,background:'#00000000'}})
    .composite(regions.map(({input,left,top})=>({input,left,top}))).png().toFile(out+id+'.png');

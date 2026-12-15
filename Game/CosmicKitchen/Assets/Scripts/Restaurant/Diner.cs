@@ -34,6 +34,11 @@ namespace CosmicKitchen
         public float stride;
         public int facing;
         public Ride ride;
+        // Per rider: a second arrival can extend the stop without restarting
+        // the stride of a passenger who is already in the car.
+        [System.Runtime.Serialization.OptionalField] public float boardingLeft;
+        // Only a completed ride starts the short walk out of the car.
+        [NonSerialized] public float exitLeft;
         public bool Walk(int level, float end, float dt)
         {
             if (ride != Ride.Walking) return false;
@@ -75,17 +80,21 @@ namespace CosmicKitchen
         public int roomFacing;
         // The close view folds four table positions into two columns.
         public float RoomX=>641-305*aisle-10*Math.Min(1,row);
+        public float RoomY=>.404f+.13f*Math.Min(1,row)+.304f*Math.Max(0,row-1);
+        [NonSerialized] public float roomStepX,roomStepY;
         public bool Approach(int level,float end,float dt,float targetAisle=0,float targetRow=0)
         {
             if (ride!=Ride.Walking) return false;
             if (level!=floor) { targetAisle=0; targetRow=0; }
             float remaining=Math.Abs((level==floor?end:Diner.Door)-x);
             float t=remaining<=dt*42 ? 1 : dt*42/remaining;
-            float before=RoomX;
+            float before=RoomX,previousY=RoomY;
             float delta=targetAisle-aisle;
             aisle+=delta*t;
             row+=(targetRow-row)*t;
-            roomFacing=Math.Sign(RoomX-before);
+            roomStepX=RoomX-before;
+            roomStepY=RoomY-previousY;
+            roomFacing=Math.Sign(roomStepX);
             return Walk(level,end,dt);
         }
         public bool Interact(float dt)
@@ -104,56 +113,86 @@ namespace CosmicKitchen
         public float progress, stop;
         public string last = "1F";
         public string trip = "";
+        // Only travel accelerates when more floors open. Door movement and
+        // boarding always run on the simulation clock, in seconds.
+        public const float ExitTime=.2f;
+        public const float Slide=.35f, Dwell=.75f, StopLength=Slide+Dwell+Slide;
+        public float DoorFraction(float elapsed)
+        {
+            float left=Math.Max(0,stop-elapsed);
+            float t=Math.Max(0,Math.Min(1,Math.Min(left,StopLength-left)/Slide));
+            return t*t*(3-2*t);
+        }
+        public int LitFloor => next!=0 && progress>=.5f ? next : floor;
+        public bool IsOpen(int level) => floor==level && next==0 && stop>0;
         public float Position => next == 0 ? floor : floor + (next - floor) * progress;
 
         // Commit to one adjacent floor at a time. A reversing pickup is served
         // only when no destination or hall call remains farther ahead.
-        public void Tick(float dt, List<Person> traffic)
+        public void Tick(float dt, List<Person> traffic,float travelSpeed=1)
         {
             if (next != 0)
             {
-                progress += dt / .85f;
+                progress += dt*travelSpeed / .85f;
                 if (progress < 1) return;
                 floor = next;
                 progress = 0;
                 next = 0;
             }
-            bool ahead = false, behind = false;
-            int exits = 0, entries = 0;
-            foreach (var p in traffic)
+            stop=Math.Max(0,stop-dt);
+            if(stop<.0001f)stop=0;
+            bool ahead=false,behind=false,unload=false,up=false,down=false;
+            foreach(var p in traffic)
             {
-                if (p.ride == Ride.Walking) continue;
-                if (p.ride == Ride.Inside && p.target == floor)
+                if(p.exitLeft>0)p.exitLeft=Math.Max(0,p.exitLeft-dt);
+                if(p.ride==Ride.Walking)continue;
+                if(p.ride==Ride.Inside)
                 {
-                    trip = $"{p.floor}F → {floor}F";
-                    p.floor = floor;
-                    p.facing = 0;
-                    p.ride = Ride.Walking;
-                    exits++;
-                    continue;
+                    p.boardingLeft=Math.Max(0,p.boardingLeft-dt);
+                    if(p.target==floor){unload=true;continue;}
                 }
-                int delta = ((p.ride == Ride.Inside ? p.target : p.floor) - floor) * direction;
-                if (delta > 0) ahead = true;
-                if (delta < 0) behind = true;
-                if (delta == 0)
+                int delta=(p.ride==Ride.Inside?p.target:p.floor)-floor;
+                if(delta==0)
                 {
-                    if ((p.target - floor) * direction > 0) ahead = true;
-                    else behind = true;
+                    delta=p.target-floor;
+                    if(delta>0)up=true;
+                    if(delta<0)down=true;
                 }
+                if(delta*direction>0)ahead=true;
+                if(delta*direction<0)behind=true;
             }
-            if (!ahead && behind) direction *= -1;
-            foreach (var p in traffic)
+            if(!ahead && behind)direction*=-1;
+            if(unload || (direction>0?up:down))
             {
-                if (p.ride != Ride.Waiting || p.floor != floor || (p.target - floor) * direction <= 0) continue;
-                p.ride = Ride.Inside;
-                entries++;
+                // Mirror the remaining slide when a late rider calls during
+                // closing. Reversing here preserves the gap between the leaves.
+                if(stop<Slide-.0001f)stop=StopLength-stop;
+                if(stop>Dwell+Slide+.0001f)return;
+
+                int exits=0,entries=0;
+                foreach(var p in traffic)
+                {
+                    if(p.ride==Ride.Inside && p.target==floor)
+                    {
+                        trip=$"{p.floor}F → {floor}F";
+                        p.floor=floor;
+                        p.facing=0;
+                        p.boardingLeft=0;
+                        p.exitLeft=ExitTime;
+                        p.ride=Ride.Walking;
+                        exits++;
+                    }
+                    else if(p.ride==Ride.Waiting && p.floor==floor && (p.target-floor)*direction>0)
+                    {
+                        p.exitLeft=0;
+                        p.boardingLeft=Dwell;
+                        p.ride=Ride.Inside;
+                        entries++;
+                    }
+                }
+                last=$"{floor}F  进 {entries}  出 {exits}";
+                stop=Dwell+Slide;
             }
-            if (entries + exits > 0)
-            {
-                last = $"{floor}F  进 {entries}  出 {exits}";
-                stop = .7f;
-            }
-            stop = Math.Max(0, stop - dt);
             if (stop == 0 && (ahead || behind)) next = floor + direction;
         }
     }
@@ -189,6 +228,7 @@ namespace CosmicKitchen
         [NonSerialized] public Food[] foods;
         [NonSerialized] List<Person> traffic;
         public int Floors => Math.Min(10, 1 + level / 5);
+        public float LiftSpeed=>1+.20f*Math.Max(0,Open-2);
         public int Open => staff.Count == 0 ? 1 : Floors;
         public int Known
         {
@@ -377,6 +417,12 @@ namespace CosmicKitchen
                 if(!card.chef)staff.Add(new Server{skin=card.skin});
                 return true;
             }
+            Unassign(card);
+            return true;
+        }
+        void Unassign(Employee card)
+        {
+            if(card.chef)kitchenTeam=null;
             int slot=card.slot;
             if(card.chef)
             {
@@ -397,7 +443,6 @@ namespace CosmicKitchen
             }
             foreach(var other in roster)if(other.chef==card.chef && other.slot>slot)other.slot--;
             card.slot=-1;
-            return true;
         }
 
         public string Requirement(int i)
@@ -770,7 +815,7 @@ namespace CosmicKitchen
             traffic.AddRange(guests);
             traffic.AddRange(staff);
             // Faster lift drive with each extension keeps far tables viable.
-            lift.Tick(dt*(1+.20f*Math.Max(0,Open-2)), traffic);
+            lift.Tick(dt,traffic,LiftSpeed);
         }
     }
 }

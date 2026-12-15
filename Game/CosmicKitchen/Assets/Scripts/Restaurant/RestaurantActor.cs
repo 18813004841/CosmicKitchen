@@ -20,7 +20,8 @@ namespace CosmicKitchen
         Vector3[] previous,scales;
         Quaternion[] rotations;
         float transition;
-        Transform body,head;
+        Transform body,head,leftFoot,rightFoot;
+        Vector3[] guestRest;
         SpriteRenderer face;
         void SetExpression(Sprite sprite)
         {
@@ -49,7 +50,11 @@ namespace CosmicKitchen
             {
                 if(bone.name=="body")body=bone;
                 if(bone.name=="head")head=bone;
+                if(bone.name=="foot0")leftFoot=bone;
+                if(bone.name=="foot1")rightFoot=bone;
             }
+            if(player.GetClip("Happy") && player.GetClip("Walk"))
+                guestRest=System.Array.ConvertAll(bones,b=>b.localPosition);
             previous=new Vector3[bones.Length];
             rotations=new Quaternion[bones.Length];
             scales=new Vector3[bones.Length];
@@ -75,7 +80,23 @@ namespace CosmicKitchen
             phase=Mathf.Clamp01(time);
             clip.SampleAnimation(gameObject,phase*clip.length);
             // SampleAnimation restores the rest transforms before each correction.
-            if(next=="Walk" && body)body.localRotation*=Quaternion.Euler(0,0,-4);
+            if(next=="Walk" && guestRest!=null)
+            {
+                for(int i=1;i<bones.Length;i++)
+                {
+                    var bone=bones[i];
+                    if(bone==head)continue;
+                    float swing=RestaurantMainScene.GuestSwing;
+                    float rotation=bone==body?RestaurantMainScene.GuestSway:swing;
+                    bone.localRotation=Quaternion.Slerp(Quaternion.identity,bone.localRotation,rotation);
+                    var p=bone.localPosition;
+                    p.x=Mathf.Lerp(guestRest[i].x,p.x,swing);
+                    if(bone==body)p.y=Mathf.Lerp(guestRest[i].y,p.y,rotation);
+                    if(bone==leftFoot||bone==rightFoot)p.y+=RestaurantMainScene.GuestFootInset*.01f;
+                    bone.localPosition=p;
+                }
+            }
+            else if(next=="Walk" && body)body.localRotation*=Quaternion.Euler(0,0,-4);
             if(head && RestaurantMainScene.FacesTray(next))
             {
                 head.localPosition+=Vector3.left*.04f;

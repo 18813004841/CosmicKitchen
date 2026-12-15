@@ -14,6 +14,23 @@
 | 服务员 | 5 | 待机、走路、记单、取餐、端餐走路、端餐等待、递餐 |
 | 上岗厨师 | 3 | 待机、切配、翻炒、颠锅、装盘、出餐 |
 
+## 独立角色图鉴
+
+打开 `Assets/Scenes/CharacterGallery.scene` 并播放。用滚轮或拖动浏览，顶部可逐组跳转，空格暂停或继续。点击展示项放大并从头播放，再次点击或按 Esc 返回。图鉴不加载经营存档，不进入正式启动流程。
+
+- 顶部的“体型对比”分为员工、顾客与伙伴、怪物、首领四组。各组按体型从小到大排列，脚下的横线是地面，两侧短刻度表示标准体型。点人物跳到对应动作组，点工具栏的“体型对比”返回顶部。
+- 角色列表读取 `RestaurantConfig/Expedition.json` 的 units。英雄按游戏立绘匹配岗位骨骼，无对应骨骼的岗位用 StarStaff 展示。怪物和首领并排展示战斗卡和全身立绘。卡框、文字及翻牌效果保持统一尺寸。
+- 角色预制体使用项目原有的 Kitchen Rig 烘焙流程，放在 `Assets/KitchenRigs` 下，名称保持唯一。进入播放时扫描带 Animation 的预制体并枚举片段，新增动作无需改场景。Guest 和 Bar 按名称后缀配对，其他独立骨骼按预制体分组。
+- 若单独打包图鉴，GalleryBuild 会把预制体引用写入构建中的场景副本。正式版 OrbitBuild 仍只打包原来的两个场景。
+
+## 调整体型
+
+修改 `Assets/Configs/Resources/RestaurantConfig/Expedition.json` 后重新播放场景，无需重做切片。
+
+- 员工、怪物和首领在各自的 `units` 条目中填写 `bodyScale`。1.00 是标准体型，0.80 表示缩小到 80%，1.22 表示放大到 122%。新角色省略该字段时显示为 100%。
+- 顾客和独立骨骼在 `rigScales` 中按预制体名设置。顾客正背面共用 `Guest` 开头的键，例如 `GuestLuma` 和 `BarLuma` 均读取 `GuestLuma`。独立骨骼缺省比例也是 100%。
+- 图鉴按同一站姿基准等比缩放身体和道具。行走、端盘等图集以 94% 高度为脚底，骨骼以待机片段确定脚底和缩放。餐厅使用同一份体型配置。总览按最高员工给全体预留空间，进出电梯时仍会按舱门宽度调整。
+
 ## 修改单个角色
 
 1. 进入 Game/CosmicKitchen。使用 Node.js 24，打包还需要 sharp，支持用 SHARP_PATH 指定本机模块目录。
@@ -53,5 +70,56 @@ Tools/RestingArms.mjs 保存长嘴鸟、绿叶、蓝水晶、月牙和蓝色独�
 | 金金 | 蓝色独眼 | ChefJinjin | 12 | — |
 | 波波 | 绿叶 | WaiterYan | — | 6 |
 | 顾姨 | 蓝水晶 | WaiterBobo | — | 8 |
+| 墨团 | 六触手章鱼 | WaiterAuntGu | — | 9 |
+| 绒球 | 四耳兔 | WaiterJinjin | — | 7 |
+| 桃羽 | 长嘴鸟 | WaiterLuma | — | 5 |
 
 Windows 预览支持 --idle-cast Library，生成 IdleCast.png。由上到下依次为厨师、服务员、端盘等待、正面顾客和背面顾客。
+
+## 三向行走
+
+普通行走和角色展示场景按配置中的 `unit.id` 查找 `Assets/Art/Resources/CrewWalk/<id>/` 下的 Right、Front 和 Back 三张 PNG。只为向右侧走出图，向左时水平镜像。缺图沿用原动作。新增角色按此目录约定提供图集即可，不用修改角色列表。
+
+每张运行时图集为 2048 × 768，按 8 列 3 行从左上角起逐行读取，无间隔。展示场景按 25 帧每秒循环，餐厅行走按角色移动进度取帧。侧走的支撑点按鞋底轮廓与俯仰角校正。切换方向使用同一动作相位。
+
+在 Game/CosmicKitchen 目录下运行以下命令。生成工具依赖 Node.js 和 sharp，制作时使用 sharp 0.35.6。
+
+```powershell
+node Tools/WalkCycle/bake.cjs
+node Tools/WalkCycle/verify.cjs
+node Tools/WalkCycle/bake.cjs --preview
+```
+
+首条命令也可追加角色 ID 只重建相应角色。露玛沿用仓库根目录下的 `LumaWalk/v4/Frames`。其余四人共用该目录的 `rig.cjs` 步态函数，正背面服装和头部来自 Restaurant/Staff，右侧身素材和生成提示词在 Tools/WalkCycle 下。检查命令会核对运行时尺寸、透明边距、肢体连接及侧走落地高度。
+
+原尺寸切片、图集、动图及离线预览写到仓库根目录下的 `CrewWalk`。要单独更新交互预览可运行 `node Tools/WalkCycle/bake.cjs --viewer`。
+
+## 服务动作
+
+服务动作沿用同一角色目录和图集规格。Order 用点单本和铅笔记录。Pickup 双手下探取餐，Serve 迈步前倾送餐。CarryRight、CarryFront、CarryBack 分别负责横向、走近和走远的端盘移动，侧身向左时只镜像人物与托盘。图鉴每项独立显示，游戏内点单、取餐和上菜沿用 0.45 秒交互时长，端盘跟随步幅。Idle 和 Hold 有独立图集时按 2.4 秒一轮播放，其他角色保留原有待机和等候动作。
+
+菜品单独绘制。每次重新生成时，`service.cjs` 用同一个托盘位置计算手腕和 `CrewWalk/TrayMotion.json` 的菜品坐标。每帧的 x、y 是 512 像素原图中相对于左上角的菜品中心，size 为显示边长。取餐时显示菜品，上菜交接后隐藏。背面端盘将菜品放在角色后面。Windows 预览和引擎都读取同一份坐标。
+
+在 Game/CosmicKitchen 下运行以下命令，原尺寸图集、透明单帧和预览输出到仓库根目录的 `CrewService`。重建前需保留 `LumaWalk/Source` 及前述步态函数和角色原图。
+
+```powershell
+node Tools/WalkCycle/bake-service.cjs
+node Tools/WalkCycle/verify-service.cjs
+node Tools/WalkCycle/bake-service.cjs --preview
+node Tools/WalkCycle/bake-service.cjs --viewer
+```
+
+检查覆盖每帧和图集的像素一致性、透明边缘、肢体连通性、支撑脚接地和端盘坐标。修改公用托盘轨迹后需重建全部角色。
+
+### 墨团、绒球和桃羽
+
+运行时沿用配置里的 Motuan、Rongqiu、Taoyu 三个 ID。原画名称中的后缀与角色 ID 不同。不要把三套动作放进 AuntGu、Jinjin、Luma 的目录。角色图鉴按当前配置将服务动作放到各自的英雄分组。
+
+`waiters.cjs` 读取角色正背面原画、右侧身部件 `WaiterProfiles.png` 以及共用的步态和托盘轨迹。每人输出 11 张图集，含待机、三向行走、点单、取餐、三向端盘、等候和上菜。以下命令从 Game/CosmicKitchen 运行，单帧和预览会写到仓库根目录下的 `WaiterTrio`。
+
+```powershell
+node Tools/WalkCycle/bake-service.cjs --waiters
+node Tools/WalkCycle/verify-service.cjs --waiters
+node Tools/WalkCycle/bake-service.cjs --waiters --preview
+node Tools/WalkCycle/bake-service.cjs --waiters --viewer
+```

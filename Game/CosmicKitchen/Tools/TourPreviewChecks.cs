@@ -137,7 +137,7 @@ namespace CosmicKitchen
             Shot("WallIceEntry");
             Click(238,201);
             Assert(page==0,"no photo on the lintel");
-            Click(187,294);
+            Click(187,230);
             Assert(page==AlbumPage&&photo==0,"first ice photo on the glass");
             ClosePage();ClosePage();
             height=1280;game.floorStyles[1]=0;
@@ -146,11 +146,11 @@ namespace CosmicKitchen
                 Shot("Wall"+stage);
                 int stops=stage/5;
                 Assert(VisitedStops==stops,"wall progress");
-                Click(360,stage==4?488:324);
+                Click(360,stage==4?488:276);
                 Assert(page==0,stage==4?"no gift prints before first stop":"clear view between photos");
                 if(stops>0){
-                    if(stops==7)Click(187,282);
-                    else Click(238,324);
+                    if(stops==7)Click(187,234);
+                    else Click(238,276);
                     Assert(page==AlbumPage&&photo==(stops==30?14:0),"open wall photo");
                     ClosePage();ClosePage();
                     Assert(page==0&&focus==2,"return to dining");

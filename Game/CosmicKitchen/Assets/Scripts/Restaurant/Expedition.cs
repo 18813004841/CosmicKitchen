@@ -6,9 +6,17 @@ namespace CosmicKitchen
 {
     [Serializable] public class UnitSpec
     {
-        public string id,name;
+        public string id,name,card,intro,portrait;
         public int skin,role,quality,cook,serve;
         public bool boss,monster;
+        public float bodyScale;
+        // Older catalogs and newly added characters default to standard size.
+        public float BodyScale=>bodyScale>0?bodyScale:1f;
+    }
+    [Serializable] public class RigScaleSpec
+    {
+        public string rig;
+        public float bodyScale;
     }
     [Serializable] public class JobSpec
     {
@@ -36,6 +44,15 @@ namespace CosmicKitchen
         public DropSpec[] materials;
         public JobSpec[] jobs;
         public UnitSpec[] units;
+        public RigScaleSpec[] rigScales;
+        [NonSerialized] public float tallestStaff=1f;
+        public float RigScale(string rig)
+        {
+            if(rigScales!=null)
+                foreach(var spec in rigScales)
+                    if(spec.rig==rig && spec.bodyScale>0)return spec.bodyScale;
+            return 1f;
+        }
         public StageSpec[] stages;
         public UnitSpec Unit(string id)=>Array.Find(units,x=>x.id==id);
         public void Validate(Food[] foods)
@@ -46,9 +63,14 @@ namespace CosmicKitchen
                 check(a.Length==5 && a.All(n=>n>0),"weights");
             check(rankCost.Length>0 && rankCost.All(n=>n>0) && rankStep>0 && dropChance>0 && dropChance<=100 && stockAmount>0,"rewards");
             check(units.Any(u=>!u.boss&&!u.monster) && units.Select(u=>u.id).Distinct().Count()==units.Length,"units");
+            check(rigScales==null || rigScales.All(r=>!string.IsNullOrEmpty(r.rig) && r.bodyScale>0) &&
+                rigScales.Select(r=>r.rig).Distinct().Count()==rigScales.Length,"rigScales");
+            tallestStaff=1f;
             for(int i=0;i<units.Length;i++){
                 var u=units[i];
-                check(u.skin==i && u.role>=0 && u.role<3 && u.quality>=0 && u.quality<5 && u.cook>0 && u.serve>0,u.id);
+                check(u.bodyScale>=0,u.id+"/bodyScale");
+                if(!u.monster)tallestStaff=Math.Max(tallestStaff,u.BodyScale);
+                check((!u.boss || u.monster) && u.skin==i && u.role>=0 && u.role<3 && u.quality>=0 && u.quality<5 && u.cook>0 && u.serve>0,u.id);
             }
             check(materials.Length==foods.Length&&materials.Select(m=>m.id).Distinct().Count()==foods.Length&&
                 materials.All(m=>m.rarity>=0&&m.rarity<5&&foods.Any(f=>f.id==m.id)),"material catalog");
@@ -114,7 +136,28 @@ namespace CosmicKitchen
                 if(exclusive.Length!=1||exclusive[0]!=stage.unlockFood)
                     throw new ArgumentException("Boss ingredient mismatch: "+stage.boss);
             }
+            MigrateRetiredHeroes();
             foreach(var h in roster)BindHero(h);
+        }
+
+        // Old saves used hero IDs for both staff and first-clear rewards.
+        static readonly string[] retiredHeroes={"Meteor","Spore","Orbit","Lava","Tide","Aurora","Crystal","Void","Galaxy","Core"};
+        void MigrateRetiredHeroes()
+        {
+            foreach(var h in roster.ToArray()){
+                if(!retiredHeroes.Contains(h.id) && !(string.IsNullOrEmpty(h.id)&&h.skin>=5&&h.skin<=14))continue;
+                if(h.slot>=0)Unassign(h);
+                roster.Remove(h);
+            }
+            collection?.RemoveAll(c=>retiredHeroes.Contains(c.id));
+            if(challenge?.hero!=null && retiredHeroes.Contains(challenge.hero.unitId))challenge=null;
+            for(int i=0;i<retiredHeroes.Length;i++){
+                string old=retiredHeroes[i],gate=rules.stages[i].boss;
+                if(victories.Remove(old)&&!victories.Contains(gate))victories.Add(gate);
+                if(challenge?.enemies!=null)
+                    foreach(var e in challenge.enemies)if(e?.unitId==old)e.unitId=gate;
+            }
+            RefreshSources();
         }
         void BindHero(Employee h)
         {
@@ -139,7 +182,7 @@ namespace CosmicKitchen
         {
             if(coins<rules.drawPrice)return null;
             rng=rng??new Random(Guid.NewGuid().GetHashCode());
-            var pool=rules.units.Where(u=>!u.monster && (!u.boss||victories.Contains(u.id))
+            var pool=rules.units.Where(u=>!u.monster
                 && (roster.Count!=1 || roster[0].id!=u.id)).GroupBy(u=>u.quality).OrderBy(t=>t.Key);
             var tier=Expedition.Pick(pool,t=>rules.weights[t.Key],rng).ToArray();
             var unit=tier[rng.Next(tier.Length)];

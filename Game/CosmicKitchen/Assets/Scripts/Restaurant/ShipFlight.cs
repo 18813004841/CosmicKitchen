@@ -10,7 +10,7 @@ namespace CosmicKitchen
 {
     public sealed partial class RestaurantMainScene
     {
-        const float HullScale=MiniRoom.HullScale, SkyPeriod=1200, FirstDeckSky=595;
+        const float HullScale=MiniRoom.HullScale, SkyPeriod=1200, FirstDeckSky=715;
         float flightSeconds, skyTop;
         bool framingShip;
         float ShipX(float x)=>framingShip?360+(x-360)*HullScale:x;
@@ -82,7 +82,8 @@ namespace CosmicKitchen
         void DetailSky(RoomFrame frame)
         {
             float row=DeckHeight(bottom-150);
-            float latitude=FirstDeckSky+Hover+row*((focus==1?MiniRoom.Bar:.65f)*.5f-.185f-(focus-1));
+            float wall=focus==1?MiniRoom.StoolDeck(row)*MiniRoom.Bar:row*.86f;
+            float latitude=FirstDeckSky+Hover+roomStyle.DeckGlassY(wall,focus==1)-row*(.185f+focus-1);
             skyTop=latitude-DetailGlassY(frame,focus==1);
             DrawSpace();
         }

@@ -101,7 +101,7 @@ partial class DinerCheck
         d.Configure(Data<Expedition>("Expedition"));
         var c=d.Draw();
         Check(c.slot==-1 && d.chefs==0 && d.coins==20 && d.Draw()==null,"draw to collection");
-        Check(c.skin>=0 && c.skin<5,"mixed pool skin");
+        Check(c.skin>=0 && c.skin<d.rules.units.Length && c.spec==d.rules.units[c.skin] && !c.spec.boss && !c.spec.monster,"mixed pool skin");
         // Use fixed roles for the independent shift and payroll tests.
         c.chef=true;c.skin=0;c.spec=null;
         Check(d.Toggle(c,300)&&d.chefs==1,"deploy");
@@ -183,9 +183,54 @@ partial class DinerCheck
         waiter.Approach(2,40,.05f,0,1);
         Check(waiter.facing==-1 && waiter.roomFacing==1,"folded aisle right");
         waiter.ride=Ride.Inside;waiter.target=1;
-        new Lift().Tick(.05f,new List<Person>{waiter});
+        var arrival=new Lift();
+        var passenger=new List<Person>{waiter};
+        arrival.Tick(.05f,passenger);
+        Check(waiter.ride==Ride.Inside,"wait for doors before leaving");
+        arrival.Tick(Lift.Slide,passenger);
         Check(waiter.ride==Ride.Walking && waiter.facing==0,"no stale stride at elevator exit");
-        Console.WriteLine("PASS guest turns, staff aisle directions and lift exit");
+        var lift=new Lift{floor=2,direction=-1};
+        var first=new Customer{ride=Ride.Waiting,floor=2,target=1};
+        var late=new Server{floor=2,target=1};
+        var riders=new List<Person>{first,late};
+        lift.Tick(.05f,riders,2.6f);
+        lift.Tick(Lift.Slide/2,riders,2.6f);
+        Check(first.ride==Ride.Waiting && Math.Abs(lift.DoorFraction(0)-.5f)<.001f,"opening independent of travel speed");
+        lift.Tick(Lift.Slide/2,riders,2.6f);
+        Check(first.ride==Ride.Inside && first.boardingLeft>0 && lift.IsOpen(2),"guest boarding");
+        lift.Tick(.3f,riders);
+        late.ride=Ride.Waiting;
+        lift.Tick(.05f,riders);
+        Check(late.boardingLeft>first.boardingLeft && late.ride==Ride.Inside,"separate boarding clocks");
+        lift.Tick(Lift.Dwell-.1f,riders);
+        Check(first.boardingLeft==0 && late.boardingLeft>0 && lift.DoorFraction(0)==1,"no replay on delayed pickup");
+        lift.Tick(.1f+Lift.Slide/2,riders);
+        Check(lift.next==0 && Math.Abs(lift.DoorFraction(0)-.5f)<.001f,"close before departure");
+        var extra=new Customer{ride=Ride.Waiting,floor=2,target=1};
+        riders.Add(extra);
+        lift.Tick(Lift.Slide*.1f,riders);
+        Check(extra.ride==Ride.Waiting && Math.Abs(lift.DoorFraction(0)-.352f)<.001f,"reverse from current gap");
+        lift.Tick(Lift.Slide*.6f,riders);
+        Check(extra.ride==Ride.Inside && first.boardingLeft==0,"reopen for new rider only");
+        lift.Tick(Lift.Dwell+Lift.Slide,riders);
+        Check(lift.next==1 && !lift.IsOpen(2) && lift.LitFloor==2,"departure light");
+        lift.Tick(.40f,riders);
+        Check(lift.LitFloor==2,"light before descending midpoint");
+        lift.Tick(.05f,riders);
+        Check(lift.LitFloor==1 && !lift.IsOpen(1),"light after descending midpoint");
+        lift.Tick(.45f,riders);
+        Check(first.ride==Ride.Inside && lift.IsOpen(1),"doors start to open at destination");
+        lift.Tick(Lift.Slide,riders);
+        Check(lift.IsOpen(1)&&first.floor==1&&late.floor==1&&extra.floor==1,"all disembark");
+        Check(first.exitLeft==Lift.ExitTime && late.exitLeft==Lift.ExitTime,"one exit per rider");
+        lift.Tick(Lift.ExitTime,riders);
+        Check(first.exitLeft==0 && late.exitLeft==0,"exit animation complete");
+        lift=new Lift{floor=1,next=2};
+        for(int i=0;i<18;i++){
+            Check(lift.LitFloor==(lift.Position>=1.5f?2:1),"continuous ascent light");
+            lift.Tick(.05f,riders);
+        }
+        Console.WriteLine("PASS guest turns, staff directions, concurrent boarding, lift lights and exit");
     }
     static void TestStyles()
     {

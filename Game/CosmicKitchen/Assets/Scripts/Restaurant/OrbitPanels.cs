@@ -221,25 +221,50 @@ namespace CosmicKitchen
             Text(56,y+732,608,43,string.Join("  ",System.Array.ConvertAll(shipment.ingredients,p=>game.foods[p.index].label+"×"+p.quantity*amount)),16,Ink);
             Button(86,y+800,548,77,"选择英雄",Mint,()=>{routeChoice=2;crewPage=0;},26);
         }
+        void IllustratedCard(UnitSpec unit,float x,float top,float w,float h,Employee employee){
+            Region(unit.card,x,top,w,h,0,0,1,1);
+            // The illustration lists the starting wage. A reassignment changes payroll.
+            if(employee==null || employee.chef==(unit.cook>=unit.serve) || w<h*.62f)return;
+            float label=w*.57f;
+            Box(x+(w-label)/2,top+h*.906f,label,h*.058f,Navy,6);
+            Text(x+(w-label)/2,top+h*.906f,label,h*.058f,
+                game.rules.jobs[unit.role].name+" · 日薪 "+employee.Wage+" 金币",(int)(w*.045f),Cream);
+        }
+        void HeroCard(UnitSpec unit,float x,float top,float w,Employee employee)
+        {
+            float height=w*600/420;
+            if(!string.IsNullOrEmpty(unit.card)){
+                IllustratedCard(unit,x,top,w,height,employee);
+                return;
+            }
+            int q=unit.quality;
+            Region(RecruitArt+q,x,top,w,height,0,0,1,1);
+            float size=w*(unit.skin<5?.85f:.74f);
+            Region(Portrait(unit),x+(w-size)/2,top+height*.43f-size/2,size,size,0,0,1,1);
+            int font=(int)(w*.095f);
+            Text(x,top+height*.018f,w,height*.09f,game.rules.qualityNames[q],font,RecruitColors[q]);
+            Text(x,top+height*.755f,w,height*.11f,unit.name,font+3,Cream);
+            Text(x,top+height*.874f,w,height*.075f,game.rules.jobs[unit.role].name,font-1,RecruitColors[q]);
+        }
         void Pool(float y)
         {
+            const int perPage=6;
             int index=0;
             foreach(var unit in game.rules.units){
                 if(unit.monster)continue;
+                int slot=index++-crewPage*perPage;
+                if(slot<0 || slot>=perPage)continue;
                 var h=game.roster.Find(c=>c.id==unit.id);
-                float x=55+(index%3)*206,top=y+208+index/3*131;
-                index++;
-                Color accent=RecruitColors[unit.quality];
-                bool rare=h!=null && unit.quality>=2;
-                Box(x,top,195,122,h==null?Line:accent,18);
-                Box(x+3,top+3,189,115,rare?Navy:CardFace,16);
-                Box(x+53,top+5,90,74,h==null?Paper:accent,35);
-                if(h!=null)Text(x+3,top+6,55,25,game.rules.qualityNames[unit.quality],15,rare?accent:Ink);
-                Image(Portrait(unit),x+98,top+2,78,78,h==null);
-                Text(x,top+78,195,35,h!=null?unit.name+" Lv."+h.level:
-                    unit.boss&&!game.victories.Contains(unit.id)?"首胜第 "+game.BossStage(unit.id)+" 关":"待招募",18,h==null?Slate:rare?Cream:Ink);
-                if(h!=null)HitBox(x,top,195,122,()=>chosen=h);
+                float x=55+slot%3*207,top=y+206+slot/3*296;
+                Box(x,top,196,288,Navy,19);
+                HeroCard(unit,x+10,top+4,176,h);
+                Text(x,top+254,196,31,h==null?"待招募":"Lv."+h.level+"   ·   "+h.rank+" 阶",18,h==null?Cream:Mint);
+                HitBox(x,top,196,288,()=>chosen=h??new Employee{id=unit.id,spec=unit,rules=game.rules});
             }
+            int pages=(index+perPage-1)/perPage;
+            Button(70,y+803,94,52,"‹",Gold,crewPage>0?()=>crewPage--:(System.Action)null,31);
+            Text(174,y+803,372,52,$"第 {crewPage+1} / {pages} 页",22,Ink);
+            Button(556,y+803,94,52,"›",Gold,crewPage+1<pages?()=>crewPage++:(System.Action)null,31);
             Button(70,y+873,578,73,"招募英雄   ·   "+game.roster.Count+" / "+index,Gold,()=>recruiting=true,26);
         }
         float drawTime;
@@ -276,6 +301,7 @@ namespace CosmicKitchen
 
         void AdvanceDraw(float dt)
         {
+            AdvanceCardZoom(dt);
             AdvanceStars(dt);
             if(!RevealingHero)return;
             float previous=drawTime;
@@ -337,19 +363,23 @@ namespace CosmicKitchen
             int q=unit.quality;
             Color accent=RecruitColors[q];
             float top=cy-300*scale,w=420*scale*turn;
-            Region(RecruitArt+q,360-w/2,top,w,600*scale,0,0,1,1);
-            // Square portraits share the frame's horizontal foreshortening.
-            float size=(unit.skin<5?357:310)*scale;
-            float bob=q<2?0:4*(float)System.Math.Sin(age*3);
-            Region(Portrait(unit),360-size*turn/2,cy-42*scale-size/2+bob,size*turn,size,0,0,1,1);
-            float alpha=RevealEase((age-.11f)/.14f);
-            if(alpha>0)
-            {
-                RecruitOpacity(alpha);
-                Text(200,top+11*scale,320,54,game.rules.qualityNames[q],32,accent);
-                Text(180,top+456*scale,360,62,unit.name,39,Cream);
-                Text(180,top+528*scale,360,42,game.rules.jobs[unit.role].name+"   ·   日薪 "+lastDraw.Wage+" 金币",23,accent);
-                RecruitOpacity(1);
+            if(!string.IsNullOrEmpty(unit.card)){
+                IllustratedCard(unit,360-w/2,top,w,600*scale,lastDraw);
+            }else{
+                Region(RecruitArt+q,360-w/2,top,w,600*scale,0,0,1,1);
+                // Square portraits share the frame's horizontal foreshortening.
+                float size=(unit.skin<5?357:310)*scale;
+                float bob=q<2?0:4*(float)System.Math.Sin(age*3);
+                Region(Portrait(unit),360-size*turn/2,cy-42*scale-size/2+bob,size*turn,size,0,0,1,1);
+                float alpha=RevealEase((age-.11f)/.14f);
+                if(alpha>0)
+                {
+                    RecruitOpacity(alpha);
+                    Text(200,top+11*scale,320,54,game.rules.qualityNames[q],32,accent);
+                    Text(180,top+456*scale,360,62,unit.name,39,Cream);
+                    Text(180,top+528*scale,360,42,game.rules.jobs[unit.role].name+"   ·   日薪 "+lastDraw.Wage+" 金币",23,accent);
+                    RecruitOpacity(1);
+                }
             }
             if(q<2)return;
             // Two light points chase each other around the foil trim.
@@ -362,9 +392,8 @@ namespace CosmicKitchen
                 Glint(360+(x-210)*scale*turn,top+y*scale,46+q*9);
             }
         }
-        void RevealCard()
+        void RevealArt()
         {
-            if(DrawSummary){RecruitSummary();return;}
             int points=draws[drawIndex].points;
             float t=drawTime,mid=height*.5f,age=t-TurnEdge;
             int q=lastDraw.spec.quality;
@@ -394,7 +423,14 @@ namespace CosmicKitchen
                 Text(0,mid+269,720,52,points>0?"已转为该英雄专属点数":"已加入英雄库",24,Cream);
                 RecruitOpacity(1);
             }
+        }
+        void RevealCard()
+        {
+            if(DrawSummary){RecruitSummary();return;}
+            RevealArt();
+            float t=drawTime,mid=height*.5f;
             if(t<DrawReady)return;
+
             if(draws.Length>1){
                 Text(0,mid+321,720,40,"十连招募   ·   第 "+(drawIndex+1)+" 张",21,Gold);
                 Button(199,mid+378,322,70,"继续",Mint,()=>{
@@ -429,10 +465,12 @@ namespace CosmicKitchen
                 Color accent=RecruitColors[q];
                 Box(x,y,128,262,accent,16);
                 Box(x+3,y+3,122,256,Hex(0x10112f),14);
-                Region(RecruitArt+q,x+3,y+3,122,136,0,0,1,.78f);
+                bool illustrated=!string.IsNullOrEmpty(unit.card);
+                if(illustrated)Region(unit.card,x+3,y+3,122,136,0,0,1,.78f);
+                else Region(RecruitArt+q,x+3,y+3,122,136,0,0,1,.78f);
                 Box(x+29,y+4,70,24,Hex(0x151434),9);
                 Text(x,y+4,128,24,game.rules.qualityNames[q],16,accent);
-                Image(Portrait(unit),x+64,y+24,104,101);
+                if(!illustrated)Image(Portrait(unit),x+64,y+24,104,101);
                 Text(x,y+137,128,40,unit.name,19,Cream);
                 Text(x,y+173,128,33,game.rules.jobs[unit.role].name,17,accent);
                 Box(x+10,y+211,108,39,result.points==0?Gold:Navy,13);
@@ -460,7 +498,7 @@ namespace CosmicKitchen
             Icon(Symbol.Chest,148,y+652,127);
             Text(225,y+603,420,46,game.roster.Count<2?"前两位员工不会重复":"随机召唤一名英雄",24,Ink,true);
             Text(225,y+661,420,40,"重复英雄转为专属升阶点数",21,Slate,true);
-            Text(46,y+747,628,48,game.coins<game.rules.drawPrice?"金币不足，前往一楼接单赚取金币":"击败首领可扩充召唤池",21,game.coins<game.rules.drawPrice?Berry:Slate);
+            Text(46,y+747,628,48,game.coins<game.rules.drawPrice?"金币不足，前往一楼接单赚取金币":"招募后可在餐厅安排岗位",21,game.coins<game.rules.drawPrice?Berry:Slate);
             Box(55,y+807,609,146,Navy,23);
             Text(55,y+816,609,48,"上阵员工",23,Gold);
             Text(55,y+865,609,37,$"厨师  {game.chefs} / 3          服务员  {game.staff.Count} / 10",21,Cream);

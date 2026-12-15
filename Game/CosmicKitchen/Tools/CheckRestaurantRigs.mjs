@@ -16,6 +16,23 @@ for(const r of rigs){
  assert.deepEqual(r.clips.map(c=>c.name).sort(),actions[role].split(' ').sort());
  const model=JSON.parse(fs.readFileSync(new URL("../Assets/KitchenRigs/"+r.id+"/model.rig.json",import.meta.url)));
  const joint=name=>model.bones.findIndex(b=>b.name===name);
+ if(role==="Guest"||role==="Bar"){
+   // The desktop atlas and the imported sprite must cover the same area
+   // without changing the authored height, pivot or timeline.
+   for(const [i,part] of model.parts.entries()){
+     if(!['head','crown','body'].includes(part.image))continue;
+     const slot=r.parts[i],file=new URL('../Assets/KitchenRigs/'+r.id+'/'+part.image+'.png',import.meta.url);
+     const png=fs.readFileSync(file),meta=fs.readFileSync(new URL(file.href+'.meta'),'utf8');
+     const density=role==='Guest'||part.image==='head'?2:1;
+     const px=density*(role==='Guest'?2.56:2);
+     assert.equal(png.readUInt32BE(16),slot.sw,r.id+'/'+part.image);
+     assert.equal(png.readUInt32BE(20),slot.sh,r.id+'/'+part.image);
+     assert.equal(slot.sw,Math.round(slot.w*px),r.id+' width');
+     assert.equal(slot.sh,Math.round(slot.h*px),r.id+' height');
+     assert(meta.includes('spritePixelsToUnits: '+100*density)&&meta.includes('enableMipMap: 1')&&
+       meta.includes('filterMode: 2'),r.id+' texture settings');
+   }
+ }
  if(role==="Bar"){
    const layer=name=>r.parts.findIndex(p=>p.joint===joint(name));
    assert.equal(joint("Spoon"),-1);

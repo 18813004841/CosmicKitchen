@@ -253,17 +253,62 @@ namespace CosmicKitchen
             }
             height=1280;
         }
+        void VerifyCardZoom(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            OpenCrew(1);
+            height=1080;
+            var unit=game.rules.Unit("Luma");
+            var hero=new Employee{id=unit.id,spec=unit,rules=game.rules,level=4,experience=2119};
+            game.roster.Add(hero);
+            game.coins=4099;
+            chosen=hero;
+            Capture(dir+"/Start.png");
+            Click(175,300);
+            if(zoomHero!=hero)throw new Exception("Card tap");
+            for(int frame=0;frame<=12;frame++){
+                if(frame>0)AdvanceDraw(1f/30);
+                Capture(dir+"/Open"+frame+".png");
+            }
+            if(zoomTime!=CardOpenTime)throw new Exception("Zoom settling");
+            Click(360,625); // overlaps the active training button
+            if(!zoomClosing||hero.level!=4||game.coins!=4099)throw new Exception("Zoom hit blocking");
+            for(int frame=1;frame<=8;frame++){
+                AdvanceDraw(1f/30);
+                Capture(dir+"/Close"+frame+".png");
+            }
+            if(zoomHero!=null||chosen!=hero)throw new Exception("Zoom return");
+            Click(175,300);
+            AdvanceDraw(.14f);
+            Capture(dir+"/Interrupt.png");
+            ClosePage();
+            AdvanceDraw(.25f);
+            if(zoomHero!=null||chosen!=hero)throw new Exception("Interrupted zoom");
+            ClosePage();
+            if(chosen!=null)throw new Exception("Back from details");
+            height=1560;
+            chosen=new Employee{id="Bobo",spec=game.rules.Unit("Bobo"),rules=game.rules};
+            Capture(dir+"/Unowned.png");
+            Click(165,500);
+            AdvanceDraw(.5f);
+            Capture(dir+"/Tall.png");
+            if(zoomHero!=chosen)throw new Exception("Unowned zoom");
+            Click(12,20);
+            AdvanceDraw(.3f);
+            if(zoomHero!=null||chosen==null||game.roster.Count!=1)throw new Exception("Backdrop close");
+        }
         void VerifyRecruit(string dir)
         {
             Directory.CreateDirectory(dir);
             OpenCrew(1);
-            for(int q=0;q<5;q++)
+            var tiers=game.rules.units.Where(u=>!u.monster).Select(u=>u.quality).Distinct().OrderBy(q=>q).ToArray();
+            foreach(int q in tiers)
             {
                 var unit=game.rules.units.First(u=>u.quality==q&&!u.monster);
                 draws=new[]{new RecruitResult(new Employee{id=unit.id,spec=unit,chef=unit.cook>=unit.serve},0)};
                 game.roster.Add(lastDraw);
                 drawTime=0;
-                if(q==4)
+                if(q==tiers.Last())
                 {
                     for(int i=0;i<45;i++){
                         Capture(dir+"/Frame"+i+".png");
@@ -275,13 +320,32 @@ namespace CosmicKitchen
                 Capture(dir+"/Tier"+q+".png");
             }
             height=1040;
-            draws[0]=new RecruitResult(lastDraw,game.rules.points[4]);
+            draws[0]=new RecruitResult(lastDraw,game.rules.points[lastDraw.spec.quality]);
             Capture(dir+"/Duplicate.png");
             Click(120,height/2+408);
             if(draws!=null)throw new Exception("Recruit return");
             height=1280;
             recruiting=false;
+            game.roster.Clear();
+            foreach(var unit in game.rules.units.Where(u=>!string.IsNullOrEmpty(u.card))){
+                var hero=new Employee{id=unit.id,skin=unit.skin,spec=unit,rules=game.rules,chef=unit.cook>=unit.serve};
+                game.roster.Add(hero);
+                draws=new[]{new RecruitResult(hero,0)};
+                drawIndex=0;drawTime=1;
+                Capture(dir+"/"+unit.id+".png");
+                draws=null;
+            }
             Capture(dir+"/Collection.png");
+            crewPage=1;
+            Capture(dir+"/NewServers.png");
+            foreach(var h in game.roster.Where(h=>!string.IsNullOrEmpty(h.spec.card))){
+                chosen=h;
+                Capture(dir+"/Details-"+h.id+".png");
+                h.chef=!h.chef;
+                Capture(dir+"/Reassigned-"+h.id+".png");
+                h.chef=!h.chef;
+                chosen=null;
+            }
             VerifyMultiRecruit(dir);
         }
         void VerifyMultiRecruit(string dir)
@@ -334,8 +398,91 @@ namespace CosmicKitchen
             if(!DrawSummary)throw new Exception("Low duplicates should skip");
             Capture(dir+"/NoSpotlight.png");
         }
+        void VerifyBoarding(string dir)
+        {
+            height=1187;
+            foreach(int skin in new[]{-1,3,0,24,4})
+            {
+                game=new Diner{level=10,spawn=999,chefs=3};
+                Bind();focus=0;
+                for(int i=0;i<3;i++)game.floorStyles[i]=3;
+                var server=new Server{skin=Math.Max(0,skin),floor=skin<0?1:2,x=skin<0?80:Diner.Door};
+                game.staff.Add(server);
+                Person p=server;
+                if(skin<0)
+                {
+                    var guest=new Customer{id=1,level=2,floor=2,skin=0,phase=Phase.Leaving};
+                    game.guests.Add(guest);p=guest;
+                }
+                p.ride=Ride.Waiting;p.target=1;
+                var riders=new List<Person>{p};
+                if(skin==4)
+                {
+                    var companion=new Customer{id=2,level=2,floor=2,target=1,skin=2,phase=Phase.Leaving,ride=Ride.Waiting};
+                    game.guests.Add(companion);riders.Add(companion);
+                }
+                var lift=game.lift=new Lift{floor=2,direction=-1};
+                string stem=dir+"/Board"+(skin<0?"Guest":"Staff"+skin)+"_";
+                if(skin==3)
+                {
+                    p.ride=Ride.Walking;p.x=Diner.Door-12*2.1f;
+                    for(int i=12;i>0;i--){
+                        p.Walk(1,78,.05f);
+                        game.motionTime+=.05f;
+                        Capture(stem+"Approach"+i+".png");
+                    }
+                    p.Walk(1,78,.05f);
+                    if(p.ride!=Ride.Waiting)throw new Exception("No hall call");
+                }
+                Capture(stem+"0.png");
+                for(int i=1;i<=82;i++)
+                {
+                    if(p.floor==1 && p.ride==Ride.Walking)p.Walk(1,60,.05f);
+                    lift.Tick(.05f,riders);
+                    game.motionTime+=.05f;
+                    if(i==4 || i==8 || i==14 || i==21 || i==26 || skin==3)
+                        Capture(stem+i+".png");
+                    if(i==6 && p.ride!=Ride.Waiting)throw new Exception("Boarded through moving doors");
+                    if(i==60 && (p.floor!=1||p.ride!=Ride.Walking||!lift.IsOpen(1)))
+                        throw new Exception("Lift transfer "+skin);
+                }
+                if(lift.IsOpen(1))throw new Exception("Lift did not close");
+            }
+            foreach(float row in new[]{276f,310f,350f,400f})
+            for(int id=0;id<29;id++)
+            {
+                Person actor=id<5?(Person)new Customer{skin=id}:new Server{skin=id-5};
+                var gate=new LiftFrame(row,false);
+                var kitchen=new LiftFrame(MiniRoom.StoolDeck(row),true);
+                float normal=DeckSize(actor,gate),inside=gate.CabinSize(actor,normal);
+                if(Math.Abs(normal-DeckSize(actor,kitchen))>.001f || Math.Abs(inside-kitchen.CabinSize(actor,normal))>.001f)
+                    throw new Exception("Lift size changed across decks "+id);
+                for(int i=0;i<=16;i++)
+                {
+                    actor.ride=i==16?Ride.Waiting:Ride.Walking;
+                    float x=Diner.Door*7.2f-160+10*i;
+                    gate.Place(actor,row*.96f,normal,0,ref x,out float size,out float feet);
+                    if(actor.ride==Ride.Waiting && (feet!=gate.Threshold || x!=gate.OutsideX(actor,normal,LiftFrame.Center)))
+                        throw new Exception("Waiting pose off sill "+id);
+                    if(size!=normal)throw new Exception("Size change outside lift "+id);
+                }
+                actor.ride=Ride.Walking;
+                actor.exitLeft=Lift.ExitTime;
+                float last=inside;
+                for(int step=0;step<=4;step++)
+                {
+                    float x=Diner.Door*7.2f-step*15;
+                    gate.Place(actor,row*.96f,normal,step*.05f,ref x,out float size,out _);
+                    if(size<last-.001f || size>normal+.001f || (step==0 && Math.Abs(size-inside)>.001f))
+                        throw new Exception("Exit transition "+id);
+                    last=size;
+                }
+                if(last!=normal)throw new Exception("Exit scale not restored "+id);
+            }
+        }
         void Verify(string dir)
         {
+            new RestaurantMainScene().VerifyBoarding(dir);
             // Check every packaged texture, including late unlocks and rear views.
             foreach(var scene in new[]{"Kitchen","Dining","Orbital","Furnishing"}) Picture(scene);
             LoadCast();
@@ -356,8 +503,7 @@ namespace CosmicKitchen
                 string portrait=Portrait(unit);
                 Picture(portrait);
                 if(!portraits.Add(portrait))throw new Exception("Duplicate portrait: "+unit.id);
-                if(unit.skin>=heroArt.Length)continue;
-                var art=heroArt[unit.skin];
+                if(!heroArt.TryGetValue(unit.skin,out var art))continue;
                 foreach(int rig in new[]{art.cookRig,art.serverRig})
                     if(rig>=0 && portrait!="KitchenRigs/"+cast.rigs[rig].id+"Idle")
                         throw new Exception("Wrong staff rig: "+unit.id);
@@ -476,7 +622,17 @@ namespace CosmicKitchen
             Click(284,1230);
             if(page!=1) throw new Exception("staff panel");
             Capture(dir+"/CrewLocked.png");
-            Click(510,310);Capture(dir+"/HeroPool.png");Click(360,1050);
+            Click(510,310);Capture(dir+"/HeroPool.png");
+            for(int p=0;p<2;p++){
+                if(p>0){Click(603,979);Capture(dir+"/HeroPool"+(p+1)+".png");}
+                Click(358,470);
+                if(chosen==null || crewPage!=p || game.roster.Count!=0)throw new Exception("pool preview");
+                Capture(dir+"/HeroPreview"+(p+1)+".png");
+                Click(110,215);
+                if(chosen!=null || crewPage!=p)throw new Exception("pool return");
+                Capture(dir+"/HeroPoolReturn.png");
+            }
+            Click(360,1050);
             Capture(dir+"/Draw.png");
             Click(215,645);
             if(game.roster.Count!=1 || game.chefs!=0)throw new Exception("draw");
@@ -527,7 +683,7 @@ namespace CosmicKitchen
             height=1560;Capture(dir+"/LiftTall.png");
             height=1280;Capture(dir+"/Lift2.png");
             game.lift=savedLift;
-            Click(322,449);
+            Click(322,580);
             if(focus!=2) throw new Exception("floor");
             Capture(dir+"/Detail.png");
             height=1040;
@@ -543,7 +699,8 @@ namespace CosmicKitchen
             Click(113,1220);
             if(focus!=0) throw new Exception("overview");
             Capture(dir+"/Floors.png");
-            Click(322,449);
+            Click(322,580);
+            if(focus!=2)throw new Exception("return to second floor");
             Capture(dir+"/Detail.png");
             Click(440,1220);
             Capture(dir+"/Menu.png");
@@ -646,12 +803,44 @@ namespace CosmicKitchen
             night=true;Capture(dir+"/IceMiddleNight.png");night=false;
             game.lift=savedLift;
             game.EquipStyle(2,2);game.EquipStyle(3,3);
+            new RestaurantMainScene().ReferenceRooms(dir);
             new RestaurantMainScene().VerifyWindows(dir);
             new RestaurantMainScene().VerifyBarSeats(dir);
             VerifyStars(dir);
             new RestaurantMainScene().VerifyKitchen(dir);
             new RestaurantMainScene().VerifyTour(dir);
             File.WriteAllText(dir+"/PreviewCheck.txt","PASS");
+        }
+        void ReferenceRooms(string dir)
+        {
+            game=new Diner{level=10,spawn=999,coins=37959,chefs=3,tourCleared=0};
+            Bind();
+            game.staff.Add(new Server{floor=2,x=81,skin=3});
+            for(int id=0;id<Diner.Styles.Length;id++)
+            {
+                for(int j=0;j<3;j++)game.floorStyles[j]=id;
+                string suffix=(id==0?"":id.ToString())+".png";
+                height=1419;focus=1;
+                game.guests.Add(new Customer{id=1,level=4,seat=0,floor=4,dish=1,phase=Phase.Queue,patience=30});
+                Capture(dir+"/ReferenceKitchen"+suffix);
+                game.guests.Clear();
+                height=1434;focus=0;
+                Capture(dir+"/ReferenceShip"+suffix);
+                // Match the reported 478 x 788 viewport and show the sill
+                // against tiles on both the dining and longer kitchen deck.
+                var savedLift=game.lift;
+                height=1187;
+                game.lift=new Lift{floor=2,stop=.5f};
+                Capture(dir+"/Landing"+suffix);
+                game.lift=savedLift;
+                game.tourCleared=30;
+                height=1254;focus=2;
+                Capture(dir+"/ReferencePhotos"+suffix);
+                focus=0;
+                Capture(dir+"/ReferenceDeckPhotos"+suffix);
+                game.tourCleared=0;
+            }
+            height=1280;
         }
         void VerifyWindows(string dir)
         {
@@ -667,7 +856,7 @@ namespace CosmicKitchen
                     height=h;focus=view;
                     var frame=new RoomFrame(view==1,view!=0,view==0?DeckHeight(h-318):h,view==0?0:WallStart);
                     float sx=frame.width*(view==0?MiniRoom.HullScale:1)/(720*frame.sw);
-                    float sy=frame.wall/((view==0?720:view==1?BarLayout.SheetHeight:1080)*frame.sh);
+                    float sy=frame.wall/((view==0?RoomFrame.MiniHeight:view==1?BarLayout.SheetHeight:1080)*frame.sh);
                     if(Math.Abs(sx-sy)>.001f || frame.u<0 || frame.v<0)
                         throw new Exception("Window scale "+h+" / "+view);
                     flightSeconds=0;
@@ -678,36 +867,46 @@ namespace CosmicKitchen
                         flightSeconds=8;
                         Capture(file+"Moving.png");
                         // Sample clear glass between the lamps and chair backs at 720 x 1280.
-                        int y=view==0?510:view==2?433:(int)(WallStart+frame.wall-suites[i].GlassOffset(true));
-                        VerifySkyDrift(file,y);
+                        int y=view==0?570:view==2?433:(int)DetailGlassY(frame,true);
+                        VerifySkyDrift(file,y,view==1);
                     }
                 }
             }
         }
-        static void VerifySkyDrift(string file,int top)
+        static void VerifySkyDrift(string file,int top,bool kitchen)
         {
             int Error(Color a,Color b)=>Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B);
-            int fixedError=0,driftError=0;
+            int matching=0,samples=0;
             using(var start=new Bitmap(file+".png"))
             using(var end=new Bitmap(file+"Moving.png"))
             {
                 for(int y=top;y<top+36;y+=2)
-                for(int x=285;x<316;x+=2)
+                // On 1F sample across the pane so a drifting petal cannot fill the probe.
+                for(int x=kitchen?236:285;x<(kitchen?396:316);x+=2)
                 {
                     var pixel=end.GetPixel(x,y);
-                    fixedError+=Error(pixel,start.GetPixel(x,y));
-                    driftError+=Error(pixel,start.GetPixel(x+80,y));
+                    int still=Error(pixel,start.GetPixel(x,y)),moving=Error(pixel,start.GetPixel(x+80,y));
+                    // Score pixels independently: a few bright sparks should not
+                    // outweigh an entire moving star field, or fake one by themselves.
+                    if(moving*2<still)matching++;
+                    samples++;
                 }
             }
-            if(driftError*2>=fixedError)throw new Exception("Window sky is not scrolling: "+file);
+            if(matching<samples*.85f)throw new Exception("Window sky is not scrolling: "+file);
         }
         void VerifyBarSeats(string dir)
         {
-            foreach(int row in new[]{266,310,360,410})
+            foreach(int row in new[]{266,310,360,410,446})
             {
+                var gate=new LiftFrame(row,true);
+                var upstairs=new LiftFrame(row/MiniRoom.KitchenRatio,false);
+                if(Math.Abs(gate.h*144-gate.w*344)>.02f || gate.x<600 || gate.x+gate.w>720 ||
+                    gate.y<0 || Math.Abs(gate.y-upstairs.y)>.01f ||
+                    gate.y+gate.h<row*.778f || gate.y+gate.h>row*.82f)
+                    throw new Exception("Lift landing "+row);
                 var layout=new BarLayout(row,true);
                 if(Math.Abs(layout.horizontal*MiniRoom.HullScale-layout.scale)>.001f ||
-                    layout.Hip+184*layout.scale>row-5 || new RoomFrame(true,false,row,0).sh>.5f)
+                    layout.Hip+162*layout.scale>row-5 || new RoomFrame(true,false,row,0).sh>1/3f)
                     throw new Exception("Kitchen overview proportions "+row);
             }
             game=new Diner{level=10,viewFloor=1};
@@ -723,8 +922,24 @@ namespace CosmicKitchen
                     night=dark;
                     foreach(var guest in game.guests)guest.skin=(guest.seat+(night?2:0))%5;
                     string name=dir+"/Seats"+style+(night?"Night":"Day");
+                    if(style==0)
+                    {
+                        // Compare each seated character to the same guest standing at that stool.
+                        foreach(var guest in game.guests){guest.phase=Phase.Arriving;guest.x=guest.Table;}
+                        focus=1;Capture(name+"Standing.png");
+                        focus=0;Capture(name+"StandingDeck.png");
+                        foreach(var guest in game.guests)guest.phase=Phase.Eating;
+                    }
                     focus=1;Capture(name+".png");
                     focus=0;Capture(name+"Deck.png");
+                    if(style==0 && !dark)
+                    {
+                        int cooksBefore=game.chefs;
+                        game.chefs=3;
+                        focus=1;Capture(name+"Busy.png");
+                        focus=0;Capture(name+"BusyDeck.png");
+                        game.chefs=cooksBefore;
+                    }
                     if(style==4 && !dark)
                     {
                         height=1040;Capture(name+"DeckShort.png");
@@ -742,7 +957,7 @@ namespace CosmicKitchen
             Bind();game.Arrive();
             for(int n=0;n<80;n++)StepKitchen();
             Capture(dir+"/Order.png");
-            Click(646,210);
+            Click(646,255);
             if(page!=CookingPage)throw new Exception("order entry");
             Capture(dir+"/Ingredients.png");
             foreach(int x in new[]{162,360,558})Click(x,CookTop+450);
@@ -766,7 +981,7 @@ namespace CosmicKitchen
             game.Arrive();
             for(int t=0;t<80;t++)StepKitchen();
             Capture(dir+"/Shortage.png");
-            Click(647,210);
+            Click(647,255);
             Capture(dir+"/Missing.png");
             Click(165,CookTop+450);
             Click(360,HoldTop+40);
@@ -909,7 +1124,7 @@ namespace CosmicKitchen
                 Capture(dir+(u.skin==3?"/MealLeaf.png":"/Tray"+u.id+".png"));
                 game.Assign(h,false,Now);
                 // A stale service sprite in a save must follow the assigned hero after load.
-                game.staff[0].skin=(u.skin+1)%heroArt.Length;
+                game.staff[0].skin=(u.skin+1)%game.rules.units.Length;
                 game.Configure(game.rules);
                 if(game.staff[0].skin!=u.skin || Portrait(h.spec)!=Portrait(u))
                     throw new Exception("Wrong server after rebinding: "+u.id);
@@ -993,6 +1208,33 @@ namespace CosmicKitchen
             }
         }
         // A deterministic animation reel uses real simulation ticks and never touches a player's save.
+        // Render the three guest paths at close range for seam and aliasing checks.
+        void GuestMotionDemo(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            for(int frame=0;frame<32;frame++)
+            using(var b=new Bitmap(1500,966))
+            using(var g=Graphics.FromImage(b))
+            {
+                canvas=g;
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.Clear(Hex(0x102643));
+                float t=frame/32f;
+                for(int i=0;i<guestFits.Length;i++)
+                {
+                    int x=150+i*300;
+                    Box(x-146,6,292,320,Hex(0xffefd6),20);
+                    Box(x-146,332,292,304,Hex(0xc3efe7),20);
+                    Box(x-146,642,292,318,Hex(0xbedaef),20);
+                    PlayRig(i,"Walk",1-t,x,309,1.62f);
+                    PlayRig(i+13,"Eat",t,x,610,320*guestFits[i].SeatRatio*2.172f*.94f);
+                    GuestLiftStep(i,t,x,800,320,-10);
+                }
+                b.Save(Path.Combine(dir,frame+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
         void RigDemo(string dir)
         {
             Directory.CreateDirectory(dir);
@@ -1177,6 +1419,7 @@ namespace CosmicKitchen
                 }
                 return;
             }
+            if(args.Length==2 && args[0]=="--guest-motion"){Bind();GuestMotionDemo(args[1]);return;}
             if(args.Length==2 && args[0]=="--rig-demo") {Bind();RigDemo(args[1]);return;}
             if(args.Length==2 && args[0]=="--idle-cast") {Bind();IdleCast(args[1]);return;}
             if(args.Length==2 && args[0]=="--idle") {Bind();IdleDemo(args[1]);return;}
@@ -1184,7 +1427,9 @@ namespace CosmicKitchen
             if(args.Length==2 && args[0]=="--chef-faces") {Bind();ChefExpressions(args[1]);return;}
             if(args.Length==2 && args[0]=="--cooking") {RecordMotion(args[1],true);return;}
             if(args.Length==2 && args[0]=="--motion") {RecordMotion(args[1]);return;}
+            if(args.Length==2 && args[0]=="--card-zoom"){Bind();VerifyCardZoom(args[1]);return;}
             if(args.Length==2 && args[0]=="--recruit") {Bind();VerifyRecruit(args[1]);return;}
+            if(args.Length==2 && args[0]=="--rooms"){ReferenceRooms(args[1]);VerifyBarSeats(args[1]);return;}
             if(args.Length==2 && args[0]=="--verify") {Bind();Verify(args[1]);return;}
             game=ProgressFile.Load(path,Restore,null)??new Diner{viewFloor=1};
             Bind();

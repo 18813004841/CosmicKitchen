@@ -20,7 +20,6 @@ namespace CosmicKitchen
         public readonly List<Fighter> impacts=new List<Fighter>();
         public readonly List<int> damage=new List<int>();
         public string cast,passive;
-        public bool immune;
         public List<int> incoming=new List<int>();
         public int coins,books;
         public readonly List<CoinDrop> coinDrops=new List<CoinDrop>();

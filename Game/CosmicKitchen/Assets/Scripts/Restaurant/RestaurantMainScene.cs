@@ -21,9 +21,10 @@ namespace CosmicKitchen
 
         void Awake()
         {
-            StartFeedback();
             font = Font.CreateDynamicFontFromOSFont(new[] { "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans CJK", "Droid Sans Fallback" }, 36);
             if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if(characterGallery){SetupGallery();return;}
+            StartFeedback();
             SetupView();
             bool tourSmoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-tourSmoke")>=0;
             bool smoke=tourSmoke || Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-starSmoke")>=0;
@@ -110,7 +111,7 @@ namespace CosmicKitchen
 
         void Save()
         {
-            if (game == null || paused) return;
+            if (characterGallery || game == null || paused) return;
             CheckpointRun();
             game.Payroll(Now);
             game.savedAt = Math.Max(game.savedAt, Now);
@@ -125,7 +126,7 @@ namespace CosmicKitchen
 
         void OnApplicationPause(bool value)
         {
-            if (game == null || paused == value) return;
+            if (characterGallery || game == null || paused == value) return;
             if (value) { SuspendTour(); holdingCook=pressed=false; if(holdTarget)holdTarget.Release(); Save(); paused = true; }
             else
             {
@@ -137,12 +138,13 @@ namespace CosmicKitchen
         }
         void OnApplicationFocus(bool active)
         {
-            if(!active){holdingCook=pressed=false;SuspendTour();}
+            if(!characterGallery && !active){holdingCook=pressed=false;SuspendTour();}
         }
         void OnApplicationQuit() => Save();
 
         void Update()
         {
+            if(characterGallery){UpdateGallery();return;}
             if (paused || game == null) return;
             UpdateMusic();
             var safe = Screen.safeArea;

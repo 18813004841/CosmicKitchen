@@ -27,8 +27,8 @@ Transform:
   m_GameObject: {fileID: 97003881911911035}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.403, z: 0}
-  m_LocalScale: {x: 0.2176656, y: 0.27889273, z: 1}
+  m_LocalPosition: {x: 0, y: -0.02682, z: 0}
+  m_LocalScale: {x: 0.3143736, y: 0.3676935, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 8549060459866653897}
@@ -79,12 +79,12 @@ SpriteRenderer:
   m_SortingLayerID: 0
   m_SortingLayer: 0
   m_SortingOrder: 50
-  m_Sprite: {fileID: 8710772796560939879, guid: 41dcf448d9b8daa418a4b74dcd635d4e, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 4577db9c5e8cc240ef22c186793bbbc2, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 6.34, y: 2.89}
+  m_Size: {x: 3.64, y: 2.48}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -202,8 +202,8 @@ Transform:
   m_GameObject: {fileID: 6430547057147032920}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.015499954, z: 0}
-  m_LocalScale: {x: 0.31309903, y: 0.31844866, z: 1}
+  m_LocalPosition: {x: 0, y: 0.14304, z: 0}
+  m_LocalScale: {x: 0.5348718, y: 0.4045839, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 8549060459866653897}
@@ -254,12 +254,12 @@ SpriteRenderer:
   m_SortingLayerID: 0
   m_SortingLayer: 0
   m_SortingOrder: 10
-  m_Sprite: {fileID: 1391849852316778699, guid: 41dcf448d9b8daa418a4b74dcd635d4e, type: 3}
+  m_Sprite: {fileID: 21300000, guid: b4300c0171f38973d17f08a28b65bf03, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 3.13, y: 4.77}
+  m_Size: {x: 1.8, y: 2.74}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -291,7 +291,7 @@ Transform:
   m_GameObject: {fileID: 8997362640028068835}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.576, y: -0.868, z: 0}
+  m_LocalPosition: {x: 0.576, y: -0.98, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

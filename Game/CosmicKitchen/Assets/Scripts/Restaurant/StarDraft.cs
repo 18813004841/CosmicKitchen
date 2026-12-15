@@ -104,10 +104,6 @@ namespace CosmicKitchen
             int l=++cards.levels[id];
             if(id==3)hero.attack+=(cards.baseAttack*l+5)/10-(cards.baseAttack*(l-1)+5)/10;
             if(id==4)hero.armor++;
-            if(id==1&&owner.id=="Meteor"){
-                int bonus=Math.Max(1,(int)Math.Ceiling(cards.baseAttack*.06*cards.Power(1)));
-                hero.armor+=bonus-cards.rockArmor;cards.rockArmor=bonus;
-            }
             if(id==5){
                 int limit=cards.baseLife+(cards.baseLife*12*l+50)/100;
                 hero.hp+=limit-maxLife;maxLife=limit;

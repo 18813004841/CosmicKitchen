@@ -78,7 +78,7 @@ public static class RestaurantBuilder
         if(!kitchen)table.desk=Part(table.transform,"Tabletop","Tabletop",50);
         table.seat=Node("Seat",table.transform);
         table.servicePoint=Node("ServicePoint",table.transform);
-        table.Place(0,0,1,310,false,kitchen);
+        table.Place(0,0,1,RestaurantFloor.PrefabHeight(kitchen),false,kitchen);
         return Save(table);
     }
     static RestaurantFloor Floor(bool kitchen)
@@ -92,7 +92,7 @@ public static class RestaurantBuilder
         var lift=Node("Elevator",floor.transform);
         floor.door=Part(lift,"Door",kitchen?"GroundDoor":"DiningDoor",-1100);
         floor.doorOpen=Part(lift,"Open","DoorShade",1);
-        floor.doorOpen.color=new Color32(16,20,50,255);
+        floor.doorOpen.color=Color.white;
         floor.doorOpen.enabled=false;
         floor.deck=Node("Deck",floor.transform);
         if(kitchen)
@@ -102,7 +102,7 @@ public static class RestaurantBuilder
             floor.lip=Part(bar,"Worktop","Worktop",30);
             floor.rim=Part(bar,"Trim","Trim",31);
             floor.stool=sprites["Stool"];
-            floor.closeStools=new[]{sprites["Seat1"],sprites["Seat2"],sprites["Seat3"]};
+            floor.closeStools=new[]{floor.stool,floor.stool,floor.stool};
             floor.chefs=Node("Chefs",bar);
         }
         var tables=Node("Tables",floor.transform);
@@ -111,7 +111,7 @@ public static class RestaurantBuilder
             floor.tables[i]=Spawn(prefab,tables,"Table_0"+(i+1));
         floor.customers=Node("Customers",floor.transform);
         floor.servers=Node("Waiters",floor.transform);
-        floor.Layout(0,310,false);
+        floor.Layout(0,RestaurantFloor.PrefabHeight(kitchen),false);
         foreach(var table in floor.tables)
         {
             PrefabUtility.RecordPrefabInstancePropertyModifications(table.transform);
@@ -238,6 +238,14 @@ public static class RestaurantBuilder
             const float a=942f/1672,b=1072f/1672,c=1136f/1672;
             Slice("Kitchen",("KitchenWall",0,0,1,a),("Worktop",0,a,1,b-a),("Trim",0,b,1,c-b),
                 ("Seat1",0,c,1/3f,1-c),("Seat2",1/3f,c,1/3f,1-c),("Seat3",2/3f,c,1/3f,1-c));
+            // The preview is sliced by the same baker as the runtime suites.
+            Sprite Preview(string name)=>AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/DeckPreview/"+name+".png")
+                ?? throw new Exception("Missing "+name+". Run Tools/Suites.mjs to bake the room art.");
+            foreach(string name in new[]{"Chair","Stool","Tabletop","Counter"})sprites[name]=Preview(name);
+            sprites["Ground"]=Preview("Kitchen");
+            sprites["DiningRoom"]=Preview("Dining");
+            sprites["GroundDoor"]=sprites["DiningDoor"]=Preview("Door");
+            sprites["DoorShade"]=Preview("Open");
             var cast=JsonUtility.FromJson<RestaurantMainScene.Cast>(Resources.Load<TextAsset>("KitchenRigs/Cast").text);
             var actors=new RestaurantActor[cast.rigs.Length];
             for(int i=0;i<actors.Length;i++)

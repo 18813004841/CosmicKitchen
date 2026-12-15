@@ -66,11 +66,63 @@ partial class DinerCheck
     {
         var d=New(0);d.Configure(Data<Expedition>("Expedition"));return d;
     }
+    static void NewServerChecks()
+    {
+        foreach(string id in new[]{"Motuan","Rongqiu","Taoyu"}){
+            var game=StarGame();
+            game.coins=100000;game.level=5;
+            int tier=id=="Rongqiu"?1:0;
+            int role=id=="Motuan"?2:id=="Rongqiu"?0:1;
+            var eligible=game.rules.units.Where(u=>!u.monster&&!u.boss&&u.quality==tier).ToArray();
+            int pick=Array.FindIndex(eligible,u=>u.id==id);
+            Check(pick>=0,"missing new server "+id);
+            int roll=tier==0?0:game.rules.weights[0];
+            var h=game.Draw(new FixedRoll(roll,pick));
+            Check(h.id==id && h.spec.role==role && !h.chef && h.Wage==40 && h.spec.card=="Stars/Recruit"+id,"recruit "+id);
+            game.Draw(new FixedRoll(80,0));
+            Check(game.Draw(new FixedRoll(roll,pick))==h && h.points==game.rules.points[tier],"duplicate "+id);
+            h.experience=10000;
+            while(h.level<10)Check(game.Train(h),"level "+id);
+            Check(game.Train(h)&&h.rank==1,"rank "+id);
+            Check(game.Assign(h,true,1)&&game.CookSkin(0)==h.skin&&h.Wage==60,"kitchen "+id);
+            Check(game.Assign(h,false,2)&&game.staff[0].skin==h.skin&&h.Wage==40,"service "+id);
+            var mission=new StarRun(game,h,new Random(99));
+            game.challenge=mission.Capture(null,0,0,0);
+            var copy=json.Deserialize<Diner>(json.Serialize(game));
+            copy.Bind(game.dishes,game.foods);copy.Configure(game.rules);
+            var loaded=StarRun.Restore(copy);
+            Check(loaded!=null && loaded.owner.id==id && loaded.owner.rank==1 &&
+                loaded.owner.spec.card==h.spec.card && copy.staff[0].skin==h.skin,"restore "+id);
+            Console.WriteLine("PASS recruit / duplicate / rank / jobs / checkpoint "+id);
+        }
+    }
     static void DungeonChecks()
     {
+        NewServerChecks();
+        var legacy=StarGame();
+        legacy.level=10;
+        var keeper=legacy.Draw(new Random(2));
+        legacy.roster.Add(new Employee{id="Meteor",chef=true,slot=0});
+        legacy.chefs=1;
+        legacy.roster.Add(new Employee{id="Spore",slot=0});
+        legacy.staff.Add(new Server{skin=6});
+        Check(legacy.Assign(keeper,false,1),"legacy job");
+        legacy.victories.Add("Meteor");
+        legacy.challenge=new StarRun(legacy,keeper,new Random(42)).Capture(null,0,0,0);
+        legacy.challenge.enemies.Single(e=>e.boss).unitId="Meteor";
+        legacy.Configure(legacy.rules);
+        Check(legacy.roster.Single()==keeper && legacy.chefs==0 && keeper.slot==0 && legacy.staff.Count==1 &&
+            legacy.victories.Single()==legacy.rules.stages[0].boss && StarRun.Restore(legacy)?.owner==keeper,"retired hero migration");
+        legacy.challenge.hero.unitId="Spore";
+        legacy.Configure(legacy.rules);
+        Check(legacy.challenge==null,"retired hero checkpoint");
         var game=StarGame();
         var crew=game.rules.units.Where(u=>!u.monster).ToArray();
-        Check(crew.Length==15 && Art.Heroes.Count==15 && Art.Bosses.Count==10,"catalog coverage");
+        Check(crew.Length==8 && Art.Heroes.Count==crew.Length && Art.Bosses.Count==10,"catalog coverage");
+        foreach(var id in new[]{"AuntGu","Bobo","Jinjin","Yan","Luma"}){
+            var card=game.rules.Unit(id).card;
+            Check(card=="Stars/Recruit"+id && System.IO.File.Exists("Assets/Art/Resources/"+card+".png"),"illustrated card "+id);
+        }
         foreach(var unit in crew){
             var player=new Employee{id=unit.id,level=20};
             game.roster.Add(player);game.Configure(game.rules);
@@ -111,9 +163,6 @@ partial class DinerCheck
                 var hit=trial.Act(group[1]);
                 Check(hit.cast==trial.Arts[0].name&&hit.hit>0,"forced proc "+player.id);
                 if(i==0&&player.id=="AuntGu")Check(group.All(e=>e.weak>=1),"steam weakens whole row");
-                if(i==0&&player.id=="Void")Check(group.All(e=>e.link>0&&e.burn>0),"fire spread");
-                if(i==0&&player.id=="Meteor")Check(hit.immune&&hit.collision==0&&trial.hero.hp==trial.maxLife,"golden body");
-                if(i==0&&player.id=="Spore")Check(group.All(e=>e.poison>0),"poison splash");
             }
         }
         var d=StarGame();
@@ -384,7 +433,7 @@ partial class DinerCheck
         boss.hp=1;test.hero.hp=1;
         var end=test.Act(boss);
         Check(end.victory&&test.ended&&end.healed==0&&end.newBoss&&test.Act(boss)==null,"mutual death");
-        Check(d.Draw(new FixedRoll(50,1)).id==boss.unit.id,"unlocked summon");
+        Check(d.Draw(new FixedRoll(50,1)).id!=boss.unit.id,"boss excluded from summons");
         int n=Array.FindIndex(d.foods,f=>f.id==d.rules.stages[0].unlockFood);
         Check(end.loot[0].id==d.foods[n].id&&end.loot[0].stock&&d.stock[n]>=d.rules.stockAmount,"fixed first win");
         var restored=json.Deserialize<Diner>(json.Serialize(d));
@@ -466,7 +515,7 @@ partial class DinerCheck
         balance.coins=100000000;
         int[] totals=new int[5];
         for(int step=0;step<50000;step++)totals[balance.Draw(rngStats).spec.quality]++;
-        Check(balance.roster.Count==15,"unique hero count");
+        Check(balance.roster.Count==8 && balance.roster.All(h=>!h.spec.monster),"unique hero count");
         Console.WriteLine("50000 draws (all unlocked) "+string.Join(",",totals));
         BossMaterialChecks();
         var longRun=StarGame();
@@ -490,11 +539,11 @@ partial class DinerCheck
         for(int trial=0;trial<100;trial++){
             int step=0;
             Employee c;
-            do{ c=sim.Draw(rolls); step++; }while(c.id!="Core" || sim.gainedPoints==0);
+            do{ c=sim.Draw(rolls); step++; }while(c.id!="Yan" || sim.gainedPoints==0);
             prices.Add(step);
             sim.roster.Clear();
         }
-        Console.WriteLine($"Core first rank from empty roster, mean draws {prices.Average():F1}");
+        Console.WriteLine($"Yan first rank from empty roster, mean draws {prices.Average():F1}");
         var earnings=StarGame();
         var chef=earnings.Draw(new FixedRoll(80,1));
         earnings.Assign(chef,true,1);

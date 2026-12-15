@@ -17,20 +17,20 @@ namespace CosmicKitchen
         string Hint()
         {
             switch(Level.boss){
-                case "Spore":return new[]{"阻止孵化","驱散毒雾","清除幼体"}[cards.move];
-                case "Tide":return new[]{"击破反冲","破蚌移盾","夺取治疗"}[cards.move];
-                case "Void":return new[]{"防止灼烧","击破解火","阻止引爆"}[cards.move];
-                case "Core":return new[]{"夺取护盾","阻止蓄能","每颗减半"}[cards.move];
-                case "Galaxy":return cards.move==1?"击破任意星标":"打断射击";
+                case "Gate2":return new[]{"阻止孵化","驱散毒雾","清除幼体"}[cards.move];
+                case "Gate5":return new[]{"击破反冲","破蚌移盾","夺取治疗"}[cards.move];
+                case "Gate8":return new[]{"防止灼烧","击破解火","阻止引爆"}[cards.move];
+                case "Gate10":return new[]{"夺取护盾","阻止蓄能","每颗减半"}[cards.move];
+                case "Gate9":return cards.move==1?"击破任意星标":"打断射击";
                 default:return "击破亮标";
             }
         }
         static readonly Dictionary<string,string[]> FocusNames=new Dictionary<string,string[]>{
-            {"Meteor",new[]{"落石","石卫","甲片"}},{"Spore",new[]{"孢子囊","毒蕈","幼体"}},
-            {"Orbit",new[]{"信标","星环","僚机"}},{"Lava",new[]{"油锅","火精","排气阀"}},
-            {"Tide",new[]{"潮珠","护潮蚌","泉眼"}},{"Aurora",new[]{"光镜","冰隼","冰镜"}},
-            {"Crystal",new[]{"晶柱","镜晶","碎晶"}},{"Void",new[]{"火种","影偶","引信"}},
-            {"Galaxy",new[]{"瞄准器","星标","弩机"}},{"Core",new[]{"星核","引力井","核心"}}
+            {"Gate1",new[]{"落石","石卫","甲片"}},{"Gate2",new[]{"孢子囊","毒蕈","幼体"}},
+            {"Gate3",new[]{"信标","星环","僚机"}},{"Gate4",new[]{"油锅","火精","排气阀"}},
+            {"Gate5",new[]{"潮珠","护潮蚌","泉眼"}},{"Gate6",new[]{"光镜","冰隼","冰镜"}},
+            {"Gate7",new[]{"晶柱","镜晶","碎晶"}},{"Gate8",new[]{"火种","影偶","引信"}},
+            {"Gate9",new[]{"瞄准器","星标","弩机"}},{"Gate10",new[]{"星核","引力井","核心"}}
         };
         int Protect(Fighter boss,int damage)
         {
@@ -56,7 +56,7 @@ namespace CosmicKitchen
             var c=cards;
             if(c.timer>0||c.rest>0||boss.hp==0||!Visible(boss))return;
             int move=(BossSkills-1+c.sequence++)%BossSkills;
-            if(Level.boss=="Spore"&&BossSkills==3&&enemies.Any(e=>e.label=="幼体"&&e.hp>0))move=2;
+            if(Level.boss=="Gate2"&&BossSkills==3&&enemies.Any(e=>e.label=="幼体"&&e.hp>0))move=2;
             string title=FocusNames[Level.boss][move];
             if(title=="幼体"&&!enemies.Any(e=>e.hp>0&&e.label=="幼体")){move=0;title="孢子囊";}
             if(title=="泉眼"&&c.used){move=0;title="潮珠";}

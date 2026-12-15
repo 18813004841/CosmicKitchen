@@ -35,6 +35,11 @@ namespace CosmicKitchen
             hudGroup=panels[0].GetComponent<CanvasGroup>();
             staffManager.Initialize(cooks[0]);
             mainCamera.backgroundColor=Ink;
+            SetupShapes();
+            panels[0].BindNavigation(font,()=>focus=focus==0?1:0,()=>OpenCrew(0),()=>OpenList(2),()=>OpenList(3));
+        }
+        void SetupShapes()
+        {
             mask=new Texture2D(66,66,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
             for(int j=0;j<66;j++)
             for(int i=0;i<66;i++)
@@ -44,13 +49,16 @@ namespace CosmicKitchen
             }
             mask.Apply(false,true);
             round=Sprite.Create(mask,new Rect(0,0,66,66),Vector2.one*.5f,100,0,SpriteMeshType.FullRect,new Vector4(32,32,32,32));
-            panels[0].BindNavigation(font,()=>focus=focus==0?1:0,()=>OpenCrew(0),()=>OpenList(2),()=>OpenList(3));
             white=Sprite.Create(mask,new Rect(32,32,2,2),Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
         }
         void OnDestroy()
         {
             StopFeedback();
             foreach(var s in dishes.Values)Destroy(s);
+            foreach(var s in walkFrames)if(s)Destroy(s);
+            foreach(var s in guestRearParts)if(s)Destroy(s);
+            foreach(var s in panelFrames)if(s)Destroy(s);
+            ReleaseCrewFrames();
             foreach(var set in roomArt.Values)foreach(var sprite in set)Destroy(sprite);
             if(skyMaterial)Destroy(skyMaterial);
             if(skyMesh)Destroy(skyMesh);
@@ -103,7 +111,7 @@ namespace CosmicKitchen
 
         void LateUpdate()
         {
-            if(paused||scale<=0||game==null)return;
+            if(characterGallery||paused||scale<=0||game==null)return;
             // World y=0 is the safe top. Clear and draw the pixels above it too.
             float worldHeight=height+BottomInset;
             mainCamera.pixelRect=new Rect(left,0,720*scale,viewportHeight);

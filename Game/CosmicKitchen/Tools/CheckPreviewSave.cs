@@ -45,11 +45,16 @@ static class CheckPreviewSave
             ProgressFile.Write(copy,Write(current));
             var after=ProgressFile.Load(copy,Read,null);
             after.Bind(dishes,foods);after.Configure(settings);
+            var formerBosses=new[]{"Meteor","Spore","Orbit","Lava","Tide","Aurora","Crystal","Void","Galaxy","Core"};
+            var expectedClears=before.victories.Select(id=>{
+                int i=Array.IndexOf(formerBosses,id);
+                return i<0?id:settings.stages[i].boss;
+            }).OrderBy(id=>id);
             if(after.level!=before.level || after.coins!=before.coins || after.autoSupply!=before.autoSupply ||
               !before.menu.SequenceEqual(after.menu.Take(before.menu.Length)) ||
               !before.stock.SequenceEqual(after.stock.Take(before.stock.Length)) ||
-              !before.victories.SequenceEqual(after.victories) || before.guests.Count!=after.guests.Count ||
-              !before.roster.Select(h=>h.id+":"+h.experience).SequenceEqual(after.roster.Select(h=>h.id+":"+h.experience)))
+              !expectedClears.SequenceEqual(after.victories.OrderBy(id=>id)) || before.guests.Count!=after.guests.Count ||
+              !before.roster.Where(h=>!formerBosses.Contains(h.id)).Select(h=>h.id+":"+h.experience).SequenceEqual(after.roster.Select(h=>h.id+":"+h.experience)))
                 throw new Exception("Migration changed the historical save");
             foreach(string victory in after.victories){
                 var d=after.dishes.First(dish=>dish.firstBoss==victory);

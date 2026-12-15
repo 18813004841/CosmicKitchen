@@ -13,10 +13,16 @@ const rect=(x,y,w,h,r,c,s=3)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'
 const group=(t,p)=>'<g transform="'+t+'">'+p+'</g>';
 const sym=p=>p+group('translate(200 0) scale(-1 1)',p);
 const gold='url(#gold)',skin='url(#skin)',ink='#19163c',snow='#fffadc';
-async function bake(name,w,h,d,defs='',scale=2){
+function vector(w,h,d,defs='',scale=2){
  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w*scale+'" height="'+h*scale+'" viewBox="0 0 '+w+' '+h+'"><defs>'+g('gold','#fff799','#f98928')+defs+'</defs><g stroke="'+ink+'" stroke-linecap="round" stroke-linejoin="round">'+d+'</g></svg>';
- await sharp(Buffer.from(svg)).png().toFile(out+name+'.png');
+ return Buffer.from(svg);
 }
+async function bake(name,w,h,d,defs='',scale=2){
+ await sharp(vector(w,h,d,defs,scale)).png().toFile(out+name+'.png');
+}
+// The same palette and crest define each recruit from the rear.
+const backs=[];
+const boardingOnly=process.argv.includes('--boarding');
 const colors=['#b7aaff','#ff75af','#9ceaff','#ff642d','#42e9c1','#9cd5ff','#cb8cff','#885aff','#ffee54','#fc5292','#ffa459','#7985ff','#a4fbda','#b79788','#6dd9ec','#fe8cff','#b8eeff','#ffe269','#fd9be4'];
 for(let i=5;i<24;i++){
  const c=colors[i-5],v=i-5,dark=['#553889','#a12a66','#1669ab','#9e212d','#146488'][v%5];
@@ -44,8 +50,14 @@ for(let i=5;i<24;i++){
  if(v%10===1)head+=crest;else head=crest+head;
  head+=path('M44 60 Q100 33 156 60 L154 69 Q100 52 46 69Z',gold)+gem(100,56);
  if(i<15)head+=sym(circle(45,70,7,gold));
- await bake('Unit'+i,200,200,body+head,defs);
+ const back=rect(38,44,124,93,v%4===0?25:46,skin,5);
+ const band=path('M42 61 Q100 81 158 61 L157 71 Q100 92 43 71Z',gold);
+ const pack=rect(68,126,64,48,12,'url(#coat)',4)+path('M71 144H129','none',3)+gem(100,149);
+ backs.push(vector(200,200,body+pack+(v%10===1?back+crest:crest+back)+band,defs));
+ if(!boardingOnly)await bake('Unit'+i,200,200,body+head,defs);
 }
+await (await import('./LiftWalk.mjs')).bakeWalk(sharp,backs);
+if(boardingOnly)process.exit(0);
 const palette=[
  ['#d7d7ff','#8873c7','#413768','#6858ba'],
  ['#994d62','#4a223f','#ff7b23','#ff3b22'],

@@ -178,7 +178,11 @@ namespace CosmicKitchen
                     icon=Symbol.Diner;go=()=>focus=0;
                 }else return;
             }
-            Badge(43,y,634,57,night?Ink:Paper);
+            if(ThemeId==0){
+                y=height-175;
+                Box(0,y-2,720,65,night?Ink:Paper);
+                Box(0,y-2,720,2,Line);
+            }else Badge(43,y,634,57,night?Ink:Paper);
             Icon(icon,99,y+28,45);
             Text(127,y,479,57,title,20,night?Cream:Ink);
             Text(605,y,45,57,"›",31,night?Gold:Sea);

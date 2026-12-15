@@ -11,9 +11,9 @@ namespace CosmicKitchen
         bool placed;
         public Vector3 Offset=>transform.localPosition-layout;
         public Vector3 ServiceOffset=>Offset+servicePoint.localPosition-serviceLayout;
-        public void RememberOverview(Vector3 anchor)
+        public void RememberOverview(Vector3 anchor,float height)
         {
-            layout=anchor;serviceLayout=new Vector3(.576f,-.868f);placed=true;
+            layout=anchor;serviceLayout=new Vector3(.576f,-height*.0028f);placed=true;
         }
         SpriteRenderer shadow;
         public void SetShadow(Sprite sprite)
@@ -44,13 +44,14 @@ namespace CosmicKitchen
             placed=true;
             if(kitchen)
             {
-                RestaurantFloor.Fit(chair,0,detail?0:h*(MiniRoom.Seats-.82f),detail?240:MiniRoom.SeatWidth,detail?h:h*(1-MiniRoom.Seats));
+                var bar=new BarLayout(h,true);
+                RestaurantFloor.Fit(chair,0,-110*bar.scale,220*bar.horizontal,330*bar.scale);
                 return;
             }
             if(shadow)
             {
-                shadow.enabled=detail;
-                if(detail)RestaurantFloor.Fit(shadow,0,78*s,320*s,48*s);
+                float k=detail?s:MiniRoom.TableScale;
+                RestaurantFloor.Fit(shadow,0,78*k,320*k,48*k);
             }
             if(!detail)s=MiniRoom.TableScale;
             float horizontal=detail?s:s/MiniRoom.HullScale;

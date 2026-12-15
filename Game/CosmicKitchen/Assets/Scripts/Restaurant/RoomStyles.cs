@@ -14,9 +14,14 @@ namespace CosmicKitchen
             public readonly float liftU,liftV;
             public readonly bool highBack;
             readonly int index;
-            // Distance from the lower edge of each wall to the centre of the glazing.
-            static readonly int[] kitchenGlass={271,308,266,269,295},hallGlass={113,129,117,115,117};
-            public float GlassOffset(bool bar)=>(bar?kitchenGlass:hallGlass)[index];
+            public string door=>"CabinLift";
+            public float DoorW=>MiniRoom.LiftU;
+            public float DoorH=>MiniRoom.LiftV;
+            public float DoorV(bool open)=>liftV+(open?MiniRoom.LiftV:0);
+            // The wall sheets share a sill and centre. The ice kitchen has a
+            // slightly taller gap between the bottom of its pane and worktop.
+            public float DeckGlassY(float wall,bool bar)=>bar?wall*.5f-20:wall-134;
+            public float GlassOffset(bool bar)=>bar?(index==3?404:393):161;
             public Suite(int id,bool night)
             {
                 index=id;
@@ -43,7 +48,7 @@ namespace CosmicKitchen
         bool ShowingPhotoWall=>focus==2&&VisitedStops>0;
         // The detail floor starts at y=0, but its wall starts below the HUD.
         float DetailGlassY(RoomFrame frame,bool kitchen)
-            =>WallStart+frame.wall-roomStyle.GlassOffset(kitchen)/frame.sw;
+            =>WallStart+frame.wall-(roomStyle.GlassOffset(kitchen)-frame.trimBelow)/frame.sw;
 
         // Each souvenir keeps its own angle when the deck, lighting or save changes.
         static readonly sbyte[] printAngles={
@@ -59,23 +64,19 @@ namespace CosmicKitchen
             for(int i=count;i<wallPrints.Count;i++)wallPrints[i].gameObject.SetActive(false);
 #endif
             if(count==0)return;
-            int style=game.floorStyles[1];
             // Two loose groups leave the moving sky visible down the middle.
             float scale=detail?System.Math.Min(1.25f,1/frame.sw):MiniRoom.HullScale*600/720;
             // Keep y floor-local for both renderers. In overview the floor transform
             // already supplies floorTop, so only the desktop canvas needs to add it.
-            float centerY=detail?DetailGlassY(frame,false):frame.wall*.5f-7;
-            // Leave room for the cherry branch, hanging crystals and garden lamps.
-            float span=style==1?.82f:.9f;
-            float trim=style==3?32:style==4?20:style==2?28:0;
-            float offset=style==1?7:style==2?(detail?-6:2):style==3?-2:0;
-            centerY+=(trim*.5f+offset)*scale;
+            float centerY=detail?DetailGlassY(frame,false):roomStyle.DeckGlassY(frame.wall,false)-7;
+            // Keep the outer corners inside the narrowest rounded frame.
+            const float span=.9f;
             int half=(count+1)/2;
             int columns=half==1?1:half<=4?2:half<=6?3:half<=12?4:5;
             int lines=(half+columns-1)/columns;
             float pitch=System.Math.Min(150,200f/columns)*scale;
-            float step=System.Math.Min(108,(150-trim)/lines)*scale;
-            float size=System.Math.Min(pitch*.74f,step*.9f)*(style==1?.88f:.97f);
+            float step=System.Math.Min(108,150f/lines)*scale;
+            float size=System.Math.Min(pitch*.74f,step*.9f)*.97f;
 #if !ORBIT_DESKTOP
             if(!wallGallery)
             {
@@ -161,18 +162,19 @@ namespace CosmicKitchen
             }
             const float a=BarLayout.WallUV,b=BarLayout.TrimUV;
             var mote=Slice(style.furniture,240/720f,26/540f,140/720f,140/540f);
-            var closed=Slice("CabinLift",style.liftU,style.liftV,MiniRoom.LiftU,MiniRoom.LiftV);
-            var open=Slice("CabinLift",style.liftU,style.liftV+MiniRoom.LiftV,MiniRoom.LiftU,MiniRoom.LiftV);
+            Sprite Door(bool open)=>Slice(style.door,style.liftU,style.DoorV(open),style.DoorW,style.DoorH);
+            var closed=Door(false);
+            var open=Door(true);
             return roomArt[key]=kitchen?new[]{
                 Slice(style.kitchen,0,0,1,a),Slice(style.kitchen,0,a,1,b-a),Slice(style.kitchen,0,b,1,1-b),
                 Slice("CabinStools",style.liftU,style.liftV,.2f,.5f),
-                Slice(style.mini,5/6f,0,1/6f,.5f),closed,open,mote
+                Slice(style.mini,5/6f,1/3f,1/6f,1/3f),Slice(style.mini,0,486/1080f,5/6f,234/1080f),closed,open,mote
             }:new[]{
-                Slice(style.dining,0,0,1,1),Slice(style.furniture,.625f,.12f,.25f,.76f),
-                Slice(style.furniture,.025f,.38f,.505f,.46f),Slice(style.mini,5/6f,0,1/6f,.5f),
+                Slice(style.dining,0,0,1,1),Slice(style.furniture,.625f,65/540f,.25f,274/540f),
+                Slice(style.furniture,.025f,.38f,.505f,.46f),Slice(style.mini,5/6f,0,1/6f,1/3f),
                 Slice(style.furniture,20/720f,472/540f,320/720f,48/540f),
                 Slice(style.dining,0,RoomFrame.HallUV,1,1-RoomFrame.HallUV),
-                Slice(style.mini,0,.5f,5/6f,126/720f),closed,open,mote
+                Slice(style.mini,0,1/3f,5/6f,126/1080f),closed,open,mote
             };
         }
 #endif
@@ -246,7 +248,7 @@ namespace CosmicKitchen
         void Furniture(Suite style,float x,float y,float w,float h,bool table)
         {
             if(table)Region(style.furniture,x,y,w,h,.025f,.38f,.505f,.46f);
-            else Region(style.furniture,x,y,w,h,.625f,.12f,.25f,.76f);
+            else Region(style.furniture,x,y,w,h,.625f,65/540f,.25f,274/540f);
         }
 
         void SelectRoom(int floor)
@@ -267,7 +269,9 @@ namespace CosmicKitchen
             const float x=60,w=276,h=460;
             Box(x-5,y-5,w+10,h+10,Ink,8);
             const float previewScale=w/720;
-            var frame=new RoomFrame(styleFloor==1,true,h/previewScale,0);
+            // Preview the same play area cropped between navigation and the footer.
+            float fullHeight=h/previewScale+WallStart+112;
+            var frame=new RoomFrame(styleFloor==1,true,fullHeight,WallStart);
             float wall=frame.wall*previewScale;
 #if ORBIT_DESKTOP
             PaintSpace(x,y,w,wall,previewScale,400);
@@ -278,9 +282,12 @@ namespace CosmicKitchen
             Region(styleFloor==1?style.kitchen:style.dining,x,y,w,wall,frame.u,frame.v,frame.sw,frame.sh);
             if(styleFloor==1)
             {
-                Region(style.kitchen,x,y+wall,w,h-wall,0,BarLayout.WallUV,1,1-BarLayout.WallUV);
+                var layout=new BarLayout(fullHeight,false);
+                float edge=layout.Edge*previewScale,scale=layout.scale*previewScale;
+                Region(style.kitchen,x,y+wall,w,edge+1,0,BarLayout.WallUV,1,BarLayout.TrimUV-BarLayout.WallUV);
+                Region(style.kitchen,x,y+wall+edge,w,h-wall-edge,0,BarLayout.TrimUV,1,1-BarLayout.TrimUV);
                 for(int i=0;i<3;i++)
-                    DrawStool(style,x+w*(140+220*i)/720,y+wall+(h-wall)*166/559,w/720,w/720);
+                    DrawStool(style,x+layout.X(i)*previewScale,y+(layout.Hip-WallStart)*previewScale,scale,scale);
                 return;
             }
             Region(style.dining,x,y+wall,w,h-wall,0,RoomFrame.HallUV,1,1-RoomFrame.HallUV);
@@ -308,7 +315,7 @@ namespace CosmicKitchen
                 bool active=i==selectedStyle;
                 Box(359,top,306,86,active?Ink:Line,19);
                 Box(362,top+3,300,80,active?Mint:CardFace,16);
-                Furniture(suites[Look(i)],374,top+8,54,70,false);
+                Furniture(suites[Look(i)],371,top+16,60,69,false);
                 Text(442,top+6,209,40,choice.name,23,Ink,true);
                 string tag=i==current?"使用中":game.ownedStyles[i]?"已拥有":choice.price.ToString("N0")+" 金币";
                 Text(442,top+44,208,34,tag+"   +"+choice.prosperity,18,Slate,true);

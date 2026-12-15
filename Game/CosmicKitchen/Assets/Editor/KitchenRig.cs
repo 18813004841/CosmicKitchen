@@ -49,7 +49,19 @@ public static class KitchenRig
                     importer.textureType = TextureImporterType.Sprite;
                     importer.spriteImportMode = SpriteImportMode.Single;
                     importer.alphaIsTransparency = true;
-                    importer.mipmapEnabled = false;
+                    bool front=root.name.StartsWith("Guest");
+                    bool painted=restaurant && (front || root.name.StartsWith("Bar")) &&
+                        (p.image=="head" || p.image=="body" || p.image=="crown");
+                    importer.mipmapEnabled = painted;
+                    if(painted)
+                    {
+                        // Match the existing prefabs when importing a newly baked part.
+                        importer.spritePixelsPerUnit = front || p.image=="head" ? 200 : 100;
+                        importer.mipmapFilter = TextureImporterMipFilter.KaiserFilter;
+                        importer.filterMode = FilterMode.Trilinear;
+                        importer.mipMapBias = -.35f;
+                        importer.wrapMode = TextureWrapMode.Clamp;
+                    }
                     importer.textureCompression = TextureImporterCompression.Uncompressed;
                     importer.SaveAndReimport();
                 }
