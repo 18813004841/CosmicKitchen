@@ -1,0 +1,168 @@
+﻿Assets\Editor\KitchenRig.cs(11,81): warning CS0649: Field 'KitchenRig.Part.rotation' is never assigned to, and will always have its default value 0
+Assets\Editor\KitchenRig.cs(11,47): warning CS0649: Field 'KitchenRig.Part.name' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(10,75): warning CS0649: Field 'KitchenRig.Bone.y' is never assigned to, and will always have its default value 0
+Assets\Editor\KitchenRig.cs(13,53): warning CS0649: Field 'KitchenRig.Track.property' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(11,77): warning CS0649: Field 'KitchenRig.Part.x' is never assigned to, and will always have its default value 0
+Assets\Editor\KitchenRig.cs(13,78): warning CS0649: Field 'KitchenRig.Track.times' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(10,52): warning CS0649: Field 'KitchenRig.Bone.parent' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(11,90): warning CS0649: Field 'KitchenRig.Part.width' is never assigned to, and will always have its default value 0
+Assets\Editor\KitchenRig.cs(9,88): warning CS0649: Field 'KitchenRig.Rig.clips' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(10,77): warning CS0649: Field 'KitchenRig.Bone.rotation' is never assigned to, and will always have its default value 0
+Assets\Editor\KitchenRig.cs(13,48): warning CS0649: Field 'KitchenRig.Track.bone' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(11,52): warning CS0649: Field 'KitchenRig.Part.bone' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(9,46): warning CS0649: Field 'KitchenRig.Rig.bones' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(11,79): warning CS0649: Field 'KitchenRig.Part.y' is never assigned to, and will always have its default value 0
+Assets\Scripts\Restaurant\CharacterGallery.cs(11,55): warning CS0649: Field 'RestaurantMainScene.galleryPrefabs' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(10,73): warning CS0649: Field 'KitchenRig.Bone.x' is never assigned to, and will always have its default value 0
+Assets\Editor\KitchenRig.cs(11,96): warning CS0649: Field 'KitchenRig.Part.height' is never assigned to, and will always have its default value 0
+Assets\Editor\KitchenRig.cs(12,68): warning CS0649: Field 'KitchenRig.Clip.tracks' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(12,47): warning CS0649: Field 'KitchenRig.Clip.name' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(10,47): warning CS0649: Field 'KitchenRig.Bone.name' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(11,57): warning CS0649: Field 'KitchenRig.Part.image' is never assigned to, and will always have its default value null
+Assets\Editor\KitchenRig.cs(9,67): warning CS0649: Field 'KitchenRig.Rig.parts' is never assigned to, and will always have its default value null
+Assets\Scripts\Restaurant\CharacterGallery.cs(10,48): warning CS0649: Field 'RestaurantMainScene.characterGallery' is never assigned to, and will always have its default value false
+Assets\Editor\KitchenRig.cs(13,84): warning CS0649: Field 'KitchenRig.Track.values' is never assigned to, and will always have its default value null
+PASS 18 rigs 225 slots 118 clips { worstHeight: 0.12839331361945483, worstTilt: 0.00010000000003174137 }
+﻿﻿﻿PASS preview-v2.json Lv5, 37 coins, 3 staff, 1 victories
+PASS preview-v2.json.bak Lv5, 37 coins, 2 staff, 1 victories
+﻿PASS tour: 750 perfect + 750 individual routes, five worlds, endless, timer, opening, payout, streak and chests
+PASS finance: unlock, purchase, cook and collect each of 60 dishes
+PASS service ledger / 53 sources / 50+10 / first victory / migration
+New saves restaurant: n=100 open median 667.7s p90 750.7s >18min 0, first upstairs sale median 723.8s service>120s 0
+New saves exploration: n=100 open median 657.8s p90 744.3s >18min 0, first upstairs sale median 723.8s service>120s 0
+Staff 2 cooks, Lv5 0.24h sales 50 lost 0 menu 1 coins 28
+Staff 2 cooks, Lv10 1.20h sales 327 lost 0 menu 10 coins 2543
+Staff 2 cooks, Lv15 3.67h sales 1103 lost 0 menu 15 coins 13624
+Staff 2 cooks, Lv20 8.18h sales 2554 lost 0 menu 20 coins 37886
+Staff 2 cooks, Lv25 14.58h sales 4780 lost 16 menu 25 coins 83636
+Staff 2 cooks, Lv30 23.19h sales 7846 lost 90 menu 30 coins 156162
+Staff 2 cooks, Lv35 34.49h sales 11778 lost 395 menu 35 coins 263298
+Staff 2 cooks, Lv40 48.89h sales 16649 lost 1118 menu 40 coins 411611
+Staff 2 cooks, Lv45 67.66h sales 22536 lost 2957 menu 45 coins 604772
+Staff 2 cooks, Lv49 84.09h sales 27586 lost 4936 menu 50 coins 710859
+Staff 2 cooks, all 50 Lv49, 27586 paid, 4936 lost
+Staff 3 cooks, Lv5 0.24h sales 50 lost 0 menu 1 coins 28
+Staff 3 cooks, Lv10 1.21h sales 326 lost 0 menu 10 coins 2567
+Staff 3 cooks, Lv15 3.71h sales 1102 lost 0 menu 15 coins 14132
+Staff 3 cooks, Lv20 8.14h sales 2552 lost 4 menu 20 coins 38872
+Staff 3 cooks, Lv25 14.81h sales 4774 lost 80 menu 25 coins 83302
+Staff 3 cooks, Lv30 24.34h sales 7815 lost 616 menu 30 coins 151146
+Staff 3 cooks, Lv35 38.11h sales 11751 lost 1983 menu 35 coins 245135
+Staff 3 cooks, Lv40 56.51h sales 16666 lost 4441 menu 40 coins 367286
+Staff 3 cooks, Lv45 81.71h sales 22553 lost 8889 menu 45 coins 519664
+Staff 3 cooks, Lv49 103.92h sales 27563 lost 13461 menu 50 coins 581536
+Staff 3 cooks, all 50 Lv49, 27563 paid, 13461 lost
+PASS recruit / duplicate / rank / jobs / checkpoint Motuan
+PASS recruit / duplicate / rank / jobs / checkpoint Rongqiu
+PASS recruit / duplicate / rank / jobs / checkpoint Taoyu
+SUPPLY skill Luma Lv1 wins 39/40
+SUPPLY skill Luma Lv5 wins 40/40
+SUPPLY skill Luma Lv10 wins 40/40
+SUPPLY stats Luma Lv1 wins 40/40
+SUPPLY stats Luma Lv5 wins 40/40
+SUPPLY stats Luma Lv10 wins 40/40
+SUPPLY skill Yan Lv1 wins 40/40
+SUPPLY skill Yan Lv5 wins 40/40
+SUPPLY skill Yan Lv10 wins 40/40
+SUPPLY stats Yan Lv1 wins 9/40
+SUPPLY stats Yan Lv5 wins 40/40
+SUPPLY stats Yan Lv10 wins 40/40
+SUPPLY skill Jinjin Lv1 wins 32/40
+SUPPLY skill Jinjin Lv5 wins 40/40
+SUPPLY skill Jinjin Lv10 wins 40/40
+SUPPLY stats Jinjin Lv1 wins 18/40
+SUPPLY stats Jinjin Lv5 wins 40/40
+SUPPLY stats Jinjin Lv10 wins 40/40
+SUPPLY skill Bobo Lv1 wins 6/40
+SUPPLY skill Bobo Lv5 wins 40/40
+SUPPLY skill Bobo Lv10 wins 40/40
+SUPPLY stats Bobo Lv1 wins 2/40
+SUPPLY stats Bobo Lv5 wins 40/40
+SUPPLY stats Bobo Lv10 wins 40/40
+SUPPLY skill AuntGu Lv1 wins 15/40
+SUPPLY skill AuntGu Lv5 wins 40/40
+SUPPLY skill AuntGu Lv10 wins 40/40
+SUPPLY stats AuntGu Lv1 wins 32/40
+SUPPLY stats AuntGu Lv5 wins 40/40
+SUPPLY stats AuntGu Lv10 wins 40/40
+SUPPLY skill Motuan Lv1 wins 7/40
+SUPPLY skill Motuan Lv5 wins 40/40
+SUPPLY skill Motuan Lv10 wins 40/40
+SUPPLY stats Motuan Lv1 wins 32/40
+SUPPLY stats Motuan Lv5 wins 40/40
+SUPPLY stats Motuan Lv10 wins 40/40
+SUPPLY skill Rongqiu Lv1 wins 26/40
+SUPPLY skill Rongqiu Lv5 wins 40/40
+SUPPLY skill Rongqiu Lv10 wins 40/40
+SUPPLY stats Rongqiu Lv1 wins 2/40
+SUPPLY stats Rongqiu Lv5 wins 40/40
+SUPPLY stats Rongqiu Lv10 wins 40/40
+SUPPLY skill Taoyu Lv1 wins 10/40
+SUPPLY skill Taoyu Lv5 wins 40/40
+SUPPLY skill Taoyu Lv10 wins 40/40
+SUPPLY stats Taoyu Lv1 wins 7/40
+SUPPLY stats Taoyu Lv5 wins 40/40
+SUPPLY stats Taoyu Lv10 wins 40/40
+PASS dungeon catalog, ranks, evolutions, supply, 31 gates and restored warnings
+PASS rift, books, wallet and skip
+STAR CHECK Jinjin 150 66
+Stage 1 Meteor / 37 turns, XP 150
+Stage 2 Spore / 40 turns, XP 337
+Stage 3 Orbit / 43 turns, XP 550
+Stage 4 Lava / 46 turns, XP 776
+Stage 5 Tide / 49 turns, XP 1028
+Stage 6 Aurora / 52 turns, XP 1343
+Stage 7 Crystal / 55 turns, XP 1685
+Stage 8 Void / 58 turns, XP 2051
+Stage 9 Galaxy / 61 turns, XP 2465
+Stage 10 Core / 64 turns, XP 2921
+Stage 11 Meteor / 37 turns, XP 3146
+Lv1 Luma random target stage1: 100/100 in 38.73 turns, HP 66.7, decisions 7.5, empty 16.0
+Lv1 Yan random target stage1: 100/100 in 40.16 turns, HP 103.2, decisions 10.7, empty 11.3
+Lv1 Jinjin random target stage1: 100/100 in 39.97 turns, HP 59.5, decisions 10.6, empty 11.3
+Lv1 Bobo random target stage1: 100/100 in 40.16 turns, HP 84.0, decisions 10.7, empty 11.0
+Lv1 AuntGu random target stage1: 100/100 in 39.4 turns, HP 56.8, decisions 7.9, empty 16.0
+Lv1 Motuan random target stage1: 100/100 in 39.4 turns, HP 56.7, decisions 7.9, empty 16.0
+Lv1 Rongqiu random target stage1: 100/100 in 40.16 turns, HP 93.5, decisions 10.7, empty 11.0
+Lv1 Taoyu random target stage1: 100/100 in 40.17 turns, HP 53.2, decisions 10.7, empty 11.3
+50000 draws (all unlocked) 25087,14949,7478,2012,474
+Boss 1 mean rarity 0.149
+Boss 2 mean rarity 0.27
+Boss 3 mean rarity 0.59
+Boss 4 mean rarity 0.869
+Boss 5 mean rarity 1.345
+Boss 6 mean rarity 1.696
+Boss 7 mean rarity 2.223
+Boss 8 mean rarity 2.624
+Boss 9 mean rarity 3.054
+Boss 10 mean rarity 3.44
+Lv45 Yan stage 1, remaining HP 811 / 811, XP 150
+Lv45 Yan stage 2, remaining HP 811 / 811, XP 337
+Lv45 Yan stage 3, remaining HP 811 / 811, XP 550
+Lv45 Yan stage 4, remaining HP 811 / 811, XP 776
+Lv45 Yan stage 5, remaining HP 811 / 811, XP 1028
+Lv45 Yan stage 6, remaining HP 898 / 898, XP 1343
+Lv45 Yan stage 7, remaining HP 898 / 898, XP 1685
+Lv45 Yan stage 8, remaining HP 898 / 898, XP 2051
+Lv45 Yan stage 9, remaining HP 985 / 985, XP 2465
+Lv45 Yan stage 10, remaining HP 985 / 985, XP 2921
+Lv45 Yan stage 11, remaining HP 1072 / 1072, XP 3146
+Core first rank from empty roster, mean draws 206.8
+60 seconds in battle, completed 2, net 7 coins
+PASS star progression, combat, rewards, saves and 100 stages
+PASS room styles, migration, purchase, reuse and prosperity
+PASS guest turns, staff directions, concurrent boarding, lift lights and exit
+PASS shop, discovery, shortages, paid refill, offline limits
+PASS cards, payroll, deployment, speed, handoff, save
+PASS player cooking, 60 recipes
+Lv5 0.21h guests 40 lost 0 recipes 5
+Lv10 1.15h guests 304 lost 0 recipes 11
+Lv15 3.31h guests 967 lost 0 recipes 17
+Lv20 7.18h guests 2192 lost 0 recipes 24
+Lv25 12.25h guests 4029 lost 1 recipes 30
+Lv30 18.78h guests 6572 lost 1 recipes 36
+Lv35 27.30h guests 9950 lost 1 recipes 44
+Lv40 37.85h guests 14167 lost 3 recipes 48
+Lv45 50.32h guests 19401 lost 64 recipes 54
+PASS
+﻿﻿﻿﻿﻿
