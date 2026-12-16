@@ -259,6 +259,10 @@ partial class DinerCheck
     {
         if(args.Length==2 && args[0]=="--measure"){MeasureCampaign(args[1]);return;}
         if(args.Contains("--dungeons")){DungeonChecks();return;}
+        var dayGame=New(0);
+        dayGame.Configure(Data<Expedition>("Expedition"));
+        DayServiceChecks.Run(dayGame);
+        if(args.Contains("--day"))return;
         TourChecks();
         if(args.Contains("--tour"))return;
         ProgressChecks();

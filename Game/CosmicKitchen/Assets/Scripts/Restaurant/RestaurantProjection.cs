@@ -27,15 +27,24 @@ namespace CosmicKitchen
 
         void SetupView()
         {
+            mainCamera.backgroundColor=Ink;
+            SetupShapes();
             floors[0]=groundFloor;
-            InitFlight();
+            staffManager.Initialize(cooks[0]);
+            InitSky();
+            if(useDayService)
+            {
+                roof.enabled=false;
+                groundFloor.doorOpen.enabled=false;
+                for(int i=0;i<panels.Length;i++)panels[i].gameObject.SetActive(i==CookingPage);
+                ui=panels[CookingPage];
+                return;
+            }
+            InitHull();
             floorExtension=new GameObject("FloorExtension").AddComponent<SpriteRenderer>();
             floorExtension.transform.SetParent(restaurant,false);
             floorExtension.sortingOrder=34;
             hudGroup=panels[0].GetComponent<CanvasGroup>();
-            staffManager.Initialize(cooks[0]);
-            mainCamera.backgroundColor=Ink;
-            SetupShapes();
             panels[0].BindNavigation(font,()=>focus=focus==0?1:0,()=>OpenCrew(0),()=>OpenList(2),()=>OpenList(3));
         }
         void SetupShapes()
@@ -82,11 +91,11 @@ namespace CosmicKitchen
             }
             return sprite;
         }
-        void ShowFloor(int number,float y,float h,bool detail)
+        void ShowFloor(int number,float y,float h,bool detail,float start=WallStart)
         {
             currentFloor=floors[number-1];
             currentFloor.SetStyle(Look(game.floorStyles[number-1]),this);
-            currentFloor.Layout(y,h,detail,detail?WallStart:0,ShowingPhotoWall);
+            currentFloor.Layout(y,h,detail,detail?start:0,ShowingPhotoWall);
         }
         void Box(float x,float y,float w,float h,Color c,float radius=0)
         {
@@ -117,6 +126,24 @@ namespace CosmicKitchen
             mainCamera.pixelRect=new Rect(left,0,720*scale,viewportHeight);
             mainCamera.orthographicSize=(worldHeight+topInset)*.005f;
             mainCamera.transform.position=new Vector3(3.6f,(topInset-worldHeight)*.005f,-10);
+            safeRoot.anchoredPosition=new Vector2(left,BottomInset*scale);
+            safeRoot.localScale=new Vector3(scale,scale,1);
+            safeRoot.sizeDelta=new Vector2(720,height);
+            if(useDayService)
+            {
+                // Fill the space formerly reserved for the old header and navigation.
+                float fullHeight=worldHeight+BarLayout.FooterHeight;
+                ShowFloor(1,0,fullHeight,true,-topInset);
+                DrawDetailRoom(fullHeight,-topInset);
+                RoomAmbience(1);
+                if(service==null)ShowDayCrew(new BarLayout(fullHeight,false));
+                staffManager.Finish(game);
+                FinishStarStaff();
+                DrawDayGame();
+                if(saveError)Text(0,0,720,40,"存档失败，请检查可用空间",22,Pink);
+                ui.Finish();
+                return;
+            }
             floorExtension.enabled=BottomInset>0;
             if(floorExtension.enabled)
             {
@@ -124,9 +151,6 @@ namespace CosmicKitchen
                 floorExtension.color=Paper;
                 RestaurantFloor.Fit(floorExtension,360,height-1,720,BottomInset+1);
             }
-            safeRoot.anchoredPosition=new Vector2(left,BottomInset*scale);
-            safeRoot.localScale=new Vector3(scale,scale,1);
-            safeRoot.sizeDelta=new Vector2(720,height);
             for(int i=0;i<game.Floors;i++)
             {
                 if(!floors[i])

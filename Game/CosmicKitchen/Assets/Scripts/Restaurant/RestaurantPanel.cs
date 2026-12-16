@@ -88,13 +88,15 @@ namespace CosmicKitchen
         readonly Pool<Image> boxes=new Pool<Image>();
         readonly Pool<Text> labels=new Pool<Text>();
         readonly Pool<RawImage> images=new Pool<RawImage>();
+        readonly Pool<DayPortrait> portraits=new Pool<DayPortrait>();
         readonly Pool<Image> hits=new Pool<Image>();
         readonly List<Action> actions=new List<Action>();
         int order,index;
         public float cardOpacity=1;
-        public void Box(float x,float y,float w,float h,Color c,float radius,Sprite rounded)
+        public void Box(float x,float y,float w,float h,Color c,float radius,Sprite rounded,float angle=0)
         {
             var item=boxes.Take(transform,"Shape",order++,x,y,w,h);
+            item.rectTransform.localRotation=angle==0?Quaternion.identity:Quaternion.Euler(0,0,angle);
             c.a*=cardOpacity;item.color=c;
             item.sprite=radius>0?rounded:null;
             item.type=radius>0?Image.Type.Sliced:Image.Type.Simple;
@@ -125,6 +127,12 @@ namespace CosmicKitchen
             item.texture=tex;
             item.uvRect=uv;
         }
+        public void Portrait(Texture texture,Rect uv,float cx,float cy,float size)
+        {
+            var item=portraits.Take(transform,"Helper",order++,cx-size/2,cy-size/2,size,size);
+            item.texture=texture;
+            item.uvRect=uv;
+        }
         public void Hit(float x,float y,float w,float h,Action action)
         {
             var target=hits.Take(transform,"Button",order++,x,y,w,h);
@@ -144,7 +152,7 @@ namespace CosmicKitchen
         }
         public void Finish()
         {
-            boxes.Finish();labels.Finish();images.Finish();hits.Finish();
+            boxes.Finish();labels.Finish();images.Finish();portraits.Finish();hits.Finish();
             for(int i=index;i<actions.Count;i++)actions[i]=null;
             index=order=0;
             if(controls && controls.GetSiblingIndex()!=transform.childCount-1)controls.SetAsLastSibling();

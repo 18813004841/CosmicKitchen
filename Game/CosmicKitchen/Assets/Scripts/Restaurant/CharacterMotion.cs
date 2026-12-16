@@ -269,11 +269,7 @@ namespace CosmicKitchen
                     phase=Math.Max(0,elapsed/work)*strokes%1;
                 }
             }
-            int skin=game.CookSkin(index);
-            int rig=heroArt.TryGetValue(skin,out var rigArt)?rigArt.cookRig:-1;
-            if(rig<0){
-                StarStaff(skin,true,x,bar+size*.19f,size,clip,phase,food,false);
-            }else PlayRig(rig,clip,phase,x,bar+size*.19f,size/200,false,food,cooks[index]);
+            ShowCook(index,game.CookSkin(index),x,bar,size,clip,phase,food);
             if(puff>0){
                 // Two smoke cycles per phrase. The largest burst follows the downstroke.
                 int frame=((int)(phase*32)+11)%smokeFrames.Length;
@@ -283,6 +279,14 @@ namespace CosmicKitchen
                     width*puff,0,index==1,true,6);
             }
         }
+        void ShowCook(int index,int skin,float x,float bar,float size,string clip,float phase,string food)
+        {
+            int rig=heroArt.TryGetValue(skin,out var rigArt)?rigArt.cookRig:-1;
+            float feet=bar+size*.19f;
+            if(rig<0)StarStaff(skin,true,x,feet,size,clip,phase,food,false);
+            else PlayRig(rig,clip,phase,x,feet,size/200,false,food,cooks[index]);
+        }
+
         // Riders are behind the sliding panels until both leaves clear the sill.
         bool BoardLift(int floor,float top,LiftFrame gate)
         {

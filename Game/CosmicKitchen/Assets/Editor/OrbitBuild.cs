@@ -37,8 +37,29 @@ public static class OrbitBuild
         }
         var rules=JsonUtility.FromJson<Expedition>(Resources.Load<TextAsset>("RestaurantConfig/Expedition").text);
         d.Configure(rules);
+        // An idle shift charges for missed orders. Keep its wallet separate from
+        // the legacy waiter delivery and save recovery tests below.
+        var restaurant=Diner.NewDayGame();
+        restaurant.Bind(recipes.rows,foods.rows);
+        restaurant.coins=100;
+        var shift=new DayService(restaurant,1,0,0,0,new System.Random(1));
+        foreach(int index in shift.cells)Require(restaurant.foods[index].icon);
+        shift.Tick(120);
+        if(!shift.Ended || shift.queue.Count!=0 || shift.penalty<=0 ||
+            restaurant.coins!=100-shift.penalty || restaurant.coins<0)
+            throw new Exception("Restaurant closing and missed orders");
+        restaurant.coins=restaurant.DayDishCost(4);
+        if(!restaurant.BuyDayDish(4) || restaurant.coins!=0 || restaurant.BuyDayDish(4))
+            throw new Exception("Recipe purchase");
+        var reopened=JsonUtility.FromJson<Diner>(JsonUtility.ToJson(restaurant));
+        reopened.Bind(recipes.rows,foods.rows);
+        var sale=new DayService(reopened,2,0,0,0,new System.Random(1));
+        sale.Tick(3);
+        if(!reopened.OwnsDayDish(4) || sale.queue[0].orders[0]!=4 ||
+            !sale.Submit(sale.queue[0].id,sale.Hint(0),0))
+            throw new Exception("Purchased recipe after reload");
         foreach(var unit in rules.units){
-            Require(RestaurantMainScene.Portrait(unit.skin));
+            Require(RestaurantMainScene.Portrait(unit));
             if(!string.IsNullOrEmpty(unit.card))Require(unit.card);
         }
         for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);

@@ -132,7 +132,7 @@ namespace CosmicKitchen
             sr.sprite=DishSprite(asset);
             return sr;
         }
-        void InitFlight()
+        void InitSky()
         {
             var skyTexture=Texture("FlightSky");
             skyTexture.wrapMode=TextureWrapMode.Repeat;
@@ -148,6 +148,9 @@ namespace CosmicKitchen
             skyMesh.colors32=new Color32[]{Color.white,Color.white,Color.white,Color.white};
             skyMesh.triangles=new[]{0,1,2,0,2,3};
             space.GetComponent<MeshFilter>().sharedMesh=skyMesh;
+        }
+        void InitHull()
+        {
             roof.sprite=DishSprite("ShipCrown");
             roof.sortingOrder=102;
             keelArt=HullSprite("ShipKeel",restaurant,102);

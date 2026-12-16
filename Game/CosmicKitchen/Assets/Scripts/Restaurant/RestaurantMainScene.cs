@@ -18,6 +18,7 @@ namespace CosmicKitchen
         float scale, height, left, bottom;
         Vector2 down;
         bool dragged, pressed;
+        bool useDayService, daySmoke;
 
         void Awake()
         {
@@ -25,16 +26,28 @@ namespace CosmicKitchen
             if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if(characterGallery){SetupGallery();return;}
             StartFeedback();
-            SetupView();
             bool tourSmoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-tourSmoke")>=0;
-            bool smoke=tourSmoke || Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-starSmoke")>=0;
+            bool starSmoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-starSmoke")>=0;
+            daySmoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-daySmoke")>=0;
+            bool smoke=tourSmoke || starSmoke || daySmoke;
+            useDayService=!tourSmoke && !starSmoke;
+            SetupView();
             path = smoke ? Path.Combine(Application.temporaryCachePath,"star-test-"+Guid.NewGuid().ToString("N")+".json")
                          : Path.Combine(Application.persistentDataPath, "orbit-v2.json");
-            game = Read(path) ?? new Diner{viewFloor=1};
+            game = Read(path) ?? (useDayService ? Diner.NewDayGame() : new Diner{viewFloor=1});
             var recipes = JsonUtility.FromJson<RecipeBook>(Resources.Load<TextAsset>("RestaurantConfig/Menu").text);
             var pantry = JsonUtility.FromJson<Pantry>(Resources.Load<TextAsset>("RestaurantConfig/Ingredients").text);
             game.Bind(recipes.rows, pantry.rows);
             game.Configure(JsonUtility.FromJson<Expedition>(Resources.Load<TextAsset>("RestaurantConfig/Expedition").text));
+            if(useDayService)
+            {
+                focus=1;
+                night=false; // Day service uses the daytime room even between shifts.
+                InitDayCrew();
+                Save();
+                if(daySmoke)StartCoroutine(DaySmoke());
+                return;
+            }
             game.Offline(Now);
             ResumeKitchen();
             if (game.pendingCoins + game.pendingXp > 0) page = 4;
@@ -112,8 +125,11 @@ namespace CosmicKitchen
         void Save()
         {
             if (characterGallery || game == null || paused) return;
-            CheckpointRun();
-            game.Payroll(Now);
+            if(!useDayService)
+            {
+                CheckpointRun();
+                game.Payroll(Now);
+            }
             game.savedAt = Math.Max(game.savedAt, Now);
             sinceSave = 0;
             try
@@ -127,6 +143,12 @@ namespace CosmicKitchen
         void OnApplicationPause(bool value)
         {
             if (characterGallery || game == null || paused == value) return;
+            if (useDayService)
+            {
+                if(value){ SuspendService(); Save(); }
+                paused=value;
+                return;
+            }
             if (value) { SuspendTour(); holdingCook=pressed=false; if(holdTarget)holdTarget.Release(); Save(); paused = true; }
             else
             {
@@ -138,6 +160,7 @@ namespace CosmicKitchen
         }
         void OnApplicationFocus(bool active)
         {
+            if(useDayService){ if(!active)SuspendService(); return; }
             if(!characterGallery && !active){holdingCook=pressed=false;SuspendTour();}
         }
         void OnApplicationQuit() => Save();
@@ -156,6 +179,23 @@ namespace CosmicKitchen
             height = safe.height / scale;
             left = safe.center.x - scale * 360;
             bottom = height - 168;
+            if(useDayService)
+            {
+                if(!daySmoke)
+                {
+                    if(!servicePaused)
+                    {
+                        Fly(Time.unscaledDeltaTime);
+                        tick=flightSeconds%60f;
+                    }
+                    if(service==null) AdvanceDayRecruitment(Time.unscaledDeltaTime);
+                    else AdvanceService(Time.unscaledDeltaTime);
+                    UpdateServiceInput(safe.yMax);
+                    sinceSave+=Time.unscaledDeltaTime;
+                    if(sinceSave>10 && (service!=null || saveError))Save();
+                }
+                return;
+            }
             Vector2 point = new Vector2((Input.mousePosition.x - left) / scale, (safe.yMax - Input.mousePosition.y) / scale);
             AdvanceTour(Time.unscaledDeltaTime);
             if (Input.GetMouseButtonDown(0))

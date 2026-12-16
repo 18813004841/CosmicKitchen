@@ -78,6 +78,7 @@ namespace CosmicKitchen
     // including those with transparent space instead of a backrest.
     readonly struct BarLayout
     {
+        public const float FooterHeight=112;
         public const float WallPixels=977, SheetHeight=1536;
         public const float WallUV=WallPixels/SheetHeight, TrimUV=(WallPixels+125)/SheetHeight;
         public readonly float bar,depth,scale,width,horizontal;
@@ -87,7 +88,7 @@ namespace CosmicKitchen
             this.deck=deck;
             width=deck?600:720;
             bar=deck?h*MiniRoom.Bar:149+(h-317)*.653f;
-            depth=h-bar-(deck?0:112);
+            depth=h-bar-(deck?0:FooterHeight);
             scale=deck?Math.Min(.448f,h/856):Math.Min(.83f,(h-317)/1130);
             horizontal=deck?scale/MiniRoom.HullScale:scale;
         }
@@ -110,9 +111,10 @@ namespace CosmicKitchen
     readonly struct RoomFrame
     {
         public const float HallUV=600/1080f, MiniHeight=1080;
-        public readonly float wall,width,u,v,sw,sh,trimBelow;
+        public readonly float top,wall,width,u,v,sw,sh,trimBelow;
         public RoomFrame(bool kitchen,bool detail,float h,float start,bool photoWall=false)
         {
+            top=start;
             width=detail?720:600;
             wall=kitchen?new BarLayout(h,!detail).bar-start:detail?(h-start)*.4f:h*.86f;
             // Raise the window above the front chairs without moving any seat anchors.
@@ -202,7 +204,7 @@ namespace CosmicKitchen
             [26]=new HeroArt("WaiterLuma",serverRig:5,hatBehindEyes:true)
         };
         public static string Portrait(int skin)=>heroArt.TryGetValue(skin,out var art)?art.portrait:"Stars/Unit"+skin;
-        static string Portrait(UnitSpec unit)=>string.IsNullOrEmpty(unit.portrait)?Portrait(unit.skin):unit.portrait;
+        public static string Portrait(UnitSpec unit)=>string.IsNullOrEmpty(unit.portrait)?Portrait(unit.skin):unit.portrait;
         float ActorBasis => focus==0 ? 160 : focus==1 ? Mathf.Min(352,Kitchen.scale*423) : 250*Zoom;
         float GuestSize(int skin) => ActorBasis*game.rules.RigScale(guestFits[skin].rig);
         // Fit the camera to the tallest employee once so the ceiling never
@@ -260,6 +262,17 @@ namespace CosmicKitchen
         int page, listPage;
         int focus { get => game.viewFloor; set => game.viewFloor = value; }
         float scroll { get => game.viewScroll; set => game.viewScroll = value; }
+        RoomFrame DrawDetailRoom(float h,float start)
+        {
+            roomStyle=suites[Look(game.floorStyles[focus-1])];
+            var frame=new RoomFrame(focus==1,true,h,start,ShowingPhotoWall);
+            DetailSky(frame);
+#if ORBIT_DESKTOP
+            Region(focus==1?roomStyle.kitchen:roomStyle.dining,0,start,720,frame.wall,frame.u,frame.v,frame.sw,frame.sh);
+#endif
+            return frame;
+        }
+
         void DrawRestaurant()
         {
             if (focus == 0)
@@ -270,12 +283,7 @@ namespace CosmicKitchen
                 Footer();
                 return;
             }
-            roomStyle=suites[Look(game.floorStyles[focus-1])];
-            var frame=new RoomFrame(focus==1,true,height,WallStart,ShowingPhotoWall);
-            DetailSky(frame);
-#if ORBIT_DESKTOP
-            Region(focus==1?roomStyle.kitchen:roomStyle.dining,0,WallStart,720,frame.wall,frame.u,frame.v,frame.sw,frame.sh);
-#endif
+            var frame=DrawDetailRoom(height,WallStart);
             if (focus == 1) CloseKitchen();
             else
             {

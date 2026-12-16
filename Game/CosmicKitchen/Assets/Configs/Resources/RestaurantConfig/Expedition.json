@@ -1,5 +1,6 @@
 {
   "drawPrice": 80,
+  "dayDrawPrice": 300,
   "qualityNames": [
     "普通",
     "高级",

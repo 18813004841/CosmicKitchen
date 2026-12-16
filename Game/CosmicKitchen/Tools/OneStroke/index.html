@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>宇宙厨房 · 一笔开席</title>
+  <link rel="stylesheet" href="kitchen.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8982"/><stop offset=".48" stop-color="#ff494d"/><stop offset="1" stop-color="#e21a35"/></linearGradient>
+    <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff7b6"/><stop offset=".5" stop-color="#ffce43"/><stop offset="1" stop-color="#fa8711"/></linearGradient>
+    <symbol id="heart" viewBox="0 0 40 40">
+      <path d="M20 36C14 32 2 23 2 13 2 2 15 0 20 9 26 0 38 2 38 13 38 23 26 33 20 36Z" stroke-width="3" stroke="#742534" fill="url(#red)"/>
+      <path d="M7 14Q8 8 13 9" fill="none" stroke="#ffeddf" stroke-width="3.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="bulb" viewBox="0 0 64 64">
+      <g stroke="#853e1d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="24" y="44" width="16" height="16" rx="6" fill="#9edfea"/>
+        <path d="M23 46C23 39 13 37 13 25a19 19 0 0 1 38 0c0 12-10 14-10 21Z" fill="url(#gold)"/>
+        <path d="M28 44l-2-12 6 3 6-3-2 12" fill="none" stroke="#ec7a1e"/>
+        <path d="M21 24q1-8 9-10" stroke="white" stroke-width="6" fill="none"/>
+        <path d="M9 9l3 3M3 28h4M56 28h5M51 12l4-4M25 53l14-2" fill="none"/>
+      </g>
+    </symbol>
+    <symbol id="tick" viewBox="0 0 36 36"><path d="M6 18l8 9L30 9" stroke="currentColor" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="shine" viewBox="0 0 32 32"><path fill="currentColor" d="M16 0Q18 14 32 16 18 18 16 32 14 18 0 16 14 14 16 0Z"/></symbol>
+  </defs>
+</svg>
+<main id="kitchen" class="night">
+  <div class="room" aria-hidden="true"></div>
+  <header>
+    <div id="calendar" class="meter"><i class="guests sun"></i><span></span></div>
+    <div id="clockBox" class="meter"><i class="assistants watch"></i><b id="time">02:00</b></div>
+    <div id="wallet" class="meter"><i class="sprite coin"></i><b></b></div>
+    <button id="pause" aria-label="暂停营业"><i></i><i></i></button>
+  </header>
+  <section id="service" aria-label="一笔开席" hidden>
+    <div id="line" aria-label="顾客订单"></div>
+    <section class="station">
+      <div id="recipe">
+        <button id="cooking"></button>
+        <div id="parts"></div>
+        <button id="hint"><svg><use href="#bulb"/></svg><span>提示</span></button>
+      </div>
+      <div id="board" aria-label="横竖连相邻食材，回滑撤销">
+        <div class="mat">
+          <svg id="trails" viewBox="0 0 624 624"></svg>
+          <div id="plates"></div>
+        </div>
+        <i class="stud"></i><i class="stud"></i><i class="stud"></i><i class="stud"></i>
+      </div>
+    </section>
+    <div id="powers"></div>
+  </section>
+  <section id="lobby" aria-label="夜间餐厅">
+    <div class="starlight" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i>
+    </div>
+    <button id="start" class="goldButton">
+      <i class="guests sun"></i><span>开始新的一天</span><i class="glint"></i>
+    </button>
+    <nav aria-label="夜间管理">
+      <button id="staff" aria-label="上阵助手"><i class="item hat"></i><span>助手</span></button>
+      <button id="recruit" aria-label="招募助手"><i class="item pack"></i><span>招募</span></button>
+      <button id="report" aria-label="营业账本" hidden><i class="item book"></i><span>账本</span></button>
+    </nav>
+  </section>
+  <div id="overlay" hidden><section role="dialog" aria-modal="true" aria-labelledby="panelTitle" class="dialog"></section></div>
+  <div id="message" role="status"></div>
+</main>
+<script src="shift.js"></script>
+<script src="kitchen.js"></script>
+</body>
+</html>

@@ -35,20 +35,9 @@ namespace CosmicKitchen
             if(page==AlbumPage){AlbumPanel();return;}
             if(page==TourPage){TourPanel();return;}
             if(page==CookingPage){CookingPanel();return;}
-            Box(0,0,720,height,Tint(.04f,.06f,.18f,.66f));
             float h=page==4?524:page==1 && crewTab>=2?540:980;
             float y=(height-h)/2;
-            if(page!=4)
-            {
-                HitBox(0,0,720,y-12,ClosePage);
-                HitBox(0,y+h+14,720,height-y-h-14,ClosePage);
-            }
-            Box(19,y-9,682,h+25,Ink,44);
-            Box(25,y-3,670,h+12,Gold,39);
-            Box(31,y+4,658,h-4,Paper,34);
-            Box(31,y+4,658,108,Navy,32);
-            Box(31,y+66,658,46,Navy);
-            Region("CabinRim",31,y+39,658,74,0,0,1,1);
+            PanelFrame(y,h,page==4?null:(System.Action)ClosePage);
             if(page==3)ShopTabs(y);
             else
             {
@@ -61,6 +50,22 @@ namespace CosmicKitchen
             if(page==3 && shoppingStyles)StylesPanel(y);
             else if(page==1) Crew(y);
             else Catalog(y);
+        }
+
+        void PanelFrame(float y,float h,System.Action close)
+        {
+            Box(0,0,720,height,Tint(.04f,.06f,.18f,.66f));
+            if(close!=null)
+            {
+                HitBox(0,0,720,y-12,close);
+                HitBox(0,y+h+14,720,height-y-h-14,close);
+            }
+            Box(19,y-9,682,h+25,Ink,44);
+            Box(25,y-3,670,h+12,Gold,39);
+            Box(31,y+4,658,h-4,Paper,34);
+            Box(31,y+4,658,108,Navy,32);
+            Box(31,y+66,658,46,Navy);
+            Region("CabinRim",31,y+39,658,74,0,0,1,1);
         }
 
         void Rewards(float y)
@@ -223,6 +228,12 @@ namespace CosmicKitchen
         }
         void IllustratedCard(UnitSpec unit,float x,float top,float w,float h,Employee employee){
             Region(unit.card,x,top,w,h,0,0,1,1);
+#if !ORBIT_DESKTOP
+            if(useDayService){
+                DayCardCaption(unit,employee,x,top,w,h);
+                return;
+            }
+#endif
             // The illustration lists the starting wage. A reassignment changes payroll.
             if(employee==null || employee.chef==(unit.cook>=unit.serve) || w<h*.62f)return;
             float label=w*.57f;
@@ -246,7 +257,7 @@ namespace CosmicKitchen
             Text(x,top+height*.755f,w,height*.11f,unit.name,font+3,Cream);
             Text(x,top+height*.874f,w,height*.075f,game.rules.jobs[unit.role].name,font-1,RecruitColors[q]);
         }
-        void Pool(float y)
+        void Pool(float y,System.Action recruit=null,System.Func<Employee,string> status=null)
         {
             const int perPage=6;
             int index=0;
@@ -258,14 +269,15 @@ namespace CosmicKitchen
                 float x=55+slot%3*207,top=y+206+slot/3*296;
                 Box(x,top,196,288,Navy,19);
                 HeroCard(unit,x+10,top+4,176,h);
-                Text(x,top+254,196,31,h==null?"待招募":"Lv."+h.level+"   ·   "+h.rank+" 阶",18,h==null?Cream:Mint);
+                string caption=h==null?"待招募":status!=null?status(h):"Lv."+h.level+"   ·   "+h.rank+" 阶";
+                Text(x,top+254,196,31,caption,18,h==null?Cream:Mint);
                 HitBox(x,top,196,288,()=>chosen=h??new Employee{id=unit.id,spec=unit,rules=game.rules});
             }
             int pages=(index+perPage-1)/perPage;
             Button(70,y+803,94,52,"‹",Gold,crewPage>0?()=>crewPage--:(System.Action)null,31);
             Text(174,y+803,372,52,$"第 {crewPage+1} / {pages} 页",22,Ink);
             Button(556,y+803,94,52,"›",Gold,crewPage+1<pages?()=>crewPage++:(System.Action)null,31);
-            Button(70,y+873,578,73,"招募英雄   ·   "+game.roster.Count+" / "+index,Gold,()=>recruiting=true,26);
+            Button(70,y+873,578,73,"招募英雄   ·   "+game.roster.Count+" / "+index,Gold,recruit??(()=>recruiting=true),26);
         }
         float drawTime;
         const float TurnEdge=.26f, DrawReady=.62f;
@@ -301,13 +313,26 @@ namespace CosmicKitchen
 
         void AdvanceDraw(float dt)
         {
-            AdvanceCardZoom(dt);
+            AdvanceCardZoom(dt,page==1 && run==null);
             AdvanceStars(dt);
-            if(!RevealingHero)return;
+            if(RevealingHero)AdvanceRecruit(dt);
+        }
+        int DrawGrade
+        {
+            get
+            {
+#if !ORBIT_DESKTOP
+                if(useDayService) return game.DayGrade(lastDraw);
+#endif
+                return lastDraw.spec.quality;
+            }
+        }
+        void AdvanceRecruit(float dt)
+        {
             float previous=drawTime;
             drawTime+=dt;
             if(DrawSummary)return;
-            if(previous<TurnEdge && drawTime>=TurnEdge)Sound(lastDraw.spec.quality>=2?3:2);
+            if(previous<TurnEdge && drawTime>=TurnEdge)Sound(DrawGrade>=2?3:2);
             if(draws.Length>1 && drawTime>=1.55f)ShowRecruit(drawIndex+1);
         }
         static float RevealEase(float p)
@@ -360,7 +385,7 @@ namespace CosmicKitchen
         void RecruitFace(float cy,float scale,float turn,float age)
         {
             var unit=lastDraw.spec;
-            int q=unit.quality;
+            int q=DrawGrade;
             Color accent=RecruitColors[q];
             float top=cy-300*scale,w=420*scale*turn;
             if(!string.IsNullOrEmpty(unit.card)){
@@ -392,11 +417,11 @@ namespace CosmicKitchen
                 Glint(360+(x-210)*scale*turn,top+y*scale,46+q*9);
             }
         }
-        void RevealArt()
+        void RevealArt(string status=null)
         {
             int points=draws[drawIndex].points;
             float t=drawTime,mid=height*.5f,age=t-TurnEdge;
-            int q=lastDraw.spec.quality;
+            int q=DrawGrade;
             float rise=RevealEase(t/.24f);
             float turn=Mathf.Max(.012f,(float)System.Math.Abs(System.Math.Sin(Mathf.Clamp(age/.20f,-1,1)*System.Math.PI*.5)));
             float kick=RevealEase(age/.18f)*(1-RevealEase((age-.18f)/.18f));
@@ -420,7 +445,7 @@ namespace CosmicKitchen
                 RecruitOpacity(title);
                 Text(0,mid-458+20*(1-title),720,80,points>0?"升阶点数 +"+points:"新英雄加入！",42,RecruitColors[q]);
                 Glint(163,mid-418,45);Glint(557,mid-418,45);
-                Text(0,mid+269,720,52,points>0?"已转为该英雄专属点数":"已加入英雄库",24,Cream);
+                Text(0,mid+269,720,52,status??(points>0?"已转为该英雄专属点数":"已加入英雄库"),24,Cream);
                 RecruitOpacity(1);
             }
         }
@@ -445,7 +470,7 @@ namespace CosmicKitchen
         }
         void RecruitBalance(float mid)
         {
-            bool shortfall=game.coins<(long)game.rules.drawPrice*draws.Length;
+            bool shortfall=game.coins<(long)game.DrawPrice*draws.Length;
             Text(0,mid+318,720,44,"剩余 "+game.coins+" 金币"+(shortfall?"   ·   金币不足":""),21,Gold);
         }
         void RecruitSummary()

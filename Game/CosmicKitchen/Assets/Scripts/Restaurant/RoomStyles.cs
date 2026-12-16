@@ -48,7 +48,7 @@ namespace CosmicKitchen
         bool ShowingPhotoWall=>focus==2&&VisitedStops>0;
         // The detail floor starts at y=0, but its wall starts below the HUD.
         float DetailGlassY(RoomFrame frame,bool kitchen)
-            =>WallStart+frame.wall-(roomStyle.GlassOffset(kitchen)-frame.trimBelow)/frame.sw;
+            =>frame.top+frame.wall-(roomStyle.GlassOffset(kitchen)-frame.trimBelow)/frame.sw;
 
         // Each souvenir keeps its own angle when the deck, lighting or save changes.
         static readonly sbyte[] printAngles={

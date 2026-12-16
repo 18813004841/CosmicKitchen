@@ -36,7 +36,7 @@ namespace CosmicKitchen
     }
     [Serializable] public class Expedition
     {
-        public int drawPrice,rankStep,levelCoins,levelXp,qualityBonus,rankBonus,mobXp,bossXp;
+        public int drawPrice,dayDrawPrice,rankStep,levelCoins,levelXp,qualityBonus,rankBonus,mobXp,bossXp;
         public int dropChance,heal,stockAmount,loopGrowth,loopRolls;
         public float efficiencyPerLevel,efficiencyPerRank;
         public string[] qualityNames,biomes;
@@ -58,7 +58,7 @@ namespace CosmicKitchen
         public void Validate(Food[] foods)
         {
             Action<bool,string> check=(valid,item)=>{if(!valid)throw new ArgumentException("Expedition.json / "+item);};
-            check(drawPrice>0 && stages.Length==10 && jobs.Length==3 && biomes.Length==6 && qualityNames.Length==5,"catalog");
+            check(drawPrice>0 && dayDrawPrice>0 && stages.Length==10 && jobs.Length==3 && biomes.Length==6 && qualityNames.Length==5,"catalog");
             foreach(var a in new[]{weights,points})
                 check(a.Length==5 && a.All(n=>n>0),"weights");
             check(rankCost.Length>0 && rankCost.All(n=>n>0) && rankStep>0 && dropChance>0 && dropChance<=100 && stockAmount>0,"rewards");
@@ -123,6 +123,8 @@ namespace CosmicKitchen
     {
         [NonSerialized] public Expedition rules;
         [NonSerialized] public int gainedPoints;
+        [NonSerialized] bool dayPricing;
+        internal int DrawPrice => dayPricing ? rules.dayDrawPrice : rules.drawPrice;
         public List<string> victories=new List<string>();
         public List<CollectionEntry> collection=new List<CollectionEntry>();
         public int bestStage;
@@ -169,7 +171,7 @@ namespace CosmicKitchen
         }
         public RecruitResult[] Recruit(int count,Random rng=null)
         {
-            if((count!=1 && count!=10) || coins<(long)rules.drawPrice*count)return null;
+            if((count!=1 && count!=10) || coins<(long)DrawPrice*count)return null;
             rng=rng??new Random(Guid.NewGuid().GetHashCode());
             var results=new RecruitResult[count];
             for(int i=0;i<count;i++){
@@ -180,13 +182,13 @@ namespace CosmicKitchen
         }
         public Employee Draw(Random rng=null)
         {
-            if(coins<rules.drawPrice)return null;
+            if(coins<DrawPrice)return null;
             rng=rng??new Random(Guid.NewGuid().GetHashCode());
             var pool=rules.units.Where(u=>!u.monster
                 && (roster.Count!=1 || roster[0].id!=u.id)).GroupBy(u=>u.quality).OrderBy(t=>t.Key);
             var tier=Expedition.Pick(pool,t=>rules.weights[t.Key],rng).ToArray();
             var unit=tier[rng.Next(tier.Length)];
-            coins-=rules.drawPrice;
+            coins-=DrawPrice;
             var h=roster.Find(c=>c.id==unit.id);
             gainedPoints=0;
             if(h==null){

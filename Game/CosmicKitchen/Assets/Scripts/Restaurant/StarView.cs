@@ -290,10 +290,10 @@ namespace CosmicKitchen
             zoomClosing=true;
             zoomReturn=0;
         }
-        void AdvanceCardZoom(float dt)
+        void AdvanceCardZoom(float dt,bool active)
         {
             if(zoomHero==null)return;
-            if(page!=1||chosen!=zoomHero||run!=null){zoomHero=null;return;}
+            if(!active||chosen!=zoomHero){zoomHero=null;return;}
             if(!zoomClosing)zoomTime=Math.Min(CardOpenTime,zoomTime+dt);
             else{
                 zoomReturn+=dt;
@@ -337,29 +337,34 @@ namespace CosmicKitchen
             HeroDetails();
             DetailCard(chosen,game.roster.Contains(chosen),(height-980)/2+101);
         }
+        void HeroHeader(UnitSpec u,float y,Action back,Color accent,string subtitle,string info)
+        {
+            Box(0,0,720,height,Tint(.03f,.04f,.14f,.87f));
+            Box(32,y,656,980,Ink,42);
+            Box(40,y+8,640,964,Paper,36);
+            Box(49,y+16,622,410,Navy,29);
+            Button(70,y+39,100,52,"返回",Mint,back,21);
+            Wallet(457,y+38,192,56);
+            Text(305,y+109,346,48,u.name,32,Cream,true);
+            Text(305,y+160,346,36,subtitle,20,accent,true);
+            Box(304,y+211,340,2,accent);
+            Text(305,y+226,346,36,"角色介绍",21,Gold,true);
+            string intro=u.intro??"";
+            for(int i=0;i<intro.Length;i+=16)
+                Text(305,y+268+i/16*31,346,31,intro.Substring(i,Math.Min(16,intro.Length-i)),20,Cream,true);
+            Text(305,y+363,350,37,info,20,Mint,true);
+        }
         void HeroDetails()
         {
             var h=chosen;
             var u=h.spec;
             var a=h.Stats();
             float y=(height-980)/2;
-            Box(0,0,720,height,Tint(.03f,.04f,.14f,.87f));
-            Box(32,y,656,980,Ink,42);
-            Box(40,y+8,640,964,Paper,36);
             bool owned=game.roster.Contains(h);
-            Box(49,y+16,622,410,Navy,29);
-            Button(70,y+39,100,52,"返回",Mint,ClosePage,21);
-            Wallet(457,y+38,192,56);
-            Color accent=RecruitColors[u.quality];
-            Text(305,y+109,346,48,u.name,32,Cream,true);
-            Text(305,y+160,346,36,game.rules.qualityNames[u.quality]+"  ·  "+game.rules.jobs[u.role].name+
-                (owned?"  Lv."+h.level+"  "+h.rank+" 阶":"  ·  未拥有"),20,accent,true);
-            Box(304,y+211,340,2,accent);
-            Text(305,y+226,346,36,"角色介绍",21,Gold,true);
-            string intro=u.intro??"";
-            for(int i=0;i<intro.Length;i+=16)
-                Text(305,y+268+i/16*31,346,31,intro.Substring(i,Math.Min(16,intro.Length-i)),20,Cream,true);
-            Text(305,y+363,350,37,$"烹饪 {h.Rate(true)*100:0.#}%    服务 {h.Rate(false)*100:0.#}%",20,Mint,true);
+            HeroHeader(u,y,ClosePage,RecruitColors[u.quality],
+                game.rules.qualityNames[u.quality]+"  ·  "+game.rules.jobs[u.role].name+
+                    (owned?"  Lv."+h.level+"  "+h.rank+" 阶":"  ·  未拥有"),
+                $"烹饪 {h.Rate(true)*100:0.#}%    服务 {h.Rate(false)*100:0.#}%");
             Text(56,y+431,608,50,$"{(owned?"":"初始   ")}攻击 {a.attack}       防御 {a.armor}       生命 {a.hp}",24,Ink);
             if(!owned){
                 Text(55,y+488,610,46,"可通过招募获得",22,Sea);
