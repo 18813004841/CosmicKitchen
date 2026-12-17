@@ -13,3 +13,13 @@
 2026-12-13 11:33:15 [33560] Application startup, using hasp_rt 30.3 build 180838 32 bit, RTE 10.14
 2026-12-13 11:33:15 [33560] FQDN is 'fengbo'
 2026-12-13 11:34:37 [33560] Application shutdown
+2026-12-17 22:38:53 [11080] No configuration file found 'C:\ProgramData/SafeNet Sentinel/Sentinel LDK/hasp_36049.ini'
+2026-12-17 22:38:53 [11080] No configuration file found 'hasp_36049.ini'
+2026-12-17 22:38:53 [11080] Application startup, using hasp_rt 30.3 build 180838 32 bit, RTE 10.14
+2026-12-17 22:38:53 [11080] FQDN is 'fengbo'
+2026-12-17 22:44:33 [11080] Application shutdown
+2026-12-17 23:07:01 [41200] No configuration file found 'C:\ProgramData/SafeNet Sentinel/Sentinel LDK/hasp_36049.ini'
+2026-12-17 23:07:01 [41200] No configuration file found 'hasp_36049.ini'
+2026-12-17 23:07:01 [41200] Application startup, using hasp_rt 30.3 build 180838 32 bit, RTE 10.14
+2026-12-17 23:07:01 [41200] FQDN is 'fengbo'
+2026-12-17 23:07:43 [41200] Application shutdown

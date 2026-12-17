@@ -11,7 +11,8 @@ namespace CosmicKitchen
         public int[] orders;
         public bool[] done;
         public float patience;
-        public bool soothed;
+        public bool soothed, vip, regular;
+        public int chainTip, diagonals;
         internal double time;
         public float remaining => (float)time;
     }
@@ -27,9 +28,69 @@ namespace CosmicKitchen
         public bool shortcutReady => !Ended && queue.Count > 0 && shortcutCooling <= 0;
         public int assists { get; private set; }
         public int streak { get; private set; }
+        public readonly int day;
+        public readonly int festival;
+        public int energy, chainEarned, drinkEarned, feverEarned;
+        public double fever, brewing;
+        public int cups, drinks, hintCount, misses, diagonalAttempts;
+        public bool ready => cups > 0;
+        public int Capacity => game.Gear(1) >= 3 ? 2 : 1;
+        public int FeverSeconds => game.Gear(5) >= 2 ? 13 : 10;
+        public bool Unlimited => game.Gear(4) == 4 || fever > 0 && game.Gear(5) >= 5;
+        public int Wild => queue.Count > 0 && ((game.Gear(3) > 0 && (queue[0].id - 1) % (6 - game.Gear(3)) == 0) ||
+            (fever > 0 && game.Gear(5) >= 4)) ? (queue[0].id * 7 + 1) % cells.Length : -1;
+        double robot;
+        public int robotSales;
+        public bool Diagonal(int a, int b) => Math.Abs(a % GridSize - b % GridSize) == 1 && Math.Abs(a / GridSize - b / GridSize) == 1;
+        public bool CanLink(IList<int> line, int cell)
+        {
+            int last = line[line.Count - 1];
+            if (Adjacent(last, cell)) return true;
+            if (!Diagonal(last, cell)) return false;
+            if (Unlimited || line.Count > 1 && line[line.Count - 2] == cell) return true;
+            int used = queue[0].diagonals;
+            for (int i = 1; i < line.Count; i++) if (Diagonal(line[i - 1], line[i])) used++;
+            return used < game.Gear(4);
+        }
+        public bool Lit(int slot, int cell, IList<int> line)
+        {
+            int lens = game.Gear(0);
+            if (lens == 0 || queue.Count == 0 || slot < 0) return false;
+            if (lens >= 3 && line.Count > 0 && !CanLink(line, cell)) return false;
+            if (cell == Wild) return true;
+            int food = cells[cell];
+            if (lens >= 2) foreach (int step in line) if (step != Wild && cells[step] == food) return false;
+            return IngredientBit(game.dishes[queue[0].orders[slot]].ingredients, food) != 0;
+        }
+        public bool Bridge(int cell) => game.Gear(0) >= 4 && queue.Count > 0 && queue[0].orders.Length == 2 &&
+            !queue[0].done[0] && !queue[0].done[1] && hints[0][hints[0].Length - 1] == cell && hints[1][0] == cell;
+        public string flash;
+        public float flashUntil;
+        static readonly string[] Headlines = new[] { "一笔双菜 +25% · 三菜 +60%", "慢享日 · 耐心 +6秒", "星火节 · 蓄能加倍", "汽水节 · 饮品双倍" };
+        public string News => Headlines[festival];
+        public bool Automatic => game.Gear(1) >= 4;
+        public bool Brew()
+        {
+            if (Ended || game.Gear(1) == 0 || cups >= Capacity || brewing > 0) return false;
+            brewing = game.Gear(1) >= 2 ? 3 : 5;
+            return true;
+        }
+
+        public bool Prioritize(DayGuest target)
+        {
+            if (Ended || day < 3 || queue.IndexOf(target) <= 0) return false;
+            queue.Remove(target);
+            queue.Insert(0, target);
+            flyingTo = 0;
+            RefreshBoard();
+            return true;
+        }
+
+        int DrinkTip(DayGuest guest) => ready ? Math.Max(1, (guest.basePrice * (game.Gear(1) >= 5 ? 35 : 20) + 50) / 100) * (festival == 3 ? 2 : 1) : 0;
+        long Quote(DayGuest guest) => (OrderValue(guest) + guest.chainTip + DrinkTip(guest)) * (fever > 0 ? (game.Gear(5) >= 3 ? 5 : 4) : 2) / 2;
         long OrderValue(DayGuest guest) => guest.price + (long)streak * streakBonus;
         public int NextPrice => queue.Count == 0 ? 0 : (int)Math.Min(
-            int.MaxValue - (long)game.coins, OrderValue(queue[0]));
+            int.MaxValue - (long)game.coins, Quote(queue[0]));
         public bool Ended => seconds <= 0;
         public DayGuest[] ClosingGuests { get; private set; }
         public int earned, served, lost, penalty;
@@ -45,7 +106,8 @@ namespace CosmicKitchen
         readonly Random random;
         readonly Random boardRandom;
         readonly int[] boardPool;
-        readonly int experience;
+        int fiveAt = -1, lostAtFive;
+        bool sixDealt;
         readonly int soothe, bonus, cooldown, welcome, tea, attract, streakBonus, shortcutCooldown;
         readonly int[] menu;
         readonly int featured;
@@ -64,6 +126,12 @@ namespace CosmicKitchen
         public DayService(Diner game, int day, DaySkill[] skills, Random random)
         {
             this.game = game;
+            this.day = day;
+            // Separate daily roll so events never perturb the opening tutorial or ticket RNG.
+            festival = day < 3 ? 0 : new Random(day * 7919).Next(1, game.Gear(1) == 0 ? 3 : 4);
+            robot = game.Gear(6) == 0 ? double.PositiveInfinity : 35 - 5 * game.Gear(6);
+            if (Automatic) Brew();
+            if (day >= 3) { flash = "点顾客换桌 · 双菜 +25%"; flashUntil = 116; }
             this.random = random;
             foreach (var skill in skills ?? Array.Empty<DaySkill>())
             {
@@ -85,7 +153,6 @@ namespace CosmicKitchen
             shortcutCooling = shortcutCooldown > 0 ? 0 : double.PositiveInfinity;
             untilArrival = 1 + random.NextDouble() * 1.5;
 
-            experience = 5 * Math.Min(8, Math.Max(0, day - 1));
             menu = game.DayMenu();
             featured = Array.FindIndex(menu, index => game.dishes[index].id == game.lastDayDish);
             // Shuffling must not affect the arrival, order or patience rolls.
@@ -126,9 +193,14 @@ namespace CosmicKitchen
                 total += game.DayDishPrice(orders[slot]);
             }
             int patience = 24 + 4 * orders.Length + random.Next(9) + welcome;
+            bool vip = day >= 5 && sequence % 6 == 1;
+            bool regular = day >= 3 && sequence % 6 == 2;
+            if (vip) { total *= 3; patience -= 12; }
+            if (regular) patience += 20;
+            if (festival == 1) patience += 6;
             if (sequence == 0) firstArrival = left;
             queue.Add(new DayGuest {
-                arrivedAt = left,
+                arrivedAt = left, vip = vip, regular = regular,
                 id = ++sequence, face = faces[random.Next(faces.Count)],
                 orders = orders, done = new bool[orders.Length], patience = patience, time = patience,
                 basePrice = (int)Math.Min(int.MaxValue, total),
@@ -156,8 +228,19 @@ namespace CosmicKitchen
                 double step = Math.Min(budget, seconds);
                 if (queue.Count < 3) step = Math.Min(step, untilArrival);
                 if (queue.Count > 0 && cooling > 0) step = Math.Min(step, cooling > flightDuration + epsilon ? cooling - flightDuration : cooling);
-                foreach (var guest in queue) step = Math.Min(step, guest.time);
+                bool frozen = fever > 0;
+                if (frozen) step = Math.Min(step, fever);
+                else foreach (var guest in queue) step = Math.Min(step, guest.time);
+                if (brewing > 0) step = Math.Min(step, brewing / (frozen ? 2 : 1));
+                if (robot > 0) step = Math.Min(step, robot);
+                robot = Math.Max(0, robot - step);
                 budget -= step;
+                fever = fever <= step + epsilon ? 0 : fever - step;
+                if (brewing > 0)
+                {
+                    brewing -= step * (frozen ? 2 : 1);
+                    if (brewing <= epsilon) { brewing = 0; cups++; if (Automatic) Brew(); }
+                }
                 seconds -= step;
                 cooling = cooling <= step + epsilon ? 0 : cooling - step;
                 shortcutCooling = shortcutCooling <= step + epsilon ? 0 : shortcutCooling - step;
@@ -173,7 +256,7 @@ namespace CosmicKitchen
                 for (int i = queue.Count - 1; i >= 0; i--)
                 {
                     var guest = queue[i];
-                    guest.time -= step;
+                    if (!frozen) guest.time -= step;
                     if (guest.time > epsilon) continue;
                     if (soothe > 0 && !guest.soothed)
                     {
@@ -195,6 +278,21 @@ namespace CosmicKitchen
                 // Simultaneous departures all use the quote from before the streak broke.
                 if (lost != lostBefore) streak = 0;
                 if (queue.Count < 3 && untilArrival <= epsilon) Arrive();
+                if (robot <= epsilon)
+                {
+                    int index = queue.Count > 1 ? queue.FindIndex(1, g => g.orders.Length == 1) : -1;
+                    if (index > 0)
+                    {
+                        var waiting = queue[index];
+                        waiting.done[0] = true;
+                        Checkout(waiting);
+                        queue.RemoveAt(index);
+                        robotSales++;
+                        robot = 35 - 5 * game.Gear(6);
+                        flash = "机器人已送餐";
+                        flashUntil = left - 2;
+                    }
+                }
                 AutoAssist(drawingGuestId);
             }
         }
@@ -215,6 +313,11 @@ namespace CosmicKitchen
             int used = 0;
             for (int i = start; i < start + length; i++)
             {
+                if (path[i] == Wild)
+                {
+                    for (int j = start; j < i; j++) if (path[j] == Wild) return false;
+                    continue;
+                }
                 int bit = IngredientBit(parts, cells[path[i]]);
                 if (bit == 0 || (used & bit) != 0) return false;
                 used |= bit;
@@ -272,13 +375,17 @@ namespace CosmicKitchen
 
         int TargetSize()
         {
-            // One tier per 40 seconds, accelerated by sales and eased by lost customers.
-            double score = 120 - seconds + experience + 6 * served - 8 * lost;
-            int size = 3 + Math.Min(3, (int)Math.Max(0, score / 40));
+            // A challenge is a single deal, never a permanent increase in board size.
+            int normal = day >= 3 && seconds <= 75 && served >= 3 ? 4 : 3;
+            if (queue.Count == 0) return normal;
             int required = 0;
-            if (queue.Count > 0)
-                foreach (int dish in queue[0].orders) required += game.dishes[dish].ingredients.Length;
-            return required > 9 ? Math.Max(4, size) : size;
+            foreach (int dish in queue[0].orders) required += game.dishes[dish].ingredients.Length;
+            if (required > 9) normal = 4; // Up to three five-ingredient routes must fit.
+            if (day < 7 || seconds > 60 || seconds < 15 || served - lost < 6) return normal;
+            if (fiveAt < 0) return 5;
+            if (day >= 15 && seconds <= 30 && !sixDealt && served >= fiveAt + 4 && lost == lostAtFive)
+                return 6;
+            return normal;
         }
 
         void Shuffle()
@@ -298,6 +405,9 @@ namespace CosmicKitchen
         {
             var previous = cells;
             GridSize = TargetSize();
+            // Count only actual deals, including switching tables, never size probes or empty queues.
+            if (GridSize == 5) { fiveAt = served; lostAtFive = lost; }
+            if (GridSize == 6) sixDealt = true;
             cells = new int[GridSize * GridSize];
             Shuffle();
             PrepareBoard();
@@ -319,13 +429,45 @@ namespace CosmicKitchen
             }
         }
 
+        // On compatible two-course tickets, plant a shared endpoint in a randomly oriented snake.
+        bool LinkPair(int[] orders)
+        {
+            if (day < 2 || orders.Length != 2) return false;
+            var a = game.dishes[orders[0]].ingredients;
+            var b = game.dishes[orders[1]].ingredients;
+            int common = Array.FindIndex(a, p => IngredientBit(b, p.index) != 0);
+            if (common < 0) return false;
+            int bridge = a[common].index;
+            int offset = boardRandom.Next(cells.Length - a.Length - b.Length + 2);
+            bool transpose = boardRandom.Next(2) == 0;
+            bool reverse = boardRandom.Next(2) == 0;
+            int Place(int ingredient)
+            {
+                int row = offset / GridSize, col = offset++ % GridSize;
+                if ((row & 1) != 0) col = GridSize - 1 - col;
+                int tile = transpose ? col * GridSize + row : row * GridSize + col;
+                if (reverse) tile = cells.Length - 1 - tile;
+                cells[tile] = ingredient;
+                return tile;
+            }
+            hints[0] = new int[a.Length];
+            hints[1] = new int[b.Length];
+            int n = 0;
+            foreach (var part in a) if (part.index != bridge) hints[0][n++] = Place(part.index);
+            hints[0][n] = hints[1][0] = Place(bridge);
+            n = 1;
+            foreach (var part in b) if (part.index != bridge) hints[1][n++] = Place(part.index);
+            return true;
+        }
+
         // Re-evaluate only when a customer reaches the front, never during a partial order.
         void PrepareBoard()
         {
             if (queue.Count == 0) return;
             var orders = queue[0].orders;
             ulong reserved = 0;
-            for (int i = 0; i < orders.Length; i++)
+            bool linked = LinkPair(orders);
+            for (int i = 0; !linked && i < orders.Length; i++)
             {
                 hints[i] = FindRoute(orders[i], 0, false);
                 if (hints[i] != null)
@@ -378,8 +520,15 @@ namespace CosmicKitchen
             if (Ended || queue.Count == 0 || guestId != queue[0].id || path == null || path.Count < 2) return false;
             var guest = queue[0];
             if (path.Count > 1 + 4 * guest.orders.Length) return false;
+            int diagonals = 0;
             for (int i = 0; i < path.Count; i++)
-                if (path[i] < 0 || path[i] >= cells.Length || (i > 0 && !Adjacent(path[i - 1], path[i]))) return false;
+            {
+                if (path[i] < 0 || path[i] >= cells.Length) return false;
+                if (i == 0 || Adjacent(path[i-1], path[i])) continue;
+                if (!Diagonal(path[i-1], path[i])) return false;
+                diagonals++;
+            }
+            if (!Unlimited && guest.diagonals + diagonals > game.Gear(4)) return false;
 
             if (path.Count == 2 && shortcutReady)
             {
@@ -401,6 +550,7 @@ namespace CosmicKitchen
                     shortcutGuest = guest.id;
                     shortcutDish = guest.orders[slot];
                 }
+                if (!Unlimited) guest.diagonals += diagonals;
                 Serve(guest, 1 << slot);
                 return true;
             }
@@ -425,6 +575,7 @@ namespace CosmicKitchen
             }
             int result = Chain(0, 0);
             if (result == 0) return false;
+            if (!Unlimited) guest.diagonals += diagonals;
             Serve(guest, result);
             return true;
         }
@@ -449,12 +600,12 @@ namespace CosmicKitchen
             }
             if (cooling > 0) return;
             flyingTo = 0;
-            Serve(guest, 1 << slot);
+            Serve(guest, 1 << slot, true);
             assists++;
             cooling = cooldown;
         }
 
-        void Serve(DayGuest guest, int mask)
+        void Serve(DayGuest guest, int mask, bool automatic = false)
         {
             int count = 0;
             for (int i = 0; i < guest.done.Length; i++)
@@ -462,6 +613,23 @@ namespace CosmicKitchen
                 if ((mask & (1 << i)) == 0) continue;
                 guest.done[i] = true;
                 count++;
+            }
+            if (!automatic && day >= 2)
+            {
+                if (count >= 2)
+                {
+                    int value = 0;
+                    for (int i = 0; i < guest.orders.Length; i++)
+                        if ((mask & (1 << i)) != 0) value += game.DayDishPrice(guest.orders[i]);
+                    guest.chainTip = (value * (count == 3 ? 60 : 25) + 50) / 100;
+                    flash = count + " 菜连做 +" + guest.chainTip + " 金";
+                    flashUntil = left - 2;
+                }
+                if (fever <= 0)
+                {
+                    energy += (count == 1 ? 5 : count == 2 ? 30 : 55) * (festival == 2 ? 2 : 1) * (game.Gear(5) >= 1 ? 6 : 5) / 5;
+                    if (energy >= 100) { energy = 0; fever = FeverSeconds; }
+                }
             }
             // Apply tea before advancing the queue, including on the last dish.
             if (tea > 0)
@@ -472,15 +640,33 @@ namespace CosmicKitchen
                     waiting.time = Math.Min(waiting.patience, waiting.time + tea * count);
                 }
             if (Array.IndexOf(guest.done, false) >= 0) return;
-            int payment = NextPrice;
+            Checkout(guest);
+            queue.RemoveAt(0);
+            RefreshBoard();
+        }
+
+        void Checkout(DayGuest guest)
+        {
+            int payment = (int)Math.Min(int.MaxValue - (long)game.coins, Quote(guest));
             game.coins += payment;
             earned += payment;
             promotionEarned += Math.Max(0, Math.Min(payment, guest.price) - guest.basePrice);
-            streakEarned += Math.Max(0, payment - guest.price);
+            int extra = Math.Max(0, payment - guest.price);
+            int streakPay = Math.Min(extra, streak * streakBonus);
+            streakEarned += streakPay;
+            extra -= streakPay;
+            int chainPay = Math.Min(extra, guest.chainTip);
+            chainEarned += chainPay;
+            int drinkPay = Math.Min(extra - chainPay, DrinkTip(guest));
+            drinkEarned += drinkPay;
+            feverEarned += extra - chainPay - drinkPay;
+            if (ready)
+            {
+                cups--; drinks++;
+                if (Automatic) Brew();
+            }
             served++;
             if (streakBonus > 0) streak = Math.Min(streak + 1, 5);
-            queue.RemoveAt(0);
-            RefreshBoard();
         }
     }
 }

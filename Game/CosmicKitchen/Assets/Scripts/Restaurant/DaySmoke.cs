@@ -309,7 +309,7 @@ namespace CosmicKitchen
                     yield return "PartialOrder";
                 }
             }
-            Check(!SameBoard(secondBoard) && game.DrawPrice == 300 && game.coins < game.DrawPrice &&
+            Check(!SameBoard(secondBoard) && game.DrawPrice == 500 && game.coins < game.DrawPrice &&
                 game.roster.Count == 0 && service.served == 2 && service.earned == first.price + waiting.price,
                 "Only completing the second order refreshes the grid, still saving for the first hire");
             yield return "SecondOrder";

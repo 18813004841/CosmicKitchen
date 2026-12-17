@@ -10,7 +10,7 @@ namespace CosmicKitchen
 {
     public sealed partial class RestaurantMainScene
     {
-        enum NightPage { Lobby, Crew, Swap, Recruit, Pool, Result, Place, Shop, Report }
+        enum NightPage { Lobby, Crew, Swap, Recruit, Pool, Result, Place, Shop, Report, Workshop }
         NightPage nightPage, poolOrigin;
         Employee[] dayTeam;
         Employee newHelper => draws==null ? null : lastDraw;
@@ -86,6 +86,8 @@ namespace CosmicKitchen
             // Register only the active page's hit targets.
             switch(nightPage)
             {
+                case NightPage.Lobby: DrawGearSign(); return;
+                case NightPage.Workshop: DrawWorkshop(); return;
                 case NightPage.Crew: DrawDayTeam(false); return;
                 case NightPage.Place: DrawDayTeam(true); return;
                 case NightPage.Swap: DrawDaySwap(); return;
@@ -95,6 +97,128 @@ namespace CosmicKitchen
                 case NightPage.Shop: DrawDayShop(); return;
                 case NightPage.Report: DrawDayReport(); return;
             }
+        }
+
+        int gearPage, selectedGear;
+        void OpenWorkshop()
+        {
+            if (nightPage == NightPage.Report) service = null;
+            selectedGear = game.GearGoal();
+            gearPage = Math.Max(0, selectedGear) / 4;
+            nightPage = NightPage.Workshop;
+        }
+
+        void DrawGearSign()
+        {
+            int goal = game.GearGoal(), price = game.GearCost(goal);
+            int rating = 0;
+            foreach (int level in game.equipment) rating += level;
+            int lights = game.Gear(7);
+            Color trim = lights == 3 ? Hex(0xe4afff) : lights == 2 ? Gold : Mint;
+            DayFrame(64, 24, 592, 117, deepSea, 30);
+            Icon(Symbol.Crate, 120, 78, 76);
+            Text(166,33,195,45,"厨房设备",29,Gold,true);
+            Text(366,33,252,46,$"{game.coins} 金币   ›",24,Cream);
+            if (goal >= 0)
+            {
+                Text(166,76,209,39,(game.wishId > 0 ? "心愿 " : "推荐 ") + Diner.GearNames[goal],22,Cream,true);
+                Box(375,91,110,11,Ink,5);
+                if (game.coins>0) Box(375,91,110*Math.Min(1f,(float)game.coins/price),11,trim,5);
+                Text(487,74,145,40,game.coins >= price ? "可购买" : $"差{price-game.coins}金",21,trim);
+            }
+            else Text(166,76,426,40,"厨房设备已全部满级",23,Mint);
+            HitBox(64,24,592,117,OpenWorkshop);
+            if (rating == 0) return;
+            DrawShelfMachines();
+            int stars = Math.Min(5, 1 + rating / 6);
+            Box(223,145,274,48,deepSea,20);
+            for(int i=0;i<5;i++)
+            {
+                float x=260+i*50;
+                if(lights>0) DayCircle(x,169,20,trim);
+                if(i<stars) Icon(Symbol.Star,x,169,40);
+                else DayCircle(x,169,9,sea);
+            }
+        }
+
+        // Anchor miniatures to the shelf art, which is cropped differently on short screens.
+        void DrawShelfMachines()
+        {
+            float shelf = schedule.bounds.y + schedule.bounds.height * .77f;
+            if (game.Gear(1)>0)
+            {
+                Color body=game.Gear(1)>=4 ? Mint : Hex(0xff8056);
+                Box(258,shelf-73,60,75,coffee,10);
+                Box(261,shelf-70,54,69,body,8);
+                Box(266,shelf-65,44,18,deepSea,7);
+                for(int n=0;n<game.Gear(1);n++) DayCircle(273+7*n,shelf-56,2.8f,Gold);
+                Box(269,shelf-43,38,36,deepSea,5);
+                Box(285,shelf-43,6,10,Gold,2);
+                Box(278,shelf-25,20,18,Cream,5);
+                Box(276,shelf-27,24,5,Mint,2);
+                HitBox(258,shelf-73,60,75,()=>InspectMachine(1));
+            }
+            if (game.Gear(3)>0)
+            {
+                Box(325,shelf-49,39,51,coffee,12);
+                Box(328,shelf-46,33,45,Hex(0xb466ed),10);
+                Box(329,shelf-54,31,11,Gold,4);
+                Glint(345,shelf-25,26);
+                HitBox(325,shelf-54,39,56,()=>InspectMachine(3));
+            }
+            if (game.Gear(6)>0)
+            {
+                Box(379,shelf-33,42,34,coffee,10);
+                Box(382,shelf-30,36,29,Mint,9);
+                Box(370,shelf-71,60,48,coffee,17);
+                Box(373,shelf-68,54,42,Cream,15);
+                Box(377,shelf-62,46,29,deepSea,12);
+                DayCircle(390,shelf-48,5,Mint);
+                DayCircle(409,shelf-48,5,Mint);
+                Icon(Symbol.Star,400,shelf-14,23);
+                HitBox(370,shelf-71,60,72,()=>InspectMachine(6));
+            }
+        }
+
+        void InspectMachine(int id)
+        {
+            OpenWorkshop();
+            selectedGear=id;
+            gearPage=id/4;
+        }
+
+        void DrawWorkshop()
+        {
+            float y = NightPanel("厨房设备", 946);
+            Text(97,y+102,526,43,$"余额  {game.coins:N0} 金币   ·   购买后永久生效",23,Cream);
+            for(int page=0;page<2;page++)
+            {
+                int p=page;
+                Button(82+282*p,y+158,273,56,p==0?"备餐工具":"星际科技",gearPage==p?Gold:Mint,()=>gearPage=p);
+            }
+            for(int row=0;row<4;row++)
+            {
+                int id=4*gearPage+row, cost=game.GearCost(id), level=game.Gear(id);
+                float top=y+233+row*150;
+                bool wish=game.wishId==id+1;
+                Box(77,top,566,138,id==selectedGear?Hex(0xffd784):Hex(0xfff3d7),21);
+                Text(98,top+8,354,42,Diner.GearNames[id]+(level>0?$"  Lv.{level}":""),26,coffee,true);
+                Text(98,top+47,361,36,game.GearEffect(id),19,coffee,true);
+                if(cost==0) { Text(454,top+42,171,52,"已满级",25,sea); continue; }
+                Text(99,top+88,344,36,game.coins>=cost?$"花费 {cost:N0} 金币":$"还差 {cost-game.coins:N0} 金币",21,sea,true);
+                Action buy=null;
+                if(game.coins>=cost) buy=()=>{
+                    if(nightPage!=NightPage.Workshop || game.GearCost(id)!=cost || !game.BuyGear(id)) return;
+                    selectedGear=id;
+                    Sound(2);
+                    Save();
+                };
+                Button(458,top+10,169,56,(level==0?"购买 ":"升级 ")+cost,Gold,buy,21);
+                Button(458,top+75,169,49,wish?"取消心愿":"设为心愿",wish?Gold:Mint,()=>{
+                    game.wishId=wish?0:id+1; selectedGear=game.GearGoal(); Save();
+                },21);
+            }
+            NightButton(y+850,"回到餐厅",LobbyBack);
         }
 
         void NightButton(float y, string label, Action action)
@@ -741,7 +865,17 @@ namespace CosmicKitchen
             ui.cardOpacity=PhaseAt(.82f,.19f);
             Box(145,y+506,430,2,Hex(0xeac999));
             Row(y+514,"当前余额",game.coins.ToString("N0"),ink);
-            Text(118,y+566,484,39,"每笔超时订单扣 20%，余额最低为 0",21,Hex(0x95532b));
+            int goal=game.GearGoal();
+            if(goal>=0)
+            {
+                int gap=game.GearCost(goal)-game.coins;
+                Box(132,y+560,456,58,deepSea,18);
+                string label=game.wishId>0?"心愿":game.lastHints>=2 && goal==0?$"提示{game.lastHints}次":"推荐";
+                Text(137,y+559,446,31,$"{label} · {Diner.GearNames[goal]}   "+(gap>0?$"差{gap}金":"去购买")+"  ›",21,Gold);
+                Text(137,y+586,446,29,game.GearEffect(goal),18,Cream);
+                if(t>=.98f) HitBox(132,y+560,456,58,OpenWorkshop);
+            }
+            else Text(118,y+566,484,39,"设备已全部满级",21,teal);
             ui.cardOpacity=PhaseAt(.98f,.22f);
             if (t<.98f) HitBox(0,0,720,height,()=>reportTime=ReportDuration);
             else NightButton(y+622+20*(1-ui.cardOpacity),"回到餐厅",LobbyBack);

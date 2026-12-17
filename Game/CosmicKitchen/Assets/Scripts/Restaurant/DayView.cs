@@ -9,7 +9,8 @@ namespace CosmicKitchen
         // The game, hit testing and screen captures share the same safe-area layout.
         float CompactDay => Mathf.Clamp01((1280 - height) / 240);
         float ExtraDay => Math.Max(0, height - 1280);
-        float BoardSize => 592 - 80 * CompactDay + Mathf.Min(76, ExtraDay * .3f);
+        float FestivalHeight => service != null && service.day >= 2 ? 52 : 0;
+        float BoardSize => 592 - FestivalHeight * .55f - 80 * CompactDay + Mathf.Min(76, ExtraDay * .3f);
         float DayPitch => (BoardSize - 44) / service.GridSize;
         float SkillsTop => height - 112 + 20 * CompactDay;
         float BoardTop => SkillsTop - 18 - BoardSize - .14f * ExtraDay;
@@ -17,7 +18,7 @@ namespace CosmicKitchen
         float OrderWidth => 720 - 2 * OrderInset;
         float TicketWidth => (OrderWidth - 26) / 3;
         float GuestCenter(int position) => 360 + (position - 1) * (TicketWidth + 13);
-        float RecipeTop => 292 - 67 * CompactDay + .31f * ExtraDay;
+        float RecipeTop => 292 + FestivalHeight * .65f - 67 * CompactDay + .31f * ExtraDay;
         float RecipeHeight => BoardTop - RecipeTop - 18;
         float OrderHeader => 58 - 12 * CompactDay + Mathf.Min(14, ExtraDay * .06f);
         IList<DayGuest> VisibleGuests => service.ClosingGuests ?? (IList<DayGuest>)service.queue;
@@ -87,7 +88,7 @@ namespace CosmicKitchen
             if (service == null) { DrawDayLobby(); return; }
             DrawDayHeader();
             for (int i = 0; i < VisibleGuests.Count; i++) DrawGuestTicket(VisibleGuests[i], i);
-            if (!service.Ended) DrawDayPayments();
+            if (!service.Ended) { DrawFestival(); DrawDayPayments(); }
             DrawDayOrder();
             DrawIngredientGrid();
             DrawSkillStrip();
@@ -96,11 +97,16 @@ namespace CosmicKitchen
             {
                 float y = height / 2;
                 Box(0, 0, 720, height, Tint(.01f,.05f,.12f,.73f));
-                DayFrame(98, y - 148, 524, 296, deepSea, 38);
-                Text(98, y - 112, 524, 64, "营业暂停", 36, Cream);
-                Text(98, y - 54, 524, 39, "上下左右连食材，松手上菜", 24, Mint);
-                Text(98, y - 13, 524, 38, "顾客超时离开，扣除整单金额的 20%", 21, butter);
-                NightButton(y + 35, "继续营业", ServiceBack);
+                DayFrame(68, y - 257, 584, 474, deepSea, 38);
+                Text(76, y - 236, 568, 51, "营业暂停", 34, Gold);
+                Text(76, y - 183, 568, 40, "上下左右连食材，松手上菜", 24, Cream);
+                Text(76, y - 142, 568, 40, "顾客超时离开，扣除订单金额的 20%", 22, butter);
+                Text(76, y - 101, 568, 40, "第2天起 · 一笔双菜 +25%，三菜 +60%", 22, Mint);
+                Text(76, y - 60, 568, 40, "蓄满狂热 · 收入翻倍，耐心暂停", 22, Cream);
+                Text(76, y - 19, 568, 40, "第3天起 · 点顾客换桌，慢客等得久", 22, Mint);
+                Text(76, y + 22, 568, 40, "厨房设备 · 购买饮料机后可随餐卖汽水", 22, Cream);
+                Text(76, y + 63, 568, 40, "第5天起 · 富豪付三倍，等候时间短", 22, Mint);
+                NightButton(y + 112, "继续营业", ServiceBack);
             }
         }
 
@@ -133,9 +139,29 @@ namespace CosmicKitchen
             });
         }
 
+        void DrawFestival()
+        {
+            if (FestivalHeight == 0) return;
+            float y = 94 - 12 * CompactDay;
+            bool hot = service.fever > 0;
+            Box(26, y, 668, 47, hot ? Hex(0xad3924) : deepSea, 20);
+            Box(39, y + 34, 170, 6, sea, 3);
+            Box(39, y + 34, hot ? 170 * (float)service.fever / service.FeverSeconds : 1.7f * service.energy, 6, hot ? Gold : Mint, 3);
+            Text(30, y - 2, 188, 36, hot ? $"狂热 ×{(game.Gear(5)>=3?"2.5":"2")}  {Mathf.CeilToInt((float)service.fever)}s" : $"狂热 {service.energy}%", 22, Gold);
+            string info = service.left > service.flashUntil ? service.flash : service.News;
+            Text(218, y - 1, game.Gear(1)==0 ? 458 : 283, 45, info, 21, Cream);
+            if (game.Gear(1)==0) return;
+            bool idle = service.cups < service.Capacity && service.brewing <= 0;
+            Box(506, y + 3, 184, 41, idle ? Gold : Mint, 17);
+            string label = service.cups == service.Capacity ? $"待售 {service.cups}杯" : idle ? (service.ready ? "再制一杯" : "制作汽水") :
+                (service.ready ? "存1杯 " : service.Automatic ? "自动 " : "制饮 ") + Mathf.CeilToInt((float)service.brewing) + "s";
+            Text(506, y, 184, 45, label, 23, coffee);
+            if (idle && !servicePaused) HitBox(504, y, 190, 48, () => { if (service.Brew()) Sound(1); });
+        }
+
         void DrawDayPayments()
         {
-            float y = 54 - CompactDay * 12;
+            float y = 54 - CompactDay * 12 + FestivalHeight;
             if (departureTime > 0)
             {
                 float x = paymentTime > 0 ? 296 : 464;
@@ -164,7 +190,7 @@ namespace CosmicKitchen
             float h = 66 - CompactDay * 7 + Mathf.Min(10, ExtraDay * .05f);
             float top = RecipeTop - h - 19 + 3 * CompactDay;
             var crop = dayPortraits[guest.face];
-            float available = top - (91 - 14 * CompactDay);
+            float available = top - (91 + FestivalHeight - 14 * CompactDay);
             float size = Mathf.Min(available, 158);
             float portraitWidth = size * crop.width / crop.height;
             float portraitTop = top + 5 - size;
@@ -187,6 +213,11 @@ namespace CosmicKitchen
                 Text(x, by - 29, 54, 52, "?", 39, coffee);
             }
 
+            if (service.day >= 3 && !active && !servicePaused && !service.Ended)
+                HitBox(x, portraitTop, w, top + h - portraitTop, () =>
+                {
+                    if (stroke.Count == 0 && service.Prioritize(guest)) { ResetRecipe(); Sound(1); }
+                });
             Color fill = active ? Hex(0xffd461) : Hex(0xfff1d9);
             Box(x, top + 5, w, h, Hex(0x893e1d), 19);
             Box(x, top, w, h, coffee, 19);
@@ -205,7 +236,7 @@ namespace CosmicKitchen
             float shown = guest.remaining * refill;
             float ratio = Mathf.Clamp01(shown / guest.patience);
             Color progress = ratio <= WarningRatio ? Hex(0xeb4943) : ratio < .48f ? Hex(0xfeb329) : Hex(0x4dc76c);
-            Text(x + 16, top - 3, w - 96, bar - top - 7, dayGuestNames[guest.face], 25, coffee, true);
+            Text(x + 16, top - 3, w - 96, bar - top - 7, guest.vip ? "富豪×3" : guest.regular ? "慢客" : dayGuestNames[guest.face], guest.vip ? 21 : 25, coffee, true);
             Text(x + w - 78, top - 3, 71, bar - top - 7, Mathf.CeilToInt(shown) + "s", 24,
                 ratio <= WarningRatio ? Hex(0xb52c24) : Hex(0x88502d));
             Box(x + 24, bar - 8, w - 41, 15, coffee, 8);
@@ -261,7 +292,7 @@ namespace CosmicKitchen
             Text(hintX + 37, cy - 21, 50, 36, showRoute ? "收起" : "提示", 22, coffee);
             if (!servicePaused && !service.Ended) HitBox(hintX - 7, top, 108, header, () =>
             {
-                if (FirstGuest == guest && stroke.Count == 0) showRoute = !showRoute;
+                if (FirstGuest == guest && stroke.Count == 0) { showRoute = !showRoute; if(showRoute) service.hintCount++; }
             });
 
             string price = service.Ended ? "打烊" : "+" + service.NextPrice;
@@ -352,6 +383,8 @@ namespace CosmicKitchen
             {
                 float cx = CellX(cell), cy = CellY(cell), r = pitch * .40f;
                 int n = path.IndexOf(cell);
+                if(n<0 && (cell==service.Wild || service.Lit(recipeSlot,cell,stroke)))
+                    DayCircle(cx,cy,r+7,cell==service.Wild?Hex(0xfb84f4):Mint);
                 if (n >= 0)
                 {
                     DayCircle(cx, cy, r + 12, Tint(1,.78f,.08f,.20f));
@@ -366,6 +399,11 @@ namespace CosmicKitchen
                 Image("CabinPlate", cx, cy - r, 2 * r, 2 * r);
                 float side = r * (n < 0 ? 1.38f : 1.48f);
                 Image(game.foods[service.cells[cell]].icon, cx, cy - side / 2, side, side);
+                if(cell==service.Wild || service.Bridge(cell))
+                {
+                    DayCircle(cx-r*.63f,cy-r*.66f,17,cell==service.Wild?Hex(0xaa38ae):sea);
+                    Text(cx-r*.63f-17,cy-r*.66f-19,34,35,cell==service.Wild?"万":"连",21,Cream);
+                }
                 if (n < 0) continue;
                 float nx = cx + r * .76f, ny = cy - r * .76f;
                 DayCircle(nx, ny, 21, coffee);
@@ -387,17 +425,18 @@ namespace CosmicKitchen
         void DrawRecruitGoal(float y, float h)
         {
             float cy = y + h / 2;
-            int cost = game.DrawPrice;
+            bool pinned = game.wishId>0;
+            int cost = pinned ? game.GearCost(game.wishId-1) : game.DrawPrice;
             bool affordable = game.coins >= cost;
             DayFrame(21, y, 678, h, deepSea, 27);
             Icon(Symbol.Hat, 74, cy - 1, h + 8);
-            Text(116, cy - 24, 164, 44, "首位助手", 28, Cream, true);
+            Text(116, cy - 24, 164, 44, pinned ? Diner.GearNames[game.wishId-1] : "首位助手", pinned ? 23 : 28, Cream, true);
             Icon(Symbol.Coin, 283, cy - 12, 43);
             Text(307, cy - 34, 161, 40, $"{Math.Min(game.coins, cost)} / {cost}", 24, butter, true);
             Box(266, cy + 10, 181, 14, Ink, 7);
             float progress = Mathf.Clamp01((float)game.coins / cost);
             if (progress > 0) Box(268, cy + 12, 177 * progress, 10, affordable ? Mint : Gold, 5);
-            Text(459, cy - 24, 217, 44, affordable ? "打烊后可招募" : $"还差 {cost - game.coins} 金币", 24, affordable ? Mint : Gold);
+            Text(459, cy - 24, 217, 44, affordable ? (pinned?"打烊后可买":"打烊后可招募") : $"还差 {cost - game.coins} 金币", 24, affordable ? Mint : Gold);
         }
 
         const float SkillFlight = .82f, WarningRatio = .25f;
@@ -573,7 +612,7 @@ namespace CosmicKitchen
             foreach (var hero in dayTeam) if (hero != null) count++;
             if (count == 0)
             {
-                if (game.roster.Count == 0) DrawRecruitGoal(y, h);
+                if (game.roster.Count == 0 || game.wishId>0) DrawRecruitGoal(y, h);
                 return;
             }
             int visible = 0;

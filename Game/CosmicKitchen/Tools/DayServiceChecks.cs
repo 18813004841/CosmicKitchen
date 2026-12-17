@@ -9,8 +9,103 @@ static class DayServiceChecks
         if (!passed) throw new Exception("DayService: " + name);
     }
 
+    static void TestGear(Diner source)
+    {
+        var game = NewGame(source);
+        game.coins = 499;
+        game.wishId = 2;
+        Check(!game.BuyGear(1) && game.coins == 499 && game.GearGoal()==1, "no overdraft");
+        game.coins++;
+        Check(game.BuyGear(1) && game.coins==0 && game.wishId==0, "purchase clears wish");
+        game.wishId = 4;
+        game.daysClosed = 20;
+        game = Reload(game);
+        game.BindDayCrew();
+        Check(game.Gear(1)==1 && game.GearGoal()==3, "save preserves equipment without automatic upgrade");
+        game.equipmentInitialized=false;
+        game.equipment=null;
+        game.BindEquipment();
+        Check(game.Gear(1)==4, "grandfather automatic machine");
+        game.coins=1000000;
+        for (int i=0;i<Diner.GearNames.Length;i++)
+        {
+            while(game.GearCost(i)>0) Check(game.BuyGear(i), "upgrade device");
+            Check(!game.BuyGear(i), "do not charge maxed devices");
+        }
+        Check(game.GearGoal()==-1,"all devices maxed");
+        var shift = new DayService(game, 2, 0, 0, 0, new Random(246));
+        shift.Tick(6);
+        Check(shift.cups==2 && shift.Wild>=0 && shift.CanLink(new[]{0},shift.GridSize+1), "equipped board and double storage");
+        Check(shift.Submit(shift.queue[0].id, shift.Hint(0), 0), "hints still valid");
+        for (int seed=0;seed<100;seed++)
+        {
+            var robot = new DayService(game, 2, 0, 0, 0, new Random(seed));
+            robot.Tick(17);
+            var active = robot.queue[0];
+            if (robot.queue[1].orders.Length!=1) continue;
+            var ticket = robot.queue[1];
+            var board = robot.cells.ToArray();
+            int wallet = game.coins;
+            robot.Tick(3);
+            Check(robot.robotSales==1 && robot.queue[0]==active && !robot.queue.Contains(ticket) &&
+                robot.cells.SequenceEqual(board) && robot.earned == game.coins-wallet && robot.cups==1,
+                "robot pays once without resetting the active board");
+            return;
+        }
+        throw new Exception("No waiting single ticket found");
+    }
+
+    static void TestFestival(Diner source)
+    {
+        var diner = new Diner { dishes = source.dishes, foods = source.foods };
+        DayService Start(int day, int seed) => new DayService(diner, day, 0, 0, 0, new Random(seed));
+        diner.BindEquipment();
+        Check(!Start(12,8).Brew(), "days alone never grant equipment");
+        diner.equipment[1] = 1;
+        var s = Start(5, 18);
+        s.Tick(17);
+        var front = s.queue[0];
+        var vip = s.queue[1];
+        Check(vip.vip && vip.price == 3 * vip.orders.Sum(diner.DayDishPrice) && s.queue[2].regular, "special tickets");
+        Check(s.Prioritize(vip) && !s.Prioritize(vip) && s.Prioritize(front), "select a waiting guest");
+        Check(s.Brew() && !s.Brew(), "one drink at a time");
+        s.fever = 10;
+        float patience = front.remaining;
+        s.Tick(2.5f);
+        Check(s.ready && front.remaining == patience && !s.Brew(), "fever doubles brewing and freezes patience");
+        int due = s.NextPrice;
+        int tip = ((front.price + 2) / 5) * (s.festival == 3 ? 2 : 1);
+        Check(due == (front.price + tip) * 2, "drink and fever quote");
+        for (int i = 0; i < front.orders.Length; i++) Check(s.Submit(front.id, s.Hint(i), i), "serve during fever");
+        Check(s.earned == due && s.drinkEarned == tip && !s.ready && s.feverEarned == due / 2, "drink consumed once");
+        float before = vip.remaining;
+        s.Tick(8);
+        Check(Near(before - vip.remaining, .5f) && s.fever == 0, "split frame at fever expiry");
+        diner.equipment[1] = 4;
+        var auto = Start(12, 8);
+        auto.Tick(3);
+        Check(auto.ready && !auto.Brew(), "automatic drinks");
+
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var pair = Start(2, seed);
+            pair.Tick(2.5f);
+            var guest = pair.queue[0];
+            if (guest.orders.Length != 2 || pair.Hint(0).Last() != pair.Hint(1).First()) continue;
+            int[] path = pair.Hint(0).Concat(pair.Hint(1).Skip(1)).ToArray();
+            pair.energy = 70;
+            Check(pair.Submit(guest.id, path) && pair.fever == 10 && pair.energy == 0, "double ignites fever");
+            Check(pair.chainEarned == (guest.price + 2) / 4 &&
+                pair.earned == 2 * (guest.price + pair.chainEarned), "double reward paid once");
+            return;
+        }
+        throw new Exception("Missing linked pair");
+    }
+
     public static void Run(Diner game)
     {
+        TestFestival(game);
+        TestGear(game);
         TestTimeoutCharges(game);
         TestDayShop(game);
         TestBoardRefresh(game);
@@ -300,26 +395,46 @@ static class DayServiceChecks
         }
         var sizes = new System.Collections.Generic.HashSet<int>();
         bool lastRow = false;
+        foreach (int day in new[] { 1, 2, 3, 6, 7, 14, 15, 30 })
         for (int seed = 0; seed < 24; seed++)
         {
-            var s = new DayService(saved, 1, Array.Empty<DaySkill>(), new Random(seed));
-            Check(s.GridSize == 3, "first day starts small");
+            var s = new DayService(saved, day, Array.Empty<DaySkill>(), new Random(seed));
+            int fiveAt = -1, sixCount = 0;
+            Check(s.GridSize == 3, "every day starts small");
             while (!s.Ended)
             {
                 s.Tick(6);
                 if (s.queue.Count == 0) continue;
                 var front = s.queue[0];
                 sizes.Add(s.GridSize);
+                if (s.GridSize == 5)
+                {
+                    Check(day >= 7 && fiveAt < 0 && s.served >= 6 && s.left <= 60, "single late five");
+                    fiveAt = s.served;
+                }
+                if (s.GridSize == 6)
+                {
+                    Check(day >= 15 && ++sixCount == 1 && fiveAt >= 0 && s.served >= fiveAt + 4 &&
+                        s.left <= 30, "six follows recovery tables");
+                }
                 Check(s.cells.Length == s.GridSize * s.GridSize && !s.Adjacent(s.GridSize - 1, s.GridSize),
                     "square grid without row wrapping");
                 for (int slot = 0; slot < front.orders.Length; slot++)
                     lastRow |= s.Hint(slot).Any(tile => tile >= 32);
-                ServeShopTicket(saved, s, front);
+                for (int slot = 0; slot < front.orders.Length; slot++)
+                    Check(s.Submit(front.id, s.Hint(slot), slot), "solvable throughout the shift");
+                Check(s.GridSize <= 4 || s.queue.Count > 0, "no empty challenge");
             }
         }
         Check(sizes.SetEquals(new[] { 3, 4, 5, 6 }) && lastRow, "all sizes and routes beyond 32 tiles");
-        var experienced = new DayService(saved, 9, Array.Empty<DaySkill>(), new Random(0));
-        Check(experienced.GridSize == 4, "experience raises opening difficulty by one tier");
+        var swap = new DayService(saved, 15, Array.Empty<DaySkill>(), new Random(0));
+        swap.Tick(17);
+        swap.served = 12;
+        swap.Tick(45);
+        Check(swap.queue.Count >= 2, "waiting guests for swap test");
+        if (swap.GridSize != 5) swap.Prioritize(swap.queue[1]);
+        Check(swap.GridSize == 5 && swap.Prioritize(swap.queue[1]) && swap.GridSize == 4,
+            "switching tables consumes the challenge only once");
         Check(seen.SetEquals(owned), "every unlocked recipe can appear outside the featured order");
         Console.WriteLine("PASS DayService: 55 rising prices and saving targets, four opening days, normal and shortcut routes, 60 random dishes");
     }
@@ -635,9 +750,9 @@ static class DayServiceChecks
     static void TestFirstHire(Diner source)
     {
         var game = NewGame(source);
-        Check(game.DrawPrice == 300, "day mode sets the recruitment price before the first draw");
+        Check(game.DrawPrice == 500, "day mode sets the recruitment price before the first draw");
         var team = game.BindDayCrew();
-        Check(game.coins == 0 && game.viewFloor == 1 && game.DrawPrice == 300 && game.roster.Count == 0 &&
+        Check(game.coins == 0 && game.viewFloor == 1 && game.DrawPrice == 500 && game.roster.Count == 0 &&
             team.Length == 3 && team.All(h => h == null) && game.dayCrew.All(id => id == string.Empty),
             "new day-service restaurant has no coins and three empty slots");
         game = Reload(game);
@@ -650,7 +765,7 @@ static class DayServiceChecks
         var shortByOne = Reload(game);
         shortByOne.BindDayCrew();
         shortByOne.coins = game.DrawPrice - 1;
-        Check(shortByOne.DrawPrice == 300 && shortByOne.Draw() == null && shortByOne.Recruit(1) == null &&
+        Check(shortByOne.DrawPrice == 500 && shortByOne.Draw() == null && shortByOne.Recruit(1) == null &&
             shortByOne.coins == game.DrawPrice - 1 && shortByOne.roster.Count == 0,
             "one coin short cannot buy a helper");
         var solo = Shift(game, 246, game.DaySkills());
@@ -702,7 +817,7 @@ static class DayServiceChecks
         two.Tick(17);
         Check(two.assists == 1 && two.shortcutReady && two.Submit(two.queue[0].id, two.Hint(1)) &&
             two.shortcutLeft == 30 && two.Hint(2).Length == 3, "two automatic skills with an empty middle slot");
-        Console.WriteLine("PASS DayService: empty save, 300-coin recruitment and partial lineups");
+        Console.WriteLine("PASS DayService: empty save, 500-coin recruitment and partial lineups");
     }
 
     static void TestDayUpgrades(Diner source)
@@ -758,7 +873,7 @@ static class DayServiceChecks
         old.rank = 1;
         old.points = game.rules.points[quality];
         game.BindDayCrew();
-        Check(game.DrawPrice == 300 && game.DayGrade(old) == quality + 2 && old.dayPoints == 0 &&
+        Check(game.DrawPrice == 500 && game.DayGrade(old) == quality + 2 && old.dayPoints == 0 &&
             old.points == game.rules.points[quality], "old automatic grade retained without reusing expedition points");
         old.points = 0;
         game = Reload(game);

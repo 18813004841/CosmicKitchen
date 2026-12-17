@@ -60,7 +60,9 @@ const staff = [
 ];
 const crew = new Crew();
 const { team, collection } = crew;
-let day = 0, shift = null, paused = false, lastTime, frameId;
+// Optional late-game preview for the standalone build. No save data is changed.
+const previewDay = Number(new URLSearchParams(location.search).get("day"));
+let day = [2,3,4,5,7,12,15].includes(previewDay) ? previewDay - 1 : 0, shift = null, paused = false, lastTime, frameId;
 let board, gridSize, pitch, selection, hint, stroke, drag;
 const current = () => shift?.queue[0];
 
@@ -73,6 +75,11 @@ function avatar(index, crew = false) {
 }
 
 function notify(text) {
+    if (shift && !shift.ended && day >= 2) {
+        shift.notice = text;
+        shift.noticeUntil = shift.seconds - 1.5;
+        return;
+    }
     const el = $("#message");
     el.textContent = text;
     el.classList.remove("show");
@@ -92,6 +99,7 @@ function showDialog(html, dismiss = closeDialog) {
     ($(".dialog [autofocus]") || $(".close")).focus({preventScroll:true});
 }
 function closeDialog() {
+    updateGearSign();
     $("#overlay").hidden = true;
     $(".dialog").replaceChildren();
     for (const el of kitchen.querySelectorAll("[inert]")) el.inert = false;
@@ -209,7 +217,7 @@ function staffPicker(slot, resident = null, back = showCrew) {
 function recruitPanel() {
     const maxed = !crew.pool.length;
     const ready = !maxed && crew.balance >= Crew.drawCost;
-    const label = maxed ? "全部满级" : !ready ? "金币不足" : `招募一次 ${coin}${Crew.drawCost}`;
+    const label = maxed ? "全部满级" : !ready ? `还差 ${Crew.drawCost - crew.balance} 金币` : `招募一次 ${coin}${Crew.drawCost}`;
     showDialog(`<h2>招募助手</h2>
         ${funds()}
         <div class="packFan" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -244,6 +252,62 @@ $("#staff").onclick = showCrew;
 $("#recruit").onclick = recruitPanel;
 $("#report").onclick = showSettlement;
 
+function gearSummary() {
+    const id = crew.goal(shift);
+    if (id < 0) return "全设备已满级";
+    const gap = crew.price(id) - crew.balance;
+    const tag = crew.wish >= 0 ? "心愿" : id===0 && shift?.hints>=2 ? "提示 "+shift.hints+" 次" : "推荐";
+    return tag+" · "+Crew.gear[id][0]+"　"+(gap>0 ? "差 "+gap+" 金" : "可购买")+" ›";
+}
+
+function updateGearSign() {
+    const id = crew.goal(shift);
+    const progress = id<0 ? 100 : Math.min(100,crew.balance*100/crew.price(id));
+    const levels = crew.equipment.reduce((a,b)=>a+b,0);
+    const stars = levels ? "★".repeat(Math.min(5,1+Math.floor(levels/6))) : "";
+    const machines = $("#machines");
+    machines.innerHTML = [1,3,6].map(id => crew.equipment[id] ?
+        '<button data-id="'+id+'" aria-label="'+Crew.gear[id][0]+'" data-level="'+crew.equipment[id]+'"><i></i></button>' : "").join("");
+    for(const el of machines.children) el.onclick = ()=>workshop(+el.dataset.id >> 2, +el.dataset.id);
+    const sign = $("#workshop");
+    sign.style.setProperty("--star",["#ffe496","#7bffe6","#ffb62f","#eab0ff"][crew.equipment[7]]);
+    sign.innerHTML = '<strong>厨房设备 <em>'+stars+'</em></strong><b>'+coin+crew.balance+
+        '</b><span>'+gearSummary()+'</span><i style="--filled:'+progress+'%"></i>';
+}
+
+function workshop(page = Math.max(0,crew.goal(shift)) >> 2, selected = crew.goal(shift)) {
+    const rows = Crew.gear.map(([name,prices,effects],i)=>{
+        if ((i>>2)!==page) return "";
+        const level=crew.equipment[i], cost=crew.price(i);
+        const tip=effects[Math.min(level,effects.length-1)];
+        const action=(level?"升级 ":"购买 ")+cost;
+        return '<section class="device '+(selected===i?"featured":"")+'">'+
+            '<div><strong>'+name+(level?"　Lv."+level:"")+'</strong><span>'+tip+'</span>'+
+            '<small>'+(cost>crew.balance ? "还差 "+(cost-crew.balance)+" 金币" : cost ? "花费 "+cost+" 金币" : "已全部升级")+'</small></div>'+
+            (cost ? '<button data-buy="'+i+'" '+(crew.balance<cost?"disabled":"")+'>'+action+'</button>'+
+            '<button data-wish="'+i+'">'+(crew.wish===i?"取消心愿":"设为心愿")+'</button>' : '<strong>已满级</strong>')+'</section>';
+    }).join("");
+    showDialog('<h2>厨房设备</h2>'+funds()+
+        '<div class="gearTabs"><button aria-pressed="'+(page===0)+'">备餐工具</button><button aria-pressed="'+(page===1)+'">星际科技</button></div>'+
+        rows+'<button class="goldButton" id="gearExit">回到餐厅</button>');
+    $("#gearExit").onclick=closeDialog;
+    document.querySelectorAll(".gearTabs button").forEach((el,i)=>el.onclick=()=>workshop(i));
+    document.querySelectorAll("[data-buy]").forEach(el=>el.onclick=()=>{
+        const id=+el.dataset.buy;
+        if(!el.isConnected || !crew.buy(id)) return;
+        updateGearSign();
+        workshop(page,id);
+        notify(Crew.gear[id][0]+" 已安装 · Lv."+crew.equipment[id]);
+    });
+    document.querySelectorAll("[data-wish]").forEach(el=>el.onclick=()=>{
+        const id=+el.dataset.wish;
+        crew.wish=crew.wish===id ? -1 : id;
+        updateGearSign();
+        workshop(page);
+    });
+}
+$("#workshop").onclick=()=>workshop();
+
 function showSettlement() {
     if (!shift?.ended) return showDialog("<h2>营业账本</h2><p>完成首日营业后，可在这里查看收支。</p>");
     const { served, lost, earned, penalty, netEarned } = shift;
@@ -270,11 +334,12 @@ function showSettlement() {
             <div>超时惩罚<b class="${penalty ? "loss" : ""}">${coin}${amount(-penalty)}</b></div>
             <div>当前余额<b>${coin}${crew.balance.toLocaleString("zh-CN")}</b></div>
         </div>
-        <p class="note">每笔超时订单扣 ${Shift.penaltyPercent}%，余额最低为 0</p>
+        <button id="gearOffer">${gearSummary()}<small>${crew.goal(shift)<0?"":Crew.gear[crew.goal(shift)][2][crew.equipment[crew.goal(shift)]]}</small></button>
         <button class="goldButton" autofocus>回到餐厅</button>
     </div>`,returnToDiner);
     const button = $(".settlement .goldButton");
     button.onclick = returnToDiner;
+    $("#gearOffer").onclick=()=>{ returnToDiner(); workshop(); };
     if ($("#service").hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const overlay = $("#overlay"), receipt = $(".settlement");
@@ -322,6 +387,7 @@ function showOnDuty() {
 function night() {
     syncDayMusic();
     kitchen.className = "night";
+    updateGearSign();
     $("#service").hidden = true;
     $("#lobby").hidden = false;
     $("#message").classList.remove("show");
@@ -410,12 +476,17 @@ function newDay() {
         cues ??= new AudioContext();
         cues.resume().catch(() => {});
     }
-    shift = new Shift({ recipes, crew:team, balance:crew.balance });
+    shift = new Shift({ day:day+1, equipment:crew.equipment, recipes, crew:team, balance:crew.balance });
     shift.promoter = team.find(h => h.skill === "宣传");
     day++;
+    $("#festival").hidden = day < 2;
+    $("#festival button").hidden = !shift.gear[1];
+    shift.wishReady = crew.wish < 0 || crew.balance >= crew.price(crew.wish);
+    $("#festival button").onclick = () => { if (advance() && shift.brew()) updateClock(); };
     paused = false;
     syncDayMusic();
     kitchen.className = "day";
+    $("#message").classList.remove("show");
     $("#service").hidden = false;
     $("#lobby").hidden = true;
     $("#calendar span").textContent = `第 ${day} 天`;
@@ -430,6 +501,7 @@ function newDay() {
         };
     });
     changeGuest(day === 1);
+    if (day >= 3) notify("点顾客换桌 · 双菜 +25%");
     refreshQueue();
     updateClock();
     lastTime = performance.now();
@@ -437,11 +509,11 @@ function newDay() {
 }
 
 function changeGuest(showHint = false) {
-    ({size:gridSize, cells:board} = shift.dealBoard(day));
+    ({size:gridSize, cells:board} = shift.dealBoard());
     pitch = 624 / gridSize;
     plates.style.setProperty("--size", gridSize);
     plates.innerHTML = board.map(key => '<div class="plate">' + food(key) + '</div>').join("");
-    selection = 0;
+    selection = current().done.indexOf(false);
     drag = null;
     stroke = [];
     hint = showHint ? route(0) : null;
@@ -453,15 +525,24 @@ function refreshQueue() {
             ${avatar(g.face)}
             <span class="count">${g.orders.length}道</span>
             <div class="nameplate">
-                <strong>${guestNames[g.face]}</strong><small></small>
+                <strong>${g.vip ? "富豪×3" : g.regular ? "慢客" : guestNames[g.face]}</strong><small></small>
                 <div class="patience">${icon("heart")}<div class="track"><i></i></div></div>
             </div>
         </div>`).join("");
 
+    if (day >= 3) shift.queue.forEach((guest, i) => {
+        if (!i) return;
+        $("#line").children[i].onclick = () => {
+            if (!advance() || drag || !shift.prioritize(guest)) return;
+            changeGuest();
+            refreshQueue();
+            updateClock();
+        };
+    });
     const guest = current();
     $("#orderTitle").textContent = guestNames[guest.face] + "的订单";
     $("#completed").textContent = `${guest.done.filter(Boolean).length} / ${guest.orders.length}`;
-    $("#orderPrice").textContent = "+" + guest.price;
+    $("#orderPrice").textContent = "+" + shift.quote(guest);
     $("#dishes").innerHTML = guest.orders.map((id, i) => `
         <button ${guest.done[i] ? 'class="served" disabled' : ""}>
             ${dish(id)}<strong aria-hidden="true">${recipes[id].name}</strong>
@@ -474,6 +555,20 @@ function refreshQueue() {
 }
 
 function updateClock() {
+    if (day >= 2 && !shift.ended) {
+        const {fever,energy,festival,ready,brewing} = shift;
+        const bar = $("#festival");
+        bar.classList.toggle("hot", !!fever);
+        bar.style.setProperty("--charge", (fever ? fever*100/shift.duration : energy)+"%");
+        bar.querySelector("strong").textContent = fever ? "狂热 ×"+shift.multiplier+" "+Math.ceil(fever)+"s" : "狂热 "+energy+"%";
+        bar.querySelector("span").textContent = shift.seconds > shift.noticeUntil ? shift.notice : ["一笔双菜 +25% · 三菜 +60%","慢享日 · 耐心 +6秒","星火节 · 蓄能加倍","汽水节 · 饮品双倍"][festival];
+        bar.querySelector("button").textContent = shift.cups===shift.capacity ? "待售 "+shift.cups+"杯" : brewing ? (ready?"存1杯 ":shift.automatic?"自动 ":"制饮 ")+Math.ceil(brewing)+"s" : ready?"再制一杯":"制作汽水";
+        $("#orderPrice").textContent = "+" + shift.quote(current());
+    }
+    if (shift.gear[5]>=4 && !!shift.fever !== shift.wasHot) {
+        shift.wasHot=!!shift.fever;
+        refreshBoard();
+    }
     const sec = Math.ceil(shift.seconds);
     const time = `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
     if ($("#time").textContent !== time) $("#time").textContent = time;
@@ -550,7 +645,7 @@ function handle(events) {
         if (e.type === "leave") notify(e.fee ? `顾客超时离开　−${e.fee} 金币` : "顾客超时离开");
         if (e.type === "paid") {
             for (let n = 0; n < 3; n++) fly('<i class="sprite coin"></i>', $(".front"), $("#wallet i"), 90*n);
-            notify(`整单完成　+${e.guest.price} 金币`);
+            notify(`${e.guest.tip ? "连菜 +"+e.guest.tip+" · 合计" : "整单完成"}　+${e.payment} 金币`);
         }
         if (e.type === "dish" && e.guest === current()) {
             selection = current().done.indexOf(false);
@@ -558,6 +653,11 @@ function handle(events) {
             stroke = [];
             notify(`${recipes[e.guest.orders[e.slot]].name} 已上桌`);
         }
+    }
+    if (crew.wish>=0) {
+        const reached = shift.balance >= crew.price(crew.wish);
+        if (!shift.wishReady && reached) notify("心愿达成 · 打烊可买");
+        shift.wishReady = reached;
     }
     if (Number($(".front").dataset.id) !== current().id) changeGuest();
     refreshQueue();
@@ -599,7 +699,7 @@ function pause() {
     }
     showDialog(`<h2>一笔开席 · 暂停</h2>
         <p>第 ${day} 天　已招待 ${shift.served} 位　收入 +${shift.earned}</p>
-        <p>只接待最左边的顾客，其他人也在等待。<br>横竖连相邻的食材，顺序不限。<br>滑回上一格可撤销，点菜品看提示。<br>做完整单才收钱，超时扣整单金额的 ${Shift.penaltyPercent}%。<br>打烊时未完成的订单不扣款。</p>
+        <p>第2天起一笔双菜 +25%，三菜 +60%。<br>狂热期间收入翻倍，暂停耐心消耗。<br>第3天起点顾客换桌，慢客愿意久等。<br>去设备店购买饮料机，随餐卖汽水。<br>第5天起富豪付三倍，等候时间短。<br>横竖连相邻的食材，顺序不限。<br>滑回上一格可撤销，点菜品看提示。<br>做完整单才收钱，超时扣整单金额的 ${Shift.penaltyPercent}%。<br>打烊时未完成的订单不扣款。</p>
         <button class="goldButton">继续营业</button>`,resume);
     $(".dialog .goldButton").onclick = resume;
 }
@@ -616,12 +716,23 @@ const center = i => [pitch * (i % gridSize + .5), pitch * (Math.floor(i / gridSi
 function adjacent(i,j) {
     return Math.abs(i % gridSize - j % gridSize) + Math.abs(Math.floor(i / gridSize) - Math.floor(j / gridSize)) === 1;
 }
+function diagonal(i,j) {
+    return Math.abs(i%gridSize-j%gridSize)===1 && Math.abs(Math.floor(i/gridSize)-Math.floor(j/gridSize))===1;
+}
+function diagonals(path) {
+    return path.reduce((n,cell,i)=>n+(i && diagonal(path[i-1],cell)?1:0),0);
+}
+function canLink(line,cell) {
+    const last=line.at(-1);
+    return !line.length || adjacent(last,cell) || (diagonal(last,cell) &&
+        (shift.unlimited || current().diagonals + diagonals(line) < shift.gear[4]));
+}
 function recipe(slot) {
     return recipes[current().orders[slot]];
 }
 function matches(slot, path) {
-    const types = path.map(i => board[i]);
-    return !current().done[slot] && new Set(types).size === path.length &&
+    const types = path.filter(i=>i!==shift.wild(gridSize)).map(i => board[i]);
+    return !current().done[slot] && new Set(path).size === path.length && new Set(types).size === types.length &&
         types.every(key => recipe(slot).parts.includes(key));
 }
 function route(slot, path = []) {
@@ -643,6 +754,7 @@ function guide(slot) {
     if (!advance() || current() !== guest || guest.done[slot]) return;
     selection = slot;
     stroke = [];
+    shift.hints++;
     hint = route(slot);
     refreshBoard();
 }
@@ -684,6 +796,14 @@ function refreshBoard() {
         const picked = stroke.includes(i);
         const guided = hint?.includes(i);
         el.className = "plate" + (picked ? " picked" : guided ? " guided" : "");
+        const lens=shift.gear[0], wild=i===shift.wild(gridSize);
+        const lit=lens && recipe(selection).parts.includes(board[i]) &&
+            (lens<2 || !stroke.some(n=>n!==shift.wild(gridSize) && board[n]===board[i])) &&
+            (lens<3 || canLink(stroke,i));
+        if (lit && !picked && !guided) el.classList.add("lit");
+        if (wild) el.classList.add("wild");
+        else if (lens>=4 && current().orders.length===2 && !current().done.some(Boolean) &&
+            recipe(0).parts.includes(board[i]) && recipe(1).parts.includes(board[i])) el.classList.add("bridge");
         while (el.lastElementChild !== el.firstElementChild) el.lastElementChild.remove();
         if (picked || guided) {
             const num = (picked ? stroke : hint).indexOf(i) + 1;
@@ -698,7 +818,8 @@ function pick(index, first) {
     if (stroke.at(-2) === index) stroke.pop();
     else {
         let path = [...stroke,index];
-        if (stroke.length && !adjacent(stroke.at(-1), index)) {
+        if (stroke.length && !canLink(stroke,index)) {
+            if(diagonal(stroke.at(-1),index) && drag && !drag.blocked) { shift.diagonalAttempts++; drag.blocked=true; }
             if (!first) return;
             path = [index];
         }
@@ -707,6 +828,7 @@ function pick(index, first) {
             if (!first) return;
             path = [index];
             if (!options.some(i => matches(i,path))) {
+                shift.misses++;
                 notify("先选当前顾客需要的食材");
                 return;
             }
@@ -717,7 +839,8 @@ function pick(index, first) {
     if (hint && stroke.some((idx,i) => hint[i] !== idx)) hint = null;
     if (stroke.length === recipe(selection).parts.length) {
         fly(dish(guest.orders[selection]), plates.children[index], $("#dishes").children[selection].firstElementChild);
-        handle(shift.serve(selection));
+        if(!shift.unlimited) guest.diagonals += diagonals(stroke);
+        handle(shift.serve(selection, drag || {}));
         // The last ingredient can be the first one of the next recipe.
         if (guest === current()) {
             const next = guest.orders.findIndex((_,i) => matches(i,[index]));
@@ -738,7 +861,7 @@ function sample(x,y,first) {
     if (x < 0 || y < 0 || x >= 624 || y >= 624) return;
     const index = Math.floor(x/pitch) + Math.floor(y/pitch)*gridSize;
     const [cx,cy] = center(index);
-    if (!first && Math.hypot(x-cx,y-cy) > pitch * .43) return;
+    if (!first && Math.hypot(x-cx,y-cy) > pitch * (shift.gear[2] ? .56 : .43)) return;
     pick(index,first);
 }
 plates.onpointerdown = e => {
@@ -763,3 +886,8 @@ plates.onpointerup = plates.onpointercancel = plates.onlostpointercapture = e =>
 };
 
 night();
+if (day > 0) {
+    // Standalone preview presets only. Normal play starts with an empty workshop.
+    crew.equipment[1] = day>=11 ? 4 : day>=6 ? 2 : day>=3 ? 1 : 0;
+    newDay();
+}

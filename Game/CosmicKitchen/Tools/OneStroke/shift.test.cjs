@@ -122,22 +122,40 @@ test("a frame hitch and 120 seconds at 60 fps produce the same sequence", () => 
     assert.equal(fast.ended, true);
 });
 
-test("board tiers respond to elapsed time, completed tickets, losses and experience", () => {
-    const game = new Shift({ recipes: ["ETL","LBF","CTF","BEN","ETP"].map(parts => ({parts,price:1})) });
-    const size = day => game.dealBoard(day).size;
-    assert.equal(size(1), 3);
-    assert.equal(size(9), 4);
-    game.seconds = 86;
-    assert.equal(size(1), 3);
-    game.served = 1;
-    assert.equal(size(1), 4);
-    game.lost = 1;
-    assert.equal(size(1), 3);
-    game.seconds = 32;
-    assert.equal(size(1), 5);
-    game.served = 7;
-    assert.equal(size(1), 6);
-    assert.equal(size(100), 6);
+test("large boards are single deals, gated by day, time, performance and recovery", () => {
+    const menu = ["ETL","LBF","CTF","BEN","ETP"].map(parts => ({parts,price:1}));
+    for (const day of [1,2,3,6,7,14,15,100]) {
+        const s = new Shift({day, recipes:menu});
+        const deal = (seconds, served) => {
+            s.seconds = seconds;
+            s.served = served;
+            return s.dealBoard().size;
+        };
+        const normal = day < 3 ? 3 : 4;
+        assert.equal(deal(119,0),3);
+        assert.equal(deal(76,10),3);
+        assert.equal(deal(75,3),normal);
+        assert.equal(deal(61,5),normal);
+        assert.equal(deal(60,5),normal);
+        assert.equal(deal(59,6),day >= 7 ? 5 : normal);
+        assert.ok(s.prioritize(s.queue[1]) || day < 3);
+        assert.equal(deal(59,6),normal);
+        assert.equal(deal(30,9),normal);
+        assert.equal(deal(29,10), day >= 15 ? 6 : normal);
+        for (let i=11; i<35; i++) assert.equal(deal(40-i,i),normal);
+    }
+    const slow = new Shift({day:15,recipes:menu});
+    slow.seconds = 14;
+    slow.served = 8;
+    assert.equal(slow.dealBoard().size,4);
+    const struggling = new Shift({day:15,recipes:menu});
+    struggling.served = 7;
+    struggling.seconds = 55;
+    assert.equal(struggling.dealBoard().size,5);
+    struggling.lost++;
+    struggling.served += 6;
+    struggling.seconds = 25;
+    assert.equal(struggling.dealBoard().size,4);
 });
 
 test("all three dishes have orthogonal paths on every grid size", () => {
@@ -146,9 +164,9 @@ test("all three dishes have orthogonal paths on every grid size", () => {
     game.queue.shift();
     game.queue.shift();
     for (let size = 3; size <= 6; size++) {
-        game.served = (size - 3) * 7;
+        const orders = game.queue[0].orders.map(i => menu[i].parts);
         for (let run = 0; run < 50; run++) {
-            const { cells } = game.dealBoard(1);
+            const { cells } = game.fillBoard(size, orders, 9);
             assert.equal(cells.length, size * size);
             function walk(from, remaining) {
                 if (!remaining.length) return true;
@@ -160,4 +178,71 @@ test("all three dishes have orthogonal paths on every grid size", () => {
             for (const id of game.queue[0].orders) assert.ok(walk(null, menu[id].parts));
         }
     }
+});
+
+test("switching tables keeps partial dishes and serves one soda with the VIP", () => {
+    const s = new Shift({day:5, equipment:[0,1], recipes, rng:()=>.99});
+    const [first, vip, slow] = s.queue;
+    assert.ok(vip.vip && slow.regular);
+    s.serve(0);
+    assert.ok(s.brew() && !s.brew());
+    s.tick(5);
+    assert.ok(s.ready && s.prioritize(vip));
+    const due = s.quote(vip);
+    assert.equal(due, 87 + 34);
+    s.serve(0);
+    assert.equal(s.earned, due);
+    assert.equal(s.ready, false);
+    assert.equal(s.queue[0], first);
+    assert.deepEqual(first.done, [true,false]);
+});
+
+test("shared gesture pays a pair bonus and pauses patience only during fever", () => {
+    const s = new Shift({day:2, recipes});
+    const drag = {};
+    s.energy = 70;
+    s.serve(0,drag);
+    assert.equal(s.earned,0);
+    s.serve(1,drag);
+    assert.equal(s.earned,106);
+    assert.equal(s.fever,10);
+    s.tick(11);
+    assert.equal(s.queue[0].remaining,36);
+    assert.equal(s.fever,0);
+});
+
+test("automatic soda restarts after checkout and assistants cannot build heat", () => {
+    const s = new Shift({day:12, equipment:[0,4], recipes, crew:[{skill:"助攻",value:2}]});
+    s.tick(3);
+    s.assist();
+    assert.equal(s.energy,0);
+    s.serve(1);
+    assert.equal(s.brewing,3);
+    assert.equal(s.ready,false);
+});
+
+test("equipment is purchased, not unlocked by elapsed days", () => {
+    const s = new Shift({day:30, recipes, rng:()=>.99});
+    assert.equal(s.brew(),false);
+    assert.notEqual(s.festival,3);
+    const upgraded = new Shift({day:3, recipes, rng:()=>0, equipment:[0,5,0,1,0,3]});
+    upgraded.tick(6);
+    assert.equal(upgraded.cups,2);
+    assert.ok(upgraded.wild(3)>=0);
+    upgraded.energy=99;
+    upgraded.serve(0);
+    assert.equal(upgraded.fever,13);
+    assert.equal(upgraded.quote(upgraded.queue[0]),Math.floor((42+15)*2.5));
+});
+
+test("robot serves a single waiting order without touching the active recipe", () => {
+    const s = new Shift({day:2, recipes, equipment:[0,0,0,0,0,0,3]});
+    const [a,b]=s.queue;
+    s.serve(0);
+    const events=s.tick(20);
+    assert.equal(events[0].guest,b);
+    assert.equal(s.queue[0],a);
+    assert.deepEqual(a.done,[true,false]);
+    assert.equal(s.earned,29);
+    assert.equal(s.served,1);
 });

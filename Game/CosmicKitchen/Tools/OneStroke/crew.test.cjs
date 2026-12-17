@@ -8,7 +8,11 @@ test("each new hero starts at ordinary, repeats give one personal point without 
     const crew = new Crew();
     assert.equal(crew.collection.size, 3);
     assert.equal(new Set(crew.heroes.map(h => h.name)).size, crew.heroes.length);
-    crew.balance = 80 * 12;
+    assert.equal(Crew.drawCost, rules.dayDrawPrice);
+    crew.balance = Crew.drawCost - 1;
+    assert.equal(crew.draw(), null);
+    assert.equal(crew.balance, Crew.drawCost - 1);
+    crew.balance = Crew.drawCost * 12;
     const { hero, duplicate } = crew.draw(() => 0.99);
     assert.equal(duplicate, false);
     assert.equal(hero.points, 0);
@@ -45,7 +49,7 @@ test("upgrades require ownership, points and funds, consume only ten and affect 
     assert.equal(hero.grade, 1);
     assert.equal(hero.points, 3);
     assert.ok(day().assistCooldown < cooldown);
-    crew.balance = 80;
+    crew.balance = Crew.drawCost;
     assert.equal(crew.draw(() => 0.25).hero, hero);
     assert.equal(hero.points, 4);
     assert.equal(hero.grade, 1);
@@ -71,4 +75,27 @@ test("each tier has its own cost, maxed heroes leave the pool and a full roster 
     const before = crew.balance;
     assert.equal(crew.draw(), null);
     assert.equal(crew.balance, before);
+});
+
+test("wish follows the balance, successful purchase clears it, max level cannot charge", () => {
+    const c = new Crew();
+    assert.equal(c.goal({hints:3}),0);
+    c.wish = 1;
+    assert.equal(c.goal({hints:3}),1);
+    assert.equal(c.buy(1),false);
+    assert.equal(c.balance,300);
+    c.balance = 500;
+    assert.ok(c.buy(1));
+    assert.equal(c.balance,0);
+    assert.equal(c.wish,-1);
+    c.balance=500000;
+    for(const [i,[,prices]] of Crew.gear.entries()) {
+        for(const cost of prices.slice(c.equipment[i])) {
+            const before=c.balance;
+            assert.ok(c.buy(i));
+            assert.equal(c.balance,before-cost);
+        }
+        assert.equal(c.buy(i),false);
+    }
+    assert.equal(c.goal(),-1);
 });

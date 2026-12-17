@@ -21,6 +21,7 @@ namespace CosmicKitchen
             service = new DayService(game, ServiceDay, servingSkills,
                 daySmoke ? new System.Random(246) : new System.Random());
             service.flightDuration = SkillFlight;
+            wishReady = false;
             servicePaused = false;
             paymentTime = departureTime = 0;
             ResetRecipe();
@@ -47,7 +48,7 @@ namespace CosmicKitchen
             paymentTime = Math.Max(0, paymentTime - dt);
             departureTime = Math.Max(0, departureTime - dt);
             int assists = service.assists, previous = service.earned;
-            int lost = service.lost, fees = service.penalty;
+            int lost = service.lost, fees = service.penalty, robots = service.robotSales;
             service.Tick(dt, strokeGuest);
             bool warn = false, healed = false;
             foreach (var guest in service.queue)
@@ -82,7 +83,25 @@ namespace CosmicKitchen
                 if (departureFee > 0 && service.earned == previous) Save();
             }
             if (service.assists != assists) AfterServing(previous);
-            else if (before != FirstGuest) ResetRecipe();
+            else
+            {
+                if (before != FirstGuest) ResetRecipe();
+                if (robots != service.robotSales) { Sound(2); Save(); }
+            }
+            CheckWish();
+        }
+
+        bool wishReady;
+        void CheckWish()
+        {
+            if(game.wishId==0 || service.Ended) return;
+            bool reached = game.coins >= game.GearCost(game.wishId-1);
+            if(reached && !wishReady)
+            {
+                service.flash = "心愿达成 · 打烊可买";
+                service.flashUntil = service.left - 3;
+            }
+            wishReady = reached;
         }
 
         void AfterServing(int previous)
@@ -91,6 +110,7 @@ namespace CosmicKitchen
             if (service.earned == previous) { Sound(1); return; }
             payment = service.earned - previous;
             paymentTime = 1.05f;
+            CheckWish();
             Sound(2);
             Save();
         }
@@ -165,7 +185,7 @@ namespace CosmicKitchen
             if (col < 0 || col >= service.GridSize || row < 0 || row >= service.GridSize) return -1;
             int cell = row * service.GridSize + col;
             float dx = x - CellX(cell), dy = y - CellY(cell);
-            return dx * dx + dy * dy <= pitch * pitch * .196f ? cell : -1;
+            return dx * dx + dy * dy <= pitch * pitch * (game.Gear(2)>0 ? .32f : .196f) ? cell : -1;
         }
 
         bool ServicePointerDown(float x, float y)
@@ -194,8 +214,9 @@ namespace CosmicKitchen
                 if (cell < 0) continue;
                 int n = stroke.Count, last = stroke[n - 1];
                 if (cell == last) { missedCell = false; continue; }
-                if (!service.Adjacent(cell, last))
+                if (!service.CanLink(stroke, cell))
                 {
+                    if (!missedCell && service.Diagonal(stroke[n-1],cell)) service.diagonalAttempts++;
                     missedCell = true;
                     continue;
                 }
@@ -216,7 +237,7 @@ namespace CosmicKitchen
             {
                 int previous = service.earned;
                 if (!missedCell && service.Submit(strokeGuest, stroke, recipeSlot)) AfterServing(previous);
-                else questionTime = 1.05f;
+                else { service.misses++; questionTime = 1.05f; }
             }
             CancelServiceStroke();
         }
