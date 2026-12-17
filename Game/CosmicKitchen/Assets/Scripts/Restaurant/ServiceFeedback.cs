@@ -13,7 +13,8 @@ namespace CosmicKitchen
 #if !ORBIT_DESKTOP
         AudioSource speaker;
         AudioSource music;
-        AudioClip kitchenMusic, battleMusic;
+        AudioClip kitchenMusic, battleMusic, dayMusic;
+        bool musicPaused;
         AudioClip[] sounds;
         static AudioClip Chime(string name,params int[] notes)
         {
@@ -47,6 +48,12 @@ namespace CosmicKitchen
             clip.SetData(samples,0);
             return clip;
         }
+        AudioClip LoadMusic(string name)
+        {
+            var clip=Resources.Load<AudioClip>(name);
+            if(!clip)Debug.LogWarning("Missing music resource: "+name,this);
+            return clip;
+        }
         void StartFeedback()
         {
             night=PlayerPrefs.GetInt("ck.night",0)==1;
@@ -57,11 +64,10 @@ namespace CosmicKitchen
             speaker=gameObject.AddComponent<AudioSource>();
             speaker.playOnAwake=false;
             speaker.mute=PlayerPrefs.GetInt("ck.silent",0)==1;
-            sounds=new[]{Chime("Tap",660),Chime("Cook",392,523),Chime("Coin",1046,1318),Chime("Recipe",523,659,784,1046),ShutterClip()};
-            kitchenMusic=Resources.Load<AudioClip>("PicnicOrbit");
-            battleMusic=Resources.Load<AudioClip>("BlackSignal");
-            if(!kitchenMusic || !battleMusic)
-                Debug.LogWarning("Missing music resource: "+(!kitchenMusic?"PicnicOrbit":"BlackSignal"),this);
+            sounds=new[]{Chime("Tap",660),Chime("Cook",392,523),Chime("Coin",1046,1318),Chime("Recipe",523,659,784,1046),ShutterClip(),Chime("Patience",988,740,988),Chime("Soothe",659,988,1318)};
+            kitchenMusic=LoadMusic("PicnicOrbit");
+            battleMusic=LoadMusic("BlackSignal");
+            dayMusic=LoadMusic("BounceBean-Full-Loop");
             music=gameObject.AddComponent<AudioSource>();
             music.playOnAwake=false;
             music.loop=true;
@@ -71,8 +77,16 @@ namespace CosmicKitchen
         void UpdateMusic()
         {
             if(!music)return;
+            bool pauseMusic=service!=null && (servicePaused || service.Ended);
+            if(musicPaused!=pauseMusic){
+                musicPaused=pauseMusic;
+                if(musicPaused)music.Pause();
+                else music.UnPause();
+            }
+            if(musicPaused)return;
             // The run persists across turns, reward selection and the results screen.
-            var target=run!=null && battleMusic ? battleMusic : kitchenMusic;
+            var target=run!=null && battleMusic ? battleMusic
+                : service!=null && dayMusic ? dayMusic : kitchenMusic;
             float step=Time.unscaledDeltaTime*1.2f;
             if(music.clip!=target){
                 music.volume=Mathf.MoveTowards(music.volume,0f,step);

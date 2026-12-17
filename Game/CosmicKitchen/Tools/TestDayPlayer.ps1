@@ -14,4 +14,4 @@ $process=Start-Process -FilePath $player -ArgumentList $options -WindowStyle Hid
 if(!$process.WaitForExit(90000)){throw "Player did not exit. Check $log"}
 Select-String -LiteralPath $log -Pattern 'DAY SCREEN|DAY SMOKE|Exception|Error:' | ForEach-Object Line
 if($process.ExitCode -ne 0 -or !(Select-String -LiteralPath $log -SimpleMatch 'DAY SMOKE PASS') -or
-    (Select-String -LiteralPath $log -Pattern 'Exception:|DAY SMOKE FAILED')){throw "Day check failed. Check $log"}
+    (Select-String -LiteralPath $log -Pattern 'Exception(:|$)|DAY SMOKE FAILED')){throw "Day check failed. Check $log"}

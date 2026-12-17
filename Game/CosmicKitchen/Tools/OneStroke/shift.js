@@ -1,10 +1,12 @@
 class Shift {
+    static penaltyPercent = 20;
+
     constructor({ recipes, crew = [], balance = 300, rng = Math.random }) {
         this.recipes = recipes;
         this.rng = rng;
         this.balance = balance;
         this.seconds = 120;
-        this.earned = this.served = this.lost = 0;
+        this.promotionEarned = this.earned = this.served = this.lost = this.penalty = 0;
         this.ended = false;
         this.nextId = 1;
 
@@ -20,12 +22,41 @@ class Shift {
         ];
     }
 
+    get netEarned() { return this.earned - this.penalty; }
+
+    // Match DayService. Only deal when a different guest reaches the counter.
+    dealBoard(day) {
+        const experience = Math.min(8, Math.max(0, day - 1)) * 5;
+        const score = 120 - this.seconds + experience + 6 * this.served - 8 * this.lost;
+        const orders = this.queue[0].orders.map(id => this.recipes[id].parts);
+        const needed = orders.reduce((sum, parts) => sum + parts.length, 0);
+        const size = Math.max(needed > 9 ? 4 : 3, Math.min(6, 3 + Math.floor(score / 40)));
+        if (day === 1 && size === 3 && this.queue[0].id === 1) return { size, cells: [..."BNEBLTFCP"] };
+
+        const random = count => Math.floor(this.rng() * count);
+        const pantry = [...new Set(this.recipes.flatMap(recipe => [...recipe.parts]))];
+        const cells = Array.from({length:size * size}, () => pantry[random(pantry.length)]);
+        // Separate segments of a randomly oriented snake guarantee a route for every dish.
+        const transpose = random(2), flip = random(2);
+        let offset = random(cells.length - needed + 1);
+        for (const parts of orders) {
+            const keys = [...parts];
+            while (keys.length) {
+                const row = Math.floor(offset / size);
+                const col = (row % 2 === flip) ? offset % size : size - 1 - offset % size;
+                cells[transpose ? col * size + row : row * size + col] = keys.splice(random(keys.length), 1)[0];
+                offset++;
+            }
+        }
+        return { size, cells };
+    }
+
     guest(face, orders, patience) {
         const total = orders.reduce((sum, i) => sum + this.recipes[i].price, 0);
         return {
             id: this.nextId++, face, orders, done: orders.map(() => false),
             remaining: patience, patience, soothed: false,
-            price: Math.round(total * (100 + this.promo) / 100)
+            basePrice: total, price: Math.round(total * (100 + this.promo) / 100)
         };
     }
 
@@ -68,9 +99,13 @@ class Shift {
                     guest.remaining = guest.patience * this.soothe / 100;
                     events.push({ type: "soothe", guest });
                 } else {
+                    // As in DayService, charge each full ticket at departure, never going into debt.
+                    const fee = Math.min(this.balance, Math.round(guest.price * Shift.penaltyPercent / 100));
+                    this.balance -= fee;
+                    this.penalty += fee;
                     this.lost++;
                     this.replace(guest);
-                    events.push({ type: "leave", guest });
+                    events.push({ type: "leave", guest, fee });
                 }
             }
         }
@@ -86,6 +121,7 @@ class Shift {
             this.served++;
             this.balance += guest.price;
             this.earned += guest.price;
+            this.promotionEarned += guest.price - guest.basePrice;
             this.replace(guest);
             events.push({ type: "paid", guest });
         }

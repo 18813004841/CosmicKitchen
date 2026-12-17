@@ -1,6 +1,7 @@
 {
   "drawPrice": 80,
   "dayDrawPrice": 300,
+  "dayUpgradeCoins": [3000, 6000, 12000, 24000],
   "qualityNames": [
     "普通",
     "高级",

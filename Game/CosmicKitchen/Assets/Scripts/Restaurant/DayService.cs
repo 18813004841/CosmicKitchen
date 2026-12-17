@@ -5,7 +5,9 @@ namespace CosmicKitchen
 {
     public sealed class DayGuest
     {
-        public int id, face, price;
+        public int id, face, price, basePrice;
+        public float arrivedAt, teaAt = -1;
+        public float sootheAt = -1, warningAt = -1;
         public int[] orders;
         public bool[] done;
         public float patience;
@@ -17,7 +19,8 @@ namespace CosmicKitchen
     public sealed class DayService
     {
         public readonly List<DayGuest> queue = new List<DayGuest>(3);
-        public readonly int[] cells = new int[16];
+        public int[] cells { get; private set; }
+        public int GridSize { get; private set; }
         public float left => (float)seconds;
         public float assistLeft => (float)cooling;
         public float shortcutLeft => (float)shortcutCooling;
@@ -28,14 +31,21 @@ namespace CosmicKitchen
         public int NextPrice => queue.Count == 0 ? 0 : (int)Math.Min(
             int.MaxValue - (long)game.coins, OrderValue(queue[0]));
         public bool Ended => seconds <= 0;
+        public DayGuest[] ClosingGuests { get; private set; }
         public int earned, served, lost, penalty;
+        public int promotionRate => bonus;
+        public int promotionEarned, streakEarned;
+        public float flightDuration;
+        public int flyingTo, flyingSlot;
+        public float firstArrival = -1, shortcutAt = -1;
+        public int shortcutGuest, shortcutSlot, shortcutDish;
         public int NetEarned => earned - penalty;
 
         readonly Diner game;
         readonly Random random;
         readonly Random boardRandom;
         readonly int[] boardPool;
-        readonly int[] previousCells = new int[16];
+        readonly int experience;
         readonly int soothe, bonus, cooldown, welcome, tea, attract, streakBonus, shortcutCooldown;
         readonly int[] menu;
         readonly int featured;
@@ -75,27 +85,30 @@ namespace CosmicKitchen
             shortcutCooling = shortcutCooldown > 0 ? 0 : double.PositiveInfinity;
             untilArrival = 1 + random.NextDouble() * 1.5;
 
-            // The last row allows ramen -> salad -> burger without backtracking.
-            const string board = "CTFL" + "BETP" + "TNLB" + "LBCF";
-            string[] foods = { "cheese", "tomato", "flour", "lettuce", "beef", "egg",
-                "moon_potato_soup_ingredient", "noodles" };
-            int[] pantry = Array.ConvertAll(foods, id => Array.FindIndex(game.foods, f => f.id == id));
-            for (int i = 0; i < cells.Length; i++)
-            {
-                int tile = i;
-                for (int turn = 0; turn < (day - 1) % 4; turn++)
-                    tile = 12 - 4 * (tile % 4) + tile / 4;
-                cells[i] = pantry["CTFLBEPN".IndexOf(board[tile])];
-            }
+            experience = 5 * Math.Min(8, Math.Max(0, day - 1));
             menu = game.DayMenu();
             featured = Array.FindIndex(menu, index => game.dishes[index].id == game.lastDayDish);
             // Shuffling must not affect the arrival, order or patience rolls.
             boardRandom = new Random(unchecked(day * 1000003 + (int)(untilArrival * 100000000)));
-            var pool = new List<int>(cells);
+            var pool = new List<int>();
             foreach (int dish in menu)
                 foreach (var part in game.dishes[dish].ingredients)
                     if (!pool.Contains(part.index)) pool.Add(part.index);
             boardPool = pool.ToArray();
+
+            // Keep a continuous ramen -> salad -> burger route for the opening lesson.
+            GridSize = TargetSize();
+            cells = new int[GridSize * GridSize];
+            if (day == 1 && GridSize == 3)
+            {
+                string[] foods = { "cheese", "tomato", "flour", "lettuce", "beef", "egg",
+                    "moon_potato_soup_ingredient", "noodles" };
+                int[] pantry = Array.ConvertAll(foods, id => Array.FindIndex(game.foods, f => f.id == id));
+                const string opening = "BNE" + "BLT" + "FCP";
+                for (int i = 0; i < cells.Length; i++)
+                    cells[i] = pantry["CTFLBEPN".IndexOf(opening[i])];
+            }
+            else Shuffle();
         }
 
         void Arrive()
@@ -110,15 +123,22 @@ namespace CosmicKitchen
                 int pick = sequence == 0 && slot == 0 && featured >= 0 ? featured : random.Next(options.Count);
                 orders[slot] = options[pick];
                 options.RemoveAt(pick);
-                total += game.dishes[orders[slot]].salePrice;
+                total += game.DayDishPrice(orders[slot]);
             }
             int patience = 24 + 4 * orders.Length + random.Next(9) + welcome;
+            if (sequence == 0) firstArrival = left;
             queue.Add(new DayGuest {
+                arrivedAt = left,
                 id = ++sequence, face = faces[random.Next(faces.Count)],
                 orders = orders, done = new bool[orders.Length], patience = patience, time = patience,
+                basePrice = (int)Math.Min(int.MaxValue, total),
                 price = (int)Math.Min(int.MaxValue, (total * (100L + bonus) + 50) / 100)
             });
-            if (queue.Count == 1) PrepareBoard();
+            if (queue.Count == 1)
+            {
+                if (GridSize != TargetSize()) RefreshBoard();
+                else PrepareBoard();
+            }
             untilArrival = (3 + random.NextDouble() * 4) * (100 - attract) / 100;
         }
 
@@ -135,7 +155,7 @@ namespace CosmicKitchen
             {
                 double step = Math.Min(budget, seconds);
                 if (queue.Count < 3) step = Math.Min(step, untilArrival);
-                if (queue.Count > 0 && cooling > 0) step = Math.Min(step, cooling);
+                if (queue.Count > 0 && cooling > 0) step = Math.Min(step, cooling > flightDuration + epsilon ? cooling - flightDuration : cooling);
                 foreach (var guest in queue) step = Math.Min(step, guest.time);
                 budget -= step;
                 seconds -= step;
@@ -144,6 +164,7 @@ namespace CosmicKitchen
                 if (seconds <= epsilon)
                 {
                     seconds = 0;
+                    ClosingGuests = queue.ToArray();
                     queue.Clear();
                     return;
                 }
@@ -157,6 +178,7 @@ namespace CosmicKitchen
                     if (soothe > 0 && !guest.soothed)
                     {
                         guest.soothed = true;
+                        guest.sootheAt = left;
                         guest.time = guest.patience * soothe / 100.0;
                     }
                     else
@@ -166,8 +188,8 @@ namespace CosmicKitchen
                         game.coins -= fee;
                         penalty += fee;
                         queue.RemoveAt(i);
-                        if (i == 0) PrepareBoard();
                         lost++;
+                        if (i == 0) RefreshBoard();
                     }
                 }
                 // Simultaneous departures all use the quote from before the streak broke.
@@ -177,7 +199,7 @@ namespace CosmicKitchen
             }
         }
 
-        static bool Adjacent(int a, int b) => Math.Abs(a % 4 - b % 4) + Math.Abs(a / 4 - b / 4) == 1;
+        public bool Adjacent(int a, int b) => Math.Abs(a % GridSize - b % GridSize) + Math.Abs(a / GridSize - b / GridSize) == 1;
 
         // Portions represent ingredient types here, not quantities from the stockroom.
         static int IngredientBit(Portion[] parts, int food)
@@ -202,15 +224,16 @@ namespace CosmicKitchen
 
         // At most five cells per recipe. Search simple orthogonal paths, keeping
         // the largest number of existing ingredients without disturbing earlier routes.
-        int[] FindRoute(int dish, int reserved, bool allowChanges)
+        int[] FindRoute(int dish, ulong reserved, bool allowChanges)
         {
             var parts = game.dishes[dish].ingredients;
             var path = new int[parts.Length];
             int[] best = null;
             int bestCost = allowChanges ? parts.Length + 1 : 1;
-            int keep = 0, rewrite = 0;
+            int keep = 0;
+            ulong rewrite = 0;
 
-            void Walk(int depth, int visited, int used, int changes, int cost)
+            void Walk(int depth, ulong visited, int used, ulong changes, int cost)
             {
                 if (cost >= bestCost) return;
                 if (depth == path.Length)
@@ -224,7 +247,7 @@ namespace CosmicKitchen
                 }
                 for (int i = 0; i < cells.Length && bestCost > 0; i++)
                 {
-                    int tile = 1 << i;
+                    ulong tile = 1UL << i;
                     if ((visited & tile) != 0 || (depth > 0 && !Adjacent(path[depth - 1], i))) continue;
                     path[depth] = i;
                     int bit = IngredientBit(parts, cells[i]);
@@ -240,50 +263,73 @@ namespace CosmicKitchen
             int missing = 0;
             foreach (int tile in best)
             {
-                if ((rewrite & (1 << tile)) == 0) continue;
+                if ((rewrite & (1UL << tile)) == 0) continue;
                 while ((keep & (1 << missing)) != 0) missing++;
                 cells[tile] = parts[missing++].index;
             }
             return best;
         }
 
-        void RefreshBoard()
+        int TargetSize()
         {
-            Array.Copy(cells, previousCells, cells.Length);
-            for (int i = 0; i < cells.Length; i++)
-            {
-                int pick = boardRandom.Next(i, boardPool.Length);
-                int tile = boardPool[pick];
-                boardPool[pick] = boardPool[i];
-                boardPool[i] = cells[i] = tile;
-            }
-            PrepareBoard();
-            for (int i = 0; i < cells.Length; i++)
-                if (cells[i] != previousCells[i]) return;
-
-            // Even if repairing the routes recreated the old board, at most
-            // three five-tile recipes are reserved, leaving a free tile to vary.
-            int reserved = 0;
-            if (queue.Count != 0)
-                for (int i = 0; i < queue[0].orders.Length; i++)
-                    foreach (int tile in hints[i]) reserved |= 1 << tile;
-            int free = 0;
-            while ((reserved & (1 << free)) != 0) free++;
-            cells[free] = Array.Find(boardPool, tile => tile != cells[free]);
+            // One tier per 40 seconds, accelerated by sales and eased by lost customers.
+            double score = 120 - seconds + experience + 6 * served - 8 * lost;
+            int size = 3 + Math.Min(3, (int)Math.Max(0, score / 40));
+            int required = 0;
+            if (queue.Count > 0)
+                foreach (int dish in queue[0].orders) required += game.dishes[dish].ingredients.Length;
+            return required > 9 ? Math.Max(4, size) : size;
         }
 
-        // Called only when a new customer reaches the front. A waiting arrival,
-        // a partial order or an active drag cannot reshuffle this customer's board.
+        void Shuffle()
+        {
+            // Deal complete shuffled sets so even a small pantry fills 36 plates.
+            for (int i = 0; i < cells.Length; i++)
+            {
+                int start = i % boardPool.Length;
+                int pick = boardRandom.Next(start, boardPool.Length);
+                int tile = boardPool[pick];
+                boardPool[pick] = boardPool[start];
+                boardPool[start] = cells[i] = tile;
+            }
+        }
+
+        void RefreshBoard()
+        {
+            var previous = cells;
+            GridSize = TargetSize();
+            cells = new int[GridSize * GridSize];
+            Shuffle();
+            PrepareBoard();
+            if (previous.Length != cells.Length) return;
+            for (int i = 0; i < cells.Length; i++)
+                if (cells[i] != previous[i]) return;
+
+            // A full 3x3 can have no spare tile. Rotate the board and its hints together.
+            Array.Reverse(cells);
+            if (queue.Count == 0) return;
+            for (int i = 0; i < queue[0].orders.Length; i++)
+            {
+                ReverseRoute(hints[i]);
+                if (shortcutCooldown > 0) ReverseRoute(shortHints[i]);
+            }
+            void ReverseRoute(int[] route)
+            {
+                for (int j = 0; j < route.Length; j++) route[j] = cells.Length - 1 - route[j];
+            }
+        }
+
+        // Re-evaluate only when a customer reaches the front, never during a partial order.
         void PrepareBoard()
         {
             if (queue.Count == 0) return;
             var orders = queue[0].orders;
-            int reserved = 0;
+            ulong reserved = 0;
             for (int i = 0; i < orders.Length; i++)
             {
                 hints[i] = FindRoute(orders[i], 0, false);
                 if (hints[i] != null)
-                    foreach (int tile in hints[i]) reserved |= 1 << tile;
+                    foreach (int tile in hints[i]) reserved |= 1UL << tile;
             }
             for (int i = 0; i < orders.Length; i++)
             {
@@ -291,8 +337,7 @@ namespace CosmicKitchen
                 hints[i] = FindRoute(orders[i], reserved, true);
                 if (hints[i] == null)
                 {
-                    // Fragmented free space: three five-ingredient dishes still
-                    // fit on disjoint segments of a single 16-cell snake.
+                    // TargetSize guarantees enough room for disjoint snake segments.
                     int offset = 0;
                     for (int j = 0; j < orders.Length; j++)
                     {
@@ -300,14 +345,15 @@ namespace CosmicKitchen
                         hints[j] = new int[parts.Length];
                         for (int k = 0; k < parts.Length; k++, offset++)
                         {
-                            int tile = (offset & 4) == 0 ? offset : offset ^ 3;
+                            int row = offset / GridSize, col = offset % GridSize;
+                            int tile = row * GridSize + (row % 2 == 0 ? col : GridSize - 1 - col);
                             hints[j][k] = tile;
                             cells[tile] = parts[k].index;
                         }
                     }
                     break;
                 }
-                foreach (int tile in hints[i]) reserved |= 1 << tile;
+                foreach (int tile in hints[i]) reserved |= 1UL << tile;
             }
             if (shortcutCooldown == 0) return;
             for (int i = 0; i < orders.Length; i++)
@@ -347,7 +393,14 @@ namespace CosmicKitchen
                     if (slot < 0 || game.dishes[guest.orders[i]].ingredients.Length == 2) slot = i;
                 }
                 if (slot < 0) return false;
-                if (game.dishes[guest.orders[slot]].ingredients.Length > 2) shortcutCooling = shortcutCooldown;
+                if (game.dishes[guest.orders[slot]].ingredients.Length > 2)
+                {
+                    shortcutCooling = shortcutCooldown;
+                    shortcutAt = left;
+                    shortcutSlot = slot;
+                    shortcutGuest = guest.id;
+                    shortcutDish = guest.orders[slot];
+                }
                 Serve(guest, 1 << slot);
                 return true;
             }
@@ -378,9 +431,24 @@ namespace CosmicKitchen
 
         void AutoAssist(int drawingGuestId)
         {
-            if (cooling > 0 || queue.Count == 0 || queue[0].id == drawingGuestId) return;
+            if (queue.Count == 0 || queue[0].id == drawingGuestId)
+            {
+                flyingTo = 0;
+                return;
+            }
+            if (cooling > flightDuration + .00001) return;
             var guest = queue[0];
             int slot = Array.IndexOf(guest.done, false);
+            // Wind up during cooldown. Reacquire after a stroke or a departure.
+            if (flightDuration > 0 && (flyingTo != guest.id || flyingSlot != slot))
+            {
+                flyingTo = guest.id;
+                flyingSlot = slot;
+                cooling = flightDuration;
+                return;
+            }
+            if (cooling > 0) return;
+            flyingTo = 0;
             Serve(guest, 1 << slot);
             assists++;
             cooling = cooldown;
@@ -400,12 +468,15 @@ namespace CosmicKitchen
                 for (int i = 1; i < queue.Count; i++)
                 {
                     var waiting = queue[i];
+                    if (waiting.time < waiting.patience) waiting.teaAt = left;
                     waiting.time = Math.Min(waiting.patience, waiting.time + tea * count);
                 }
             if (Array.IndexOf(guest.done, false) >= 0) return;
             int payment = NextPrice;
             game.coins += payment;
             earned += payment;
+            promotionEarned += Math.Max(0, Math.Min(payment, guest.price) - guest.basePrice);
+            streakEarned += Math.Max(0, payment - guest.price);
             served++;
             if (streakBonus > 0) streak = Math.Min(streak + 1, 5);
             queue.RemoveAt(0);

@@ -95,6 +95,11 @@ public static class OrbitBuild
         Debug.Log("STAR CHECK "+hero.id+" "+hero.experience+" "+run.hero.hp);
         Require("Orbital");
         Require("CabinIcons",4,3);
+        Require("DinerLobby");
+        foreach(var name in new[]{"Menu","Recruit","Schedule","Dorm","Open","Ledger"}) Require("Diner"+name);
+        Require("DinerStaffA",1,1);
+        Require("DinerStaffB",1,1);
+        Require("MenuBoard",2,3);
         Require("FlightSky",1,1);
         Require("CabinPlate",1,1);
         Require("CabinRim",720,80);

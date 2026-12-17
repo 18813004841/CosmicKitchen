@@ -336,8 +336,14 @@ namespace CosmicKitchen
                 draws=null;
             }
             Capture(dir+"/Collection.png");
-            crewPage=1;
+            Click(603,979);
+            if(crewPage!=1)throw new Exception("Second dormitory page");
             Capture(dir+"/NewServers.png");
+            Click(463,640);
+            if(chosen!=game.roster[7])throw new Exception("Second page resident");
+            Capture(dir+"/Resident.png");
+            Click(110,215);
+            if(chosen!=null || crewPage!=1)throw new Exception("Return to the same dormitory page");
             foreach(var h in game.roster.Where(h=>!string.IsNullOrEmpty(h.spec.card))){
                 chosen=h;
                 Capture(dir+"/Details-"+h.id+".png");
@@ -623,15 +629,8 @@ namespace CosmicKitchen
             if(page!=1) throw new Exception("staff panel");
             Capture(dir+"/CrewLocked.png");
             Click(510,310);Capture(dir+"/HeroPool.png");
-            for(int p=0;p<2;p++){
-                if(p>0){Click(603,979);Capture(dir+"/HeroPool"+(p+1)+".png");}
-                Click(358,470);
-                if(chosen==null || crewPage!=p || game.roster.Count!=0)throw new Exception("pool preview");
-                Capture(dir+"/HeroPreview"+(p+1)+".png");
-                Click(110,215);
-                if(chosen!=null || crewPage!=p)throw new Exception("pool return");
-                Capture(dir+"/HeroPoolReturn.png");
-            }
+            Click(153,470);Click(603,979);
+            if(chosen!=null || crewPage!=0 || game.roster.Count!=0)throw new Exception("Empty dormitory");
             Click(360,1050);
             Capture(dir+"/Draw.png");
             Click(215,645);
@@ -643,7 +642,12 @@ namespace CosmicKitchen
                 Capture(dir+"/DrawFrames/"+i+".png");
             }
             Capture(dir+"/DrawResult.png");
-            Click(590,1040);Capture(dir+"/HeroDetails.png");Click(110,215);Capture(dir+"/PoolOwned.png");Click(130,306);
+            Click(590,1040);Capture(dir+"/HeroDetails.png");Click(110,215);Capture(dir+"/PoolOwned.png");
+            Click(153,640);Click(603,979);
+            if(chosen!=null || crewPage!=0)throw new Exception("Hidden staff must not be selectable");
+            Click(360,640);
+            if(chosen!=game.roster[0])throw new Exception("One employee in the center");
+            Capture(dir+"/Resident.png");Click(110,215);Capture(dir+"/HeroPoolReturn.png");Click(130,306);
             game.level=10;
             Capture(dir+"/Crew.png");
             Click(573,492);

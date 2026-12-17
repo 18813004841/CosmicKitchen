@@ -80,16 +80,24 @@ namespace CosmicKitchen
         // Keep the service lineup independent of the original staff slots and wages.
         [OptionalField] public string[] dayCrew;
         [OptionalField] public int daysClosed, lastServed, lastLost, lastEarned, lastPenalty;
+        [OptionalField] public int lastPromotionRate, lastPromotion, lastStreak;
         [OptionalField] public string lastDayDish;
         const int DaySlots = 3;
         [NonSerialized] Employee[] team;
 
-        public static Diner NewDayGame() => new Diner { viewFloor = 1, coins = 0, dayPricing = true };
+        public static Diner NewDayGame() => new Diner { viewFloor = 1, coins = 0, dayMode = true };
 
         public Employee[] BindDayCrew()
         {
             // Loading a lineup never grants or assigns a missing helper.
-            dayPricing = true;
+            dayMode = true;
+            // Freeze the old automatic grade once. Expedition points stay with that mode.
+            foreach (var hero in roster)
+            {
+                if (hero.dayLevel != 0 || hero.spec == null || hero.spec.monster) continue;
+                int q = hero.spec.quality;
+                hero.dayLevel = Math.Min(rules.qualityNames.Length, 1 + q + hero.rank + hero.points / rules.points[q]);
+            }
             Array.Resize(ref dayCrew, DaySlots);
             team = new Employee[DaySlots];
             for (int i = 0; i < team.Length; i++)
@@ -115,12 +123,30 @@ namespace CosmicKitchen
             return true;
         }
 
-        // Duplicate draws give points through the existing recruitment system.
-        // Derive a service grade without consuming points or changing the original unit.
-        public int DayGrade(Employee hero)
+        public const int DayUpgradePoints = 10;
+
+        public int DayGrade(Employee hero) => Math.Max(0, Math.Min(rules.qualityNames.Length, hero.dayLevel) - 1);
+
+        public int DayUpgradeCost(Employee hero)
         {
-            int q = hero.spec.quality;
-            return Math.Min(rules.qualityNames.Length - 1, q + hero.rank + hero.points / rules.points[q]);
+            if (hero?.spec == null || hero.spec.monster || hero.dayLevel < 1 || hero.dayLevel >= rules.qualityNames.Length)
+                return 0;
+            return rules.dayUpgradeCoins[hero.dayLevel - 1];
+        }
+
+        public bool CanUpgradeDayHero(Employee hero)
+        {
+            int cost = DayUpgradeCost(hero);
+            return dayMode && cost > 0 && roster.Contains(hero) && hero.dayPoints >= DayUpgradePoints && coins >= cost;
+        }
+
+        public bool UpgradeDayHero(Employee hero)
+        {
+            if (!CanUpgradeDayHero(hero)) return false;
+            coins -= DayUpgradeCost(hero);
+            hero.dayPoints -= DayUpgradePoints;
+            hero.dayLevel++;
+            return true;
         }
 
         public DaySkill SkillFor(Employee hero) => DaySkillAt(hero.id, DayGrade(hero));
@@ -161,10 +187,18 @@ namespace CosmicKitchen
             return orders.ToArray();
         }
 
+        // Only the five starters share the original restaurant's prices. Day shifts
+        // have no ingredient costs, level gates or boss requirements.
+        public int DayDishPrice(int index)
+        {
+            var dish = dishes[index];
+            return BaseDayDish(dish.id) ? dish.salePrice : dish.daySalePrice;
+        }
+
         public int DayDishCost(int index)
         {
             if (index < 0 || index >= dishes.Length || BaseDayDish(dishes[index].id)) return 0;
-            return checked(dishes[index].unlockPrice * 2);
+            return dishes[index].dayUnlockPrice;
         }
 
         // Day service uses the existing recipe ownership flags. The older
@@ -188,6 +222,9 @@ namespace CosmicKitchen
             lastServed = service.served;
             lastLost = service.lost;
             lastEarned = service.earned;
+            lastPromotionRate = service.promotionRate;
+            lastPromotion = service.promotionEarned;
+            lastStreak = service.streakEarned;
             lastPenalty = service.penalty;
             lastDayDish = string.Empty;
         }

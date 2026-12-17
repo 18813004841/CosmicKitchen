@@ -16,10 +16,11 @@ namespace CosmicKitchen
 
         void BeginService()
         {
-            if (service != null) return;
+            if (service != null || nightPage != NightPage.Lobby) return;
             servingSkills = game.DaySkills();
             service = new DayService(game, ServiceDay, servingSkills,
                 daySmoke ? new System.Random(246) : new System.Random());
+            service.flightDuration = SkillFlight;
             servicePaused = false;
             paymentTime = departureTime = 0;
             ResetRecipe();
@@ -36,6 +37,11 @@ namespace CosmicKitchen
         void AdvanceService(float dt)
         {
             if (service == null || servicePaused) return;
+            if (service.Ended)
+            {
+                reportTime = Math.Min(ReportDuration, reportTime + dt);
+                return;
+            }
             var before = FirstGuest;
             questionTime = Math.Max(0, questionTime - dt);
             paymentTime = Math.Max(0, paymentTime - dt);
@@ -43,10 +49,26 @@ namespace CosmicKitchen
             int assists = service.assists, previous = service.earned;
             int lost = service.lost, fees = service.penalty;
             service.Tick(dt, strokeGuest);
+            bool warn = false, healed = false;
+            foreach (var guest in service.queue)
+            {
+                float age = guest.sootheAt - service.left;
+                if (age >= SkillFlight && age - dt < SkillFlight) healed = true;
+                if (guest.remaining > guest.patience * WarningRatio)
+                    guest.warningAt = -1;
+                else if (guest.warningAt < 0)
+                {
+                    guest.warningAt = service.left;
+                    warn = true;
+                }
+            }
+            if (warn) Sound(5);
+            if (healed) Sound(6);
             if (service.Ended)
             {
                 SaveDayReport(service);
-                service = null;
+                // Ignore the release of a press that began on a now-recycled board control.
+                if (pressed) dragged = true;
                 ResetRecipe();
                 Sound(3);
                 Save();
@@ -75,7 +97,7 @@ namespace CosmicKitchen
 
         void ServiceBack()
         {
-            if (service == null) { LobbyBack(); return; }
+            if (service == null || service.Ended) { LobbyBack(); return; }
             CancelServiceStroke();
             servicePaused = !servicePaused;
         }
@@ -85,7 +107,7 @@ namespace CosmicKitchen
             CancelServiceStroke();
             pressed = dragged = false;
             finger = -1;
-            if (service != null && !daySmoke) servicePaused = true;
+            if (service != null && !service.Ended && !daySmoke) servicePaused = true;
         }
 
         void CancelServiceStroke()
@@ -140,8 +162,8 @@ namespace CosmicKitchen
             float pitch = DayPitch;
             int col = Mathf.RoundToInt((x - CellX(0)) / pitch);
             int row = Mathf.RoundToInt((y - CellY(0)) / pitch);
-            if (col < 0 || col >= 4 || row < 0 || row >= 4) return -1;
-            int cell = row * 4 + col;
+            if (col < 0 || col >= service.GridSize || row < 0 || row >= service.GridSize) return -1;
+            int cell = row * service.GridSize + col;
             float dx = x - CellX(cell), dy = y - CellY(cell);
             return dx * dx + dy * dy <= pitch * pitch * .196f ? cell : -1;
         }
@@ -172,7 +194,7 @@ namespace CosmicKitchen
                 if (cell < 0) continue;
                 int n = stroke.Count, last = stroke[n - 1];
                 if (cell == last) { missedCell = false; continue; }
-                if (Math.Abs(cell % 4 - last % 4) + Math.Abs(cell / 4 - last / 4) != 1)
+                if (!service.Adjacent(cell, last))
                 {
                     missedCell = true;
                     continue;

@@ -15,6 +15,7 @@ static class DayServiceChecks
         TestDayShop(game);
         TestBoardRefresh(game);
         TestFirstHire(game);
+        TestDayUpgrades(game);
         TestCrew(game);
         // Use the caller's bound configuration without changing its wallet or save.
         var diner = new Diner { dishes = game.dishes, foods = game.foods };
@@ -88,21 +89,25 @@ static class DayServiceChecks
         }
         var combo = Ticket("salad", "burger", "ramen");
         var first = combo.queue[0];
-        Check(!combo.Submit(first.id, new[] { 5, 6, 10, 11 }), "partial tail");
-        Check(!combo.Submit(first.id, new[] { 5, 6, 10, 9, 13 }), "wrong tail");
-        Check(!combo.Submit(first.id, new[] { 5, 6, 10, 11, 2 }), "nonadjacent");
-        Check(!combo.Submit(first.id, new[] { 5, 6, 10, 11, 16 }), "out of bounds");
-        Check(!combo.Submit(first.id, new[] { 5, 6, 10, 6, 5 }), "same dish twice");
+        Check(!combo.Submit(first.id, new[] { 2, 5, 4, 3 }), "partial tail");
+        Check(!combo.Submit(first.id, new[] { 2, 5, 4, 1, 0 }), "wrong tail");
+        Check(!combo.Submit(first.id, new[] { 2, 5, 4, 3, 2 }), "nonadjacent");
+        Check(!combo.Submit(first.id, new[] { 2, 5, 4, 3, 16 }), "out of bounds");
+        Check(!combo.Submit(first.id, new[] { 2, 5, 4, 5, 2 }), "same dish twice");
         Check(!first.done.Any(x => x) && combo.earned == 0, "atomic rejection");
-        Check(combo.Submit(first.id, new[] { 5, 6, 10, 11, 15 }) && combo.earned == 0, "two dishes");
-        combo.Tick(2.5f);
+        Check(combo.Submit(first.id, new[] { 2, 5, 4, 3, 6 }) && combo.earned == 0, "two dishes");
+        combo.flightDuration = .48f;
+        combo.Tick(2.25f);
+        Check(combo.flyingTo == first.id && combo.flyingSlot == Array.IndexOf(first.done, false) && combo.earned == 0, "assist wind-up");
+        combo.Tick(.25f);
+        Check(combo.promotionEarned == combo.earned - first.orders.Sum(d => diner.dishes[d].salePrice) && combo.streakEarned == 0, "paid promotion only");
         Check(combo.assists == 1 && combo.assistLeft == 12 && combo.served == 1, "automatic last dish and cooldown");
         Check(combo.earned == (first.orders.Sum(d => diner.dishes[d].salePrice) * 115 + 50) / 100, "promotion");
         combo.Tick(12);
         Check(combo.assists == 2 && combo.assistLeft == 12, "assist recharged");
 
         var triple = Ticket("salad", "burger", "ramen");
-        Check(triple.Submit(triple.queue[0].id, new[] { 13, 9, 5, 6, 10, 11, 15 }) && triple.served == 1, "triple");
+        Check(triple.Submit(triple.queue[0].id, new[] { 0, 1, 2, 5, 4, 3, 6 }) && triple.served == 1, "triple");
         var idle = Start(35, soothe: 50);
         idle.Tick(2.5f);
         var visitor = idle.queue[0];
@@ -129,7 +134,7 @@ static class DayServiceChecks
         foreach (var guest in close.queue) guest.time = close.left;
         close.Tick(close.left);
         Check(close.Ended && close.left == 0 && close.queue.Count == 0 && close.lost == lost && diner.coins == wallet &&
-            close.penalty == charged && close.assists == 0 && !close.Submit(1, new[] { 5, 6, 10 }),
+            close.penalty == charged && close.assists == 0 && !close.Submit(1, new[] { 2, 5, 4 }),
             "closing cancels all tickets without simultaneous timeout charges");
         diner.coins = int.MaxValue - 1;
         var cap = Ticket("salad");
@@ -208,7 +213,8 @@ static class DayServiceChecks
             "new recipes start locked");
         game.coins = 1000;
         foreach (int index in original) game.menu[index] = false;
-        Check(original.All(i => game.OwnsDayDish(i) && game.DayDishCost(i) == 0 && !game.BuyDayDish(i)) &&
+        Check(original.All(i => game.OwnsDayDish(i) && game.DayDishCost(i) == 0 && !game.BuyDayDish(i) &&
+                game.DayDishPrice(i) == game.dishes[i].salePrice) &&
             !game.BuyDayDish(-1) && !game.BuyDayDish(game.dishes.Length) && game.coins == 1000 &&
             game.DayMenu().SequenceEqual(original), "base dishes never require a purchase");
         game.lastDayDish = game.dishes[extras[0]].id;
@@ -219,12 +225,21 @@ static class DayServiceChecks
 
         // Grow the real menu one purchase at a time. No level or boss flags are granted.
         var owned = new System.Collections.Generic.List<int>(original);
+        int previousPrice = original.Max(game.DayDishPrice);
+        double previousOrders = 0;
         foreach (int index in extras)
         {
             var dish = game.dishes[index];
             int catalogPrice = dish.unlockPrice;
             int cost = game.DayDishCost(index);
-            Check(catalogPrice > 0 && cost == 2 * catalogPrice, "double catalog price for " + dish.id);
+            int price = game.DayDishPrice(index);
+            // A random ticket averages two dishes. Compare against the menu BEFORE buying.
+            double average = owned.Average(game.DayDishPrice);
+            double orders = cost / (2 * average);
+            Check(price >= previousPrice * 1.04 && price >= average * 1.75, "new dish advantage for " + dish.id);
+            Check(orders >= 20 && orders > previousOrders && orders <= 400, "saving time for " + dish.id);
+            previousPrice = price;
+            previousOrders = orders;
             string previous = game.lastDayDish;
             game.coins = cost - 1;
             Check(!game.BuyDayDish(index) && game.coins == cost - 1 && !game.OwnsDayDish(index) &&
@@ -260,9 +275,12 @@ static class DayServiceChecks
         Check(saved.level == 1 && saved.victories.Count == 0 && saved.coins == game.coins &&
             saved.DayMenu().SequenceEqual(owned) && saved.lastDayDish == game.lastDayDish,
             "all shop purchases and featured order survive reload without old progression");
-        var opening = Shift(saved, 17);
+        var opening = Shift(saved, 17, new DaySkill(DaySkillKind.Promote, 25));
         opening.Tick(2.5f);
-        Check(saved.dishes[opening.queue[0].orders[0]].id == saved.lastDayDish, "featured order after reload");
+        var featured = opening.queue[0];
+        Check(saved.dishes[featured.orders[0]].id == saved.lastDayDish, "featured order after reload");
+        Check(opening.NextPrice == (featured.orders.Sum(saved.DayDishPrice) * 125 + 50) / 100,
+            "promotion uses day prices after reload");
         opening.Tick(120);
         saved.RecordDay(opening);
         Check(string.IsNullOrEmpty(saved.lastDayDish) && saved.DayMenu().SequenceEqual(owned),
@@ -280,14 +298,36 @@ static class DayServiceChecks
                 ServeShopTicket(saved, s, guest);
             }
         }
+        var sizes = new System.Collections.Generic.HashSet<int>();
+        bool lastRow = false;
+        for (int seed = 0; seed < 24; seed++)
+        {
+            var s = new DayService(saved, 1, Array.Empty<DaySkill>(), new Random(seed));
+            Check(s.GridSize == 3, "first day starts small");
+            while (!s.Ended)
+            {
+                s.Tick(6);
+                if (s.queue.Count == 0) continue;
+                var front = s.queue[0];
+                sizes.Add(s.GridSize);
+                Check(s.cells.Length == s.GridSize * s.GridSize && !s.Adjacent(s.GridSize - 1, s.GridSize),
+                    "square grid without row wrapping");
+                for (int slot = 0; slot < front.orders.Length; slot++)
+                    lastRow |= s.Hint(slot).Any(tile => tile >= 32);
+                ServeShopTicket(saved, s, front);
+            }
+        }
+        Check(sizes.SetEquals(new[] { 3, 4, 5, 6 }) && lastRow, "all sizes and routes beyond 32 tiles");
+        var experienced = new DayService(saved, 9, Array.Empty<DaySkill>(), new Random(0));
+        Check(experienced.GridSize == 4, "experience raises opening difficulty by one tier");
         Check(seen.SetEquals(owned), "every unlocked recipe can appear outside the featured order");
-        Console.WriteLine("PASS DayService: 55 double-price purchases, four board rotations, normal and shortcut routes, 60 random dishes");
+        Console.WriteLine("PASS DayService: 55 rising prices and saving targets, four opening days, normal and shortcut routes, 60 random dishes");
     }
 
     static void ServeShopTicket(Diner game, DayService service, DayGuest guest)
     {
         int wallet = game.coins;
-        int due = guest.orders.Sum(i => game.dishes[i].salePrice);
+        int due = guest.orders.Sum(game.DayDishPrice);
         var board = service.cells.ToArray();
         Check(service.queue[0] == guest && service.NextPrice == due && guest.orders.Length >= 1 &&
             guest.orders.Length <= 3 && guest.orders.Distinct().Count() == guest.orders.Length, "valid shop ticket");
@@ -302,7 +342,7 @@ static class DayServiceChecks
             for (int k = 1; k < route.Length; k++)
             {
                 int a = route[k - 1], b = route[k];
-                Check(Math.Abs(a % 4 - b % 4) + Math.Abs(a / 4 - b / 4) == 1, "orthogonal hint for " + dish.id);
+                Check(service.Adjacent(a, b), "orthogonal hint for " + dish.id);
             }
             var types = route.Select(i => service.cells[i]).ToArray();
             Check(types.Distinct().Count() == route.Length && types.All(i => dish.ingredients.Any(p => p.index == i)),
@@ -337,7 +377,7 @@ static class DayServiceChecks
         line.Tick(14.5f);
         Check(line.assists == 1 && first.done[0] && line.queue.Count == 3 && line.cells.SequenceEqual(board),
             "automatic partial dish and new arrivals leave the board intact");
-        Check(line.Submit(first.id, new[] { 5, 6, 10 }, 1) && first.done[1] && line.shortcutReady &&
+        Check(line.Submit(first.id, new[] { 2, 5, 4 }, 1) && first.done[1] && line.shortcutReady &&
             line.cells.SequenceEqual(board), "full salad keeps the same board and shortcut");
         var next = line.queue[1];
         line.Tick(line.assistLeft);
@@ -463,9 +503,9 @@ static class DayServiceChecks
                 Check(Near(waiting[i].remaining, Math.Min(waiting[i].patience, before[i] + dishes * 3) - elapsed),
                     "tea per dish for each waiting guest, capped at full patience");
         }
-        Check(!s.Submit(front.id, new[] { 5, 6, 10, 9, 13 }), "tea rejects bad chain");
+        Check(!s.Submit(front.id, new[] { 2, 5, 4, 1, 0 }), "tea rejects bad chain");
         CheckTea(0);
-        Check(s.Submit(front.id, new[] { 5, 6, 10, 11, 15 }) && s.earned == 0, "tea on two dishes");
+        Check(s.Submit(front.id, new[] { 2, 5, 4, 3, 6 }) && s.earned == 0, "tea on two dishes");
         CheckTea(2);
         s.Tick(.25f);
         Check(s.assists == 1 && s.assistLeft == 29.75f && s.served == 1 && s.streak == 0,
@@ -520,29 +560,29 @@ static class DayServiceChecks
         var plain = Shift(diner, 246);
         plain.Tick(17);
         Check(!plain.shortcutReady && float.IsPositiveInfinity(plain.shortcutLeft) &&
-            !plain.Submit(1, new[] { 13, 9 }), "shortcut not equipped");
+            !plain.Submit(1, new[] { 0, 1 }), "shortcut not equipped");
         var s = Shift(diner, 246, skill);
         Check(!s.shortcutReady && s.shortcutLeft == 0, "shortcut requires a customer");
         s.Tick(17);
         var guest = s.queue[0];
         Check(s.shortcutReady && s.Hint(0).Length == 2, "shortcut ready automatically on arrival");
-        Check(!s.Submit(guest.id, new[] { 0, 1 }) && !s.Submit(guest.id, new[] { 5, 10 }) &&
-            !s.Submit(guest.id, new[] { 13, 13 }) && !s.Submit(guest.id + 1, s.Hint(0)) &&
+        Check(!s.Submit(guest.id, new[] { 6, 7 }) && !s.Submit(guest.id, new[] { 2, 4 }) &&
+            !s.Submit(guest.id, new[] { 0, 0 }) && !s.Submit(guest.id + 1, s.Hint(0)) &&
             s.shortcutReady && s.shortcutLeft == 0 && !guest.done.Any(x => x), "invalid pairs do not consume shortcut");
-        Check(s.Submit(guest.id, new[] { 13, 9, 5 }) && s.shortcutReady && s.shortcutLeft == 0,
+        Check(s.Submit(guest.id, new[] { 0, 1, 2 }) && s.shortcutReady && s.shortcutLeft == 0,
             "three ingredients preserve shortcut");
-        Check(s.Submit(guest.id, new[] { 6, 10 }) && guest.done.Count(x => x) == 2 && !s.shortcutReady &&
+        Check(s.Submit(guest.id, new[] { 5, 4 }) && guest.done.Count(x => x) == 2 && !s.shortcutReady &&
             s.shortcutLeft == 14 && s.earned == 0 && s.assists == 0, "pair makes one dish without assist");
         s.Tick(13.5f);
         Check(!s.shortcutReady && Near(s.shortcutLeft, .5f) && s.Hint(2).Length == 3 &&
-            !s.Submit(guest.id, new[] { 15, 11 }), "shortcut cooling requires a full recipe");
+            !s.Submit(guest.id, new[] { 6, 3 }), "shortcut cooling requires a full recipe");
         s.Tick(.5f);
-        Check(s.shortcutReady && s.Hint(2).Length == 2 && s.Submit(guest.id, new[] { 15, 11 }) &&
+        Check(s.shortcutReady && s.Hint(2).Length == 2 && s.Submit(guest.id, new[] { 6, 3 }) &&
             s.served == 1 && !s.shortcutReady && s.shortcutLeft == 14, "shortcut cooldown carries to next customer");
 
         var chain = Shift(diner, 246, skill, new DaySkill(DaySkillKind.Assist, 30));
         chain.Tick(2.5f);
-        Check(chain.Submit(1, new[] { 5, 6, 10, 11, 15 }) &&
+        Check(chain.Submit(1, new[] { 2, 5, 4, 3, 6 }) &&
             chain.shortcutReady && chain.shortcutLeft == 0, "normal chain preserves shortcut");
         chain.Tick(2.5f);
         Check(chain.assists == 1 && chain.queue.Count == 0 && !chain.shortcutReady && chain.shortcutLeft == 0,
@@ -557,7 +597,7 @@ static class DayServiceChecks
         var order = selected.queue[0];
         int selectedSoup = Array.FindIndex(order.orders, i => diner.dishes[i].id == "moon_potato_soup");
         Check(selectedSoup > 0 && selected.shortcutReady &&
-            selected.Submit(order.id, new[] { 5, 6 }, selectedSoup) && order.done[selectedSoup] && !order.done[0],
+            selected.Submit(order.id, new[] { 2, 5 }, selectedSoup) && order.done[selectedSoup] && !order.done[0],
             "highlighted recipe wins an ambiguous two-ingredient stroke");
 
         // The salad and soup share tomato and egg. Each hint must serve its own slot.
@@ -618,16 +658,16 @@ static class DayServiceChecks
         var order = solo.queue[0];
         int price = order.orders.Sum(i => game.dishes[i].salePrice);
         Check(solo.assists == 0 && !solo.shortcutReady && solo.NextPrice == price &&
-            !solo.Submit(order.id, new[] { 13, 9 }) &&
-            solo.Submit(order.id, new[] { 13, 9, 5, 6, 10, 11, 15 }) && game.coins == price,
+            !solo.Submit(order.id, new[] { 0, 1 }) &&
+            solo.Submit(order.id, new[] { 0, 1, 2, 5, 4, 3, 6 }) && game.coins == price,
             "working alone pays the full unboosted price");
         WorkUntilClosing(solo);
         game.RecordDay(solo);
         Check(solo.served > 2 && game.coins == solo.earned && solo.earned >= game.DrawPrice &&
             solo.penalty == 0 && game.roster.Count == 0, "working alone earns enough for the first paid hire");
 
-        // Seed 29 recruits Luma, then Motuan. Put the first hire in the last slot.
-        var rng = new Random(29);
+        // Seed 37 recruits Luma, then Motuan. Put the first hire in the last slot.
+        var rng = new Random(37);
         var first = game.Draw(rng);
         int change = solo.earned - game.DrawPrice;
         Check(first?.id == "Luma" && game.roster.Single() == first && game.coins == change && team.All(h => h == null),
@@ -637,7 +677,7 @@ static class DayServiceChecks
         game = Reload(game);
         team = game.BindDayCrew();
         Check(team[0] == null && team[1] == null && team[2] == game.roster.Single() &&
-            game.DaySkills().Select(s => s.power).SequenceEqual(new[] { 0, 0, 30 }), "single helper stays in slot three");
+            game.DaySkills().Select(s => s.power).SequenceEqual(new[] { 0, 0, 40 }), "single helper stays in slot three");
         game.dayCrew = new[] { "Unknown", "Yan", first.id };
         team = game.BindDayCrew();
         Check(game.roster.Count == 1 && team[0] == null && team[1] == null && team[2].id == first.id &&
@@ -646,7 +686,7 @@ static class DayServiceChecks
         var one = Shift(game, 246, game.DaySkills());
         one.Tick(17);
         Check(one.assists == 1 && !one.shortcutReady && one.queue[0].done[0] &&
-            one.Submit(one.queue[0].id, new[] { 5, 6, 10, 11, 15 }) && game.coins == change + price,
+            one.Submit(one.queue[0].id, new[] { 2, 5, 4, 3, 6 }) && game.coins == change + price,
             "one paid helper works from the last slot without other bonuses");
         WorkUntilClosing(one);
         game.RecordDay(one);
@@ -657,12 +697,52 @@ static class DayServiceChecks
         game = Reload(game);
         team = game.BindDayCrew();
         Check(game.roster.Count == 2 && team[0].id == second.id && team[1] == null && team[2].id == first.id &&
-            game.DaySkills().Select(s => s.power).SequenceEqual(new[] { 30, 0, 30 }), "two hires retain middle gap");
+            game.DaySkills().Select(s => s.power).SequenceEqual(new[] { 30, 0, 40 }), "two hires retain middle gap");
         var two = Shift(game, 246, game.DaySkills());
         two.Tick(17);
         Check(two.assists == 1 && two.shortcutReady && two.Submit(two.queue[0].id, two.Hint(1)) &&
             two.shortcutLeft == 30 && two.Hint(2).Length == 3, "two automatic skills with an empty middle slot");
         Console.WriteLine("PASS DayService: empty save, 300-coin recruitment and partial lineups");
+    }
+
+    static void TestDayUpgrades(Diner source)
+    {
+        var game = NewGame(source);
+        game.BindDayCrew();
+        var costs = game.rules.dayUpgradeCoins;
+        game.coins = 12 * game.DrawPrice + costs[0];
+        // Repeat the same roll to target Luma, including when the second hire is protected.
+        RecruitResult Roll() => game.Recruit(1, new Random(37)).Single();
+        var first = Roll();
+        var hero = first.hero;
+        Check(hero.id == "Luma" && first.grade == 0 && first.points == 0 && hero.dayPoints == 0 &&
+            game.EquipHelper(hero, 0) && Roll().hero != hero && game.roster.Count == 2, "first two hires are distinct");
+        for (int i = 1; i <= 10; i++)
+        {
+            var repeat = Roll();
+            Check(repeat.hero == hero && repeat.grade == 0 && repeat.points == 1 && hero.dayPoints == i &&
+                hero.points == 0 && game.DayGrade(hero) == 0 && game.DaySkills()[0].power == 40,
+                "duplicates give one point without upgrading");
+            if (i == 9)
+                Check(!game.UpgradeDayHero(hero) && hero.dayPoints == 9 && game.coins == costs[0] + game.DrawPrice,
+                    "nine points cannot buy an upgrade");
+        }
+        var preview = new Employee { id = hero.id, spec = hero.spec, dayLevel = 1, dayPoints = 10 };
+        Check(!game.UpgradeDayHero(preview) && preview.dayPoints == 10 && game.coins == costs[0], "unowned upgrade");
+        game.coins--;
+        Check(!game.UpgradeDayHero(hero) && hero.dayPoints == 10 && game.coins == costs[0] - 1, "one coin short");
+        game.coins++;
+        Check(game.UpgradeDayHero(hero) && hero.dayPoints == 0 && game.coins == 0 && game.DaySkills()[0].power == 35,
+            "exact payment upgrades an equipped hero");
+        game.coins = game.DrawPrice + costs[1];
+        hero.dayPoints = 12;
+        var card = Roll();
+        Check(card.hero == hero && card.grade == 0 && card.points == 1 && game.DayGrade(hero) == 1 &&
+            game.UpgradeDayHero(hero) && game.coins == 0 && hero.dayPoints == 3, "common duplicate and point carryover");
+        game = Reload(game);
+        hero = game.BindDayCrew()[0];
+        Check(hero.id == "Luma" && hero.dayPoints == 3 && game.DayGrade(hero) == 2 &&
+            game.DaySkills()[0].power == 30 && game.coins == 0, "paid grade and spare points survive reload");
     }
 
     static void TestCrew(Diner source)
@@ -673,8 +753,17 @@ static class DayServiceChecks
         game.coins = 80;
         Check(game.DrawPrice == 80 && game.Draw(new Random(23)) != null && game.coins == 0,
             "original expedition keeps its 80-coin price");
+        var old = game.roster.Single();
+        int quality = old.spec.quality;
+        old.rank = 1;
+        old.points = game.rules.points[quality];
         game.BindDayCrew();
-        Check(game.DrawPrice == 300, "an existing save uses day pricing after binding the lineup");
+        Check(game.DrawPrice == 300 && game.DayGrade(old) == quality + 2 && old.dayPoints == 0 &&
+            old.points == game.rules.points[quality], "old automatic grade retained without reusing expedition points");
+        old.points = 0;
+        game = Reload(game);
+        game.BindDayCrew();
+        Check(game.DayGrade(game.roster.Single()) == quality + 2, "legacy grade migrates only once");
         game.coins = game.DrawPrice;
         Check(game.Recruit(1, new Random(23))?.Length == 1 && game.coins == 0,
             "exact day price buys one helper through the recruitment screen");
@@ -683,27 +772,30 @@ static class DayServiceChecks
         game.BindDayCrew();
         var rng = new Random(23);
         game.coins = 100 * game.DrawPrice;
-        for (int i = 0; i < 100; i++)
-            Check(game.Draw(rng) != null, "funded draw");
-        Check(game.roster.Count == 8 && game.coins == 0 && game.Draw(rng) == null, "paid recruitment");
+        for (int i = 0; i < 10; i++)
+            Check(game.Recruit(10, rng).All(card => card.grade == 0), "only common cards in a batch");
+        Check(game.roster.Count == 8 && game.coins == 0 && game.Draw(rng) == null &&
+            game.roster.All(h => h.dayLevel == 1 && h.points == 0) && game.roster.Sum(h => h.dayPoints) == 92,
+            "all eight heroes start common and keep their own duplicate points");
         Employee Hero(string id) => game.roster.Single(h => h.id == id);
 
         void CheckSkill(string id, DaySkillKind kind, string name, int basePower, int step)
         {
             var hero = Hero(id);
-            int points = hero.points, quality = hero.spec.quality;
             int maxGrade = game.rules.qualityNames.Length - 1;
-            for (int grade = quality; grade <= maxGrade + 1; grade++)
+            for (int grade = 0; grade <= maxGrade; grade++)
             {
-                hero.points = (grade - quality) * game.rules.points[quality];
                 var skill = game.SkillFor(hero);
                 Check(skill.kind == kind && skill.name == name && !string.IsNullOrWhiteSpace(skill.summary) &&
                     !string.IsNullOrWhiteSpace(skill.detail), id + " unique skill and description");
                 Check(skill.timed == (kind == DaySkillKind.Assist || kind == DaySkillKind.Shortcut),
                     id + " timed skill");
-                Check(skill.power == basePower + step * Math.Min(grade, maxGrade), id + " quality scaling and cap");
+                Check(skill.power == basePower + step * grade, id + " quality scaling");
+                if (grade == maxGrade) break;
+                game.coins = game.rules.dayUpgradeCoins[grade];
+                hero.dayPoints = 10;
+                Check(game.UpgradeDayHero(hero) && game.coins == 0 && hero.dayPoints == 0, id + " upgrade cost");
             }
-            hero.points = points;
         }
         CheckSkill("Bobo", DaySkillKind.Soothe, "安抚", 50, 10);
         CheckSkill("Luma", DaySkillKind.Assist, "助攻", 40, -5);
@@ -712,7 +804,16 @@ static class DayServiceChecks
         CheckSkill("Rongqiu", DaySkillKind.Tea, "续茶", 2, 1);
         CheckSkill("Taoyu", DaySkillKind.Attract, "揽客", 20, 10);
         CheckSkill("Jinjin", DaySkillKind.Streak, "连赏", 2, 1);
+        game.coins = 10 * game.DrawPrice;
+        Check(game.Recruit(10, rng).All(card => card.hero.id == "Motuan"), "maxed heroes leave the pool");
         CheckSkill("Motuan", DaySkillKind.Shortcut, "巧手", 30, -4);
+        var maxed = Hero("Motuan");
+        maxed.dayPoints = 10;
+        int balance = game.coins = game.rules.dayUpgradeCoins.Last();
+        Check(game.DayUpgradeCost(maxed) == 0 && !game.UpgradeDayHero(maxed) && maxed.dayPoints == 10 &&
+            game.Draw(rng) == null && game.Recruit(10, rng) == null && game.coins == balance, "full pool prevents charges");
+        game.coins = 0;
+        Console.WriteLine("PASS DayService: common draws, duplicates, paid upgrades, migration and full collection");
 
         // Cover zero to three helpers, including gaps between occupied positions.
         var tested = new int[4];

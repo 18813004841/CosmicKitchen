@@ -40,7 +40,7 @@ namespace CosmicKitchen
         public int dropChance,heal,stockAmount,loopGrowth,loopRolls;
         public float efficiencyPerLevel,efficiencyPerRank;
         public string[] qualityNames,biomes;
-        public int[] weights,points,rankCost;
+        public int[] weights,points,rankCost,dayUpgradeCoins;
         public DropSpec[] materials;
         public JobSpec[] jobs;
         public UnitSpec[] units;
@@ -59,6 +59,7 @@ namespace CosmicKitchen
         {
             Action<bool,string> check=(valid,item)=>{if(!valid)throw new ArgumentException("Expedition.json / "+item);};
             check(drawPrice>0 && dayDrawPrice>0 && stages.Length==10 && jobs.Length==3 && biomes.Length==6 && qualityNames.Length==5,"catalog");
+            check(dayUpgradeCoins?.Length==qualityNames.Length-1 && dayUpgradeCoins.All(cost=>cost>0),"dayUpgradeCoins");
             foreach(var a in new[]{weights,points})
                 check(a.Length==5 && a.All(n=>n>0),"weights");
             check(rankCost.Length>0 && rankCost.All(n=>n>0) && rankStep>0 && dropChance>0 && dropChance<=100 && stockAmount>0,"rewards");
@@ -96,14 +97,21 @@ namespace CosmicKitchen
     {
         public readonly Employee hero;
         // The same hero can appear again later in this batch.
-        public readonly int points;
-        public bool Spotlight=>points==0 || hero.spec.quality>=2;
-        public RecruitResult(Employee hero,int points){this.hero=hero;this.points=points;}
+        public readonly int points,grade;
+        public bool Spotlight=>points==0 || grade>=2;
+        public RecruitResult(Employee hero,int points,int? grade=null)
+        {
+            this.hero=hero;
+            this.points=points;
+            this.grade=grade??hero.spec.quality;
+        }
     }
     public partial class Employee
     {
         public string id;
         public int level=1,rank,points,experience;
+        // Day service starts at level 1 (common). Zero identifies pre-upgrade saves.
+        [System.Runtime.Serialization.OptionalField] public int dayLevel,dayPoints;
         [NonSerialized] public UnitSpec spec;
         [NonSerialized] public Expedition rules;
         internal int Cost=>rank<rules.rankCost.Length?rules.rankCost[rank]:rules.rankCost.Last()+rules.rankStep*(rank-rules.rankCost.Length+1);
@@ -123,8 +131,8 @@ namespace CosmicKitchen
     {
         [NonSerialized] public Expedition rules;
         [NonSerialized] public int gainedPoints;
-        [NonSerialized] bool dayPricing;
-        internal int DrawPrice => dayPricing ? rules.dayDrawPrice : rules.drawPrice;
+        [NonSerialized] bool dayMode;
+        internal int DrawPrice => dayMode ? rules.dayDrawPrice : rules.drawPrice;
         public List<string> victories=new List<string>();
         public List<CollectionEntry> collection=new List<CollectionEntry>();
         public int bestStage;
@@ -176,7 +184,8 @@ namespace CosmicKitchen
             var results=new RecruitResult[count];
             for(int i=0;i<count;i++){
                 var hero=Draw(rng);
-                results[i]=new RecruitResult(hero,gainedPoints);
+                if(hero==null)return null;
+                results[i]=new RecruitResult(hero,gainedPoints,dayMode?0:hero.spec.quality);
             }
             return results;
         }
@@ -184,17 +193,27 @@ namespace CosmicKitchen
         {
             if(coins<DrawPrice)return null;
             rng=rng??new Random(Guid.NewGuid().GetHashCode());
-            var pool=rules.units.Where(u=>!u.monster
-                && (roster.Count!=1 || roster[0].id!=u.id)).GroupBy(u=>u.quality).OrderBy(t=>t.Key);
-            var tier=Expedition.Pick(pool,t=>rules.weights[t.Key],rng).ToArray();
-            var unit=tier[rng.Next(tier.Length)];
+            var pool=rules.units.Where(u=>!u.monster && (roster.Count!=1 || roster[0].id!=u.id));
+            UnitSpec[] candidates;
+            if(dayMode){
+                // Every character has a common card, regardless of its expedition rarity.
+                candidates=pool.Where(u=>!roster.Exists(h=>h.id==u.id && h.dayLevel>=rules.qualityNames.Length)).ToArray();
+                if(candidates.Length==0)return null;
+            }else{
+                var tiers=pool.GroupBy(u=>u.quality).OrderBy(t=>t.Key);
+                candidates=Expedition.Pick(tiers,t=>rules.weights[t.Key],rng).ToArray();
+            }
+            var unit=candidates[rng.Next(candidates.Length)];
             coins-=DrawPrice;
             var h=roster.Find(c=>c.id==unit.id);
             gainedPoints=0;
             if(h==null){
-                h=new Employee{id=unit.id,chef=unit.cook>=unit.serve};
+                h=new Employee{id=unit.id,chef=unit.cook>=unit.serve,dayLevel=dayMode?1:0};
                 BindHero(h);
                 roster.Add(h);
+            }else if(dayMode){
+                gainedPoints=1;
+                h.dayPoints+=gainedPoints;
             }else{
                 gainedPoints=rules.points[unit.quality];
                 h.points+=gainedPoints;

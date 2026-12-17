@@ -300,11 +300,11 @@ namespace CosmicKitchen
                 if(zoomReturn>=CardCloseTime)zoomHero=null;
             }
         }
-        void DetailCard(Employee h,bool owned,float top)
+        void DetailCard(Employee h,bool owned,float top,bool banner=false)
         {
-            HeroCard(h.spec,DetailCardX,top,DetailCardWidth,owned?h:null);
+            if(!banner) HeroCard(h.spec,DetailCardX,top,DetailCardWidth,owned?h:null);
             if(zoomHero!=h){
-                HitBox(DetailCardX,top,DetailCardWidth,DetailCardWidth*DetailCardAspect,()=>{
+                HitBox(banner?50:DetailCardX,top,banner?620:DetailCardWidth,banner?340:DetailCardWidth*DetailCardAspect,()=>{
                     zoomHero=h;zoomTime=zoomReturn=0;zoomClosing=false;
                 });
                 return;

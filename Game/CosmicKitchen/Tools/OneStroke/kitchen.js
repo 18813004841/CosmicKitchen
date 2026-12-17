@@ -3,6 +3,24 @@
 const $ = selector => document.querySelector(selector);
 const kitchen = $("#kitchen");
 const plates = $("#plates");
+const dayMusic = new Audio();
+dayMusic.preload = "none";
+dayMusic.src = "../../Assets/Audio/Resources/BounceBean-Full-Loop.ogg";
+dayMusic.loop = true;
+dayMusic.volume = .32;
+
+function syncDayMusic() {
+    if (!shift || shift.ended || paused || document.hidden) {
+        dayMusic.pause();
+        if (shift?.ended) dayMusic.currentTime = 0;
+        return;
+    }
+    dayMusic.play().catch(error => {
+        if (error.name !== "AbortError") console.warn("无法播放营业背景音乐", error);
+    });
+}
+document.addEventListener("visibilitychange", syncDayMusic);
+
 const icon = (id, style = "") => `<svg class="${style}" aria-hidden="true"><use href="#${id}"/></svg>`;
 
 function fit() {
@@ -10,6 +28,8 @@ function fit() {
     const height = Math.min(1560, Math.max(1280, 720 * viewportHeight / width));
     kitchen.style.height = height + "px";
     kitchen.style.setProperty("--extra", height - 1280 + "px");
+    // On shorter screens reserve space for all three dishes without moving the board between guests.
+    kitchen.style.setProperty("--board-scale", Math.min(1, .9 + (height - 1280) / 2500));
     kitchen.style.transform = `scale(${Math.min(width / 720, viewportHeight / height)})`;
 }
 window.addEventListener("resize", fit);
@@ -32,36 +52,24 @@ const item = (id, label) =>
 const food = code => item(...foods[code]);
 const dish = id => item(id+8, recipes[id].name);
 const coin = '<i class="sprite coin"></i>';
-const visitors = [
-    ["#ffeda2","#ed993f"], ["#c6fff0","#1b998e"], ["#ffe8fb","#a175e2"],
-    ["#fff0c7","#e880a7"], ["#c2fbfb","#3a82c5"]
-];
+// Portraits in DayGuests.png, read left to right.
+const guestNames = ["露玛", "波波", "阿焰", "顾姨", "金金"];
 const staff = [
     ["#aefadc","#19b699"], ["#ffe189","#ed7143"], ["#f4c2ff","#8859cc"],
     ["#b1e8ff","#345bab"], ["#b6faf3","#338cae"]
 ];
-const heroes = [
-    { name:"波波", face:0, skill:"安抚", value:50, grade:"SR" },
-    { name:"露玛", face:1, skill:"助攻", value:30, grade:"SR" },
-    { name:"阿焰", face:2, skill:"宣传", value:15, grade:"SR" },
-    { name:"顾姨", face:3, skill:"安抚", value:75, grade:"SSR" },
-    { name:"金金", face:4, skill:"宣传", value:25, grade:"SSR" },
-    { name:"露玛", face:1, skill:"助攻", value:20, grade:"SSR" }
-];
-const team = heroes.slice(0, 3);
-const collection = new Set(team);
-let day = 0, balance = 300, shift = null, paused = false, lastTime, frameId;
-let board, selection, hint, stroke, drag;
+const crew = new Crew();
+const { team, collection } = crew;
+let day = 0, shift = null, paused = false, lastTime, frameId;
+let board, gridSize, pitch, selection, hint, stroke, drag;
 const current = () => shift?.queue[0];
 
 function palette([a,b]) {
     return `--a:${a};--b:${b}`;
 }
 function avatar(index, crew = false) {
-    const colors = crew ? staff : visitors;
-    return `<div class="avatar" data-face="${index}" style="${palette(colors[index])}">
-        <i class="${crew ? "assistants" : "guests"}" style="--x:${index%3};--y:${Math.floor(index/3)}"></i>
-    </div>`;
+    const image = `<i class="${crew ? "assistants" : "guests"}" data-face="${index}" style="--x:${index%3};--y:${Math.floor(index/3)}"></i>`;
+    return crew ? `<div class="avatar" style="${palette(staff[index])}">${image}</div>` : image;
 }
 
 function notify(text) {
@@ -81,7 +89,7 @@ function showDialog(html, dismiss = closeDialog) {
     $(".dialog").innerHTML = '<button class="close" aria-label="关闭">×</button>' + html;
     $(".dialog h2").id = "panelTitle";
     $(".close").onclick = dismiss;
-    $(".close").focus({preventScroll:true});
+    ($(".dialog [autofocus]") || $(".close")).focus({preventScroll:true});
 }
 function closeDialog() {
     $("#overlay").hidden = true;
@@ -90,128 +98,335 @@ function closeDialog() {
     returnTo?.focus({preventScroll:true});
 }
 $("#overlay").onclick = e => {
-    if (e.target === $("#overlay")) $(".close").click();
+    if (e.target === $("#overlay") && !$(".settlement")) $(".close").click();
 };
 
-function power(hero) {
-    if (hero.skill === "宣传") return `菜价 +${hero.value}%`;
-    if (hero.skill === "安抚") return `耐心 +${hero.value}%`;
-    return `冷却 ${hero.value} 秒`;
+function power(hero, value = hero.value) {
+    if (hero.skill === "宣传") return `菜价 +${value}%`;
+    if (hero.skill === "安抚") return `耐心 +${value}%`;
+    return `冷却 ${value} 秒`;
 }
 function ability(hero) {
     if (hero.skill === "宣传") return `所有菜品售价提高 ${hero.value}%`;
     if (hero.skill === "安抚") return `耐心耗尽时恢复 ${hero.value}%，每位顾客限一次`;
     return `帮炒一道菜，冷却 ${hero.value} 秒`;
 }
-function card(hero, button = true) {
-    const tag = button ? "button" : "div";
-    const trim = hero.grade === "SSR" ? "#ffdc66" : "#e2c3ff";
+function card(hero, drawn = false) {
+    const tag = drawn ? "div" : "button";
+    const grade = drawn ? 0 : hero.grade;
+    const trim = ["#c5e6ff", "#69ffdf", "#e2c3ff", "#ffdc66", "#ffc3f5"][grade];
     return `<${tag} class="card" style="${palette(staff[hero.face])};--trim:${trim}">
-        <em class="grade">${hero.grade}</em>${avatar(hero.face, true)}
-        <span class="details"><strong>${hero.name} · ${hero.skill}</strong><small>${power(hero)}</small></span>
+        <em class="grade">${Crew.grades[grade]}</em>${avatar(hero.face, true)}
+        <span class="details"><strong>${hero.name} · ${hero.skill}</strong><small>${power(hero, drawn ? hero.base : hero.value)}</small></span>
     </${tag}>`;
 }
 
-function showCrew() {
-    showDialog(`<h2>上阵助手</h2>
-        <div id="crew">${team.map(h => card(h)).join("")}</div>
-        <div class="skills">${team.map(h => `<p><strong>${h.skill}</strong>${ability(h)}</p>`).join("")}</div>
-        <p class="note">点选助手可更换同技能的伙伴</p>
-        <button id="find" class="goldButton">招募助手</button>`);
-    [...$("#crew").children].forEach((el,i) => el.onclick = () => staffPicker(i));
+function showMenu() {
+    showDialog(`<h2>菜单</h2>
+        <div class="menuList">${recipes.map((recipe, i) => `
+            <div>${dish(i)}<strong>${recipe.name}</strong>
+                <span>${[...recipe.parts].map(food).join("")}</span>
+                <b>${coin}${recipe.price}</b>
+            </div>`).join("")}</div>
+        <p class="note">标价为基础售价，宣传加成按整单结算</p>`);
+}
+
+function showDorm(previous = closeDialog) {
+    const residents = [...collection];
+    const progress = h => h.cost === undefined ? "已满级" :
+        crew.canUpgrade(h) ? "可升级" : `${h.points}/${Crew.pointsPerUpgrade} 点`;
+    showDialog(`<h2>员工宿舍</h2>
+        <div id="residents">${residents.map(h => `<div>${card(h)}
+            <small>${team.includes(h) ? "已上阵" : "休息中"} · ${progress(h)}</small></div>`).join("")}</div>
+        <p class="note">${residents.length ? "点选员工可上阵或升级" : "宿舍还空着，先招募一位助手吧"}</p>
+        <button id="find" class="goldButton">招募助手</button>`, previous);
+    $("#residents").querySelectorAll(".card").forEach((el, i) => {
+        const employee = residents[i];
+        el.onclick = () => staffPicker(team.findIndex(h => h.skill === employee.skill),
+            employee, () => showDorm(previous));
+    });
     $("#find").onclick = recruitPanel;
 }
 
-function staffPicker(slot) {
-    const active = team[slot];
-    const options = [...collection].filter(h => h.skill === active.skill);
-    showDialog(`<h2>更换助手 · ${active.skill}</h2>` +
-        options.map(h => `<button class="option ${h === active ? "chosen" : ""}">
-            ${avatar(h.face,true)}<span>${h.name} · ${h.grade}<small>${power(h)}</small></span>
-            <strong>${h === active ? "已上阵" : "上阵"}</strong></button>`).join("") +
-        (options.length === 1 ? '<p class="note">招募后可在此更换助手</p>' : "") +
-        '<button class="goldButton" id="back">返回阵容</button>', showCrew);
-    $(".dialog").querySelectorAll(".option").forEach((button,i) => {
-        button.onclick = () => {
-            team[slot] = options[i];
-            showCrew();
-        };
-    });
-    $("#back").onclick = showCrew;
+function showCrew() {
+    showDialog(`<h2>助手排班</h2>
+        <div id="crew">${team.map(h => card(h)).join("")}</div>
+        <div class="skills">${team.map(h => `<p><strong>${h.skill}</strong>${ability(h)}</p>`).join("")}</div>
+        <p class="note">点选助手可升级或更换同技能的伙伴</p>
+        <div class="crewActions"><button class="quiet">员工宿舍</button>
+            <button id="find" class="goldButton">招募助手</button></div>`);
+    [...$("#crew").children].forEach((el,i) => el.onclick = () => staffPicker(i));
+    $(".quiet").onclick = () => showDorm(showCrew);
+    $("#find").onclick = recruitPanel;
 }
 
-const drawCost = 80;
+function funds() {
+    return `<div class="funds">${coin}${crew.balance.toLocaleString("zh-CN")}</div>`;
+}
+
+function staffPicker(slot, resident = null, back = showCrew) {
+    const active = team[slot], h = resident || active;
+    const peers = [...collection].filter(other => other.skill === h.skill && other !== h);
+    const max = h.cost === undefined, need = Crew.pointsPerUpgrade;
+    const assist = h.skill === "助攻", soothe = h.skill === "安抚";
+    const unit = assist ? "秒" : "%";
+    const metric = assist ? "代炒间隔" : soothe ? "耐心恢复" : "售价提升";
+    const description = assist ? "点击助攻，帮炒一道菜" : soothe ? "耐心耗尽时恢复，每人一次" : "提高所有菜品的售价";
+    const missing = !max && h.points >= need && crew.balance < h.cost;
+    showDialog(`<div class="heroUpgrade">
+        <div class="upgradeTitle"><h2>英雄升级</h2>${funds()}</div>
+        <div class="heroBanner ${assist ? "luma" : ""}">
+            ${assist ? "" : avatar(h.face,true)}
+            <div><strong>${h.name}</strong><span>${h === active ? "上阵中" : "已招募"}</span>
+            <div><span>${Crew.grades[h.grade]}</span> → <span>${max ? "满级" : Crew.grades[h.grade+1]}</span></div></div>
+        </div>
+        <div class="skillTicket">
+            ${assist ? '<i class="wok"></i>' : avatar(h.face,true)}
+            <div><strong>${h.skill}</strong><span>${assist ? "手动触发" : "被动技能"}</span><br>${description}</div>
+            <div>${metric}<b>${h.value}${unit}</b>${max ? "" : "→"}<strong>${max ? "已满级" : (h.value+h.step)+unit}</strong></div>
+        </div>
+        <div class="heroProgress">✦ 英雄点数<small>${missing ? "还差 "+(h.cost-crew.balance).toLocaleString()+" 金币" : ""}</small>
+            <strong>${max ? "已满级" : h.points+"/"+need}</strong></div>
+        <div class="heroMeter">${Array.from({length:need},(_,i)=>'<i class="'+(max || i<h.points ? "filled" : "")+'"></i>').join("")}</div>
+        <div class="upgradeActions"><button class="equip">${h === active ? "查看阵容" : "替换"+active.name}</button>
+            <button class="goldButton upgrade" ${crew.canUpgrade(h) ? "" : "disabled"}>${max ? "已满级" : "升级 "+coin+h.cost.toLocaleString("zh-CN")}</button></div>
+        ${peers.map(other=>'<button class="peer">查看'+other.name+' · '+Crew.grades[other.grade]+'</button>').join("")}
+    </div>`, back);
+    $(".equip").onclick = () => {
+        team[slot] = h;
+        showOnDuty();
+        showCrew();
+    };
+    $(".upgrade").onclick = () => {
+        if (crew.upgrade(h)) {
+            staffPicker(slot,h,back);
+            notify(`${h.name} 已升至 ${Crew.grades[h.grade]}`);
+        }
+    };
+    $(".dialog").querySelectorAll(".peer").forEach((el,i) => el.onclick = () => staffPicker(slot,peers[i],back));
+}
+
 function recruitPanel() {
-    const pool = heroes.filter(h => !collection.has(h));
-    const ready = balance >= drawCost && pool.length;
-    const label = !pool.length ? "助手已集齐" : !ready ? "金币不足" : `招募一次 ${coin}${drawCost}`;
+    const maxed = !crew.pool.length;
+    const ready = !maxed && crew.balance >= Crew.drawCost;
+    const label = maxed ? "全部满级" : !ready ? "金币不足" : `招募一次 ${coin}${Crew.drawCost}`;
     showDialog(`<h2>招募助手</h2>
-        <div class="funds">${coin}${balance.toLocaleString("zh-CN")}</div>
+        ${funds()}
         <div class="packFan" aria-hidden="true"><i></i><i></i><i></i></div>
-        <p>已收集　${collection.size} / ${heroes.length}</p>
+        <button class="quiet" id="visitDorm">员工宿舍　${collection.size} 人　›</button>
+        <p class="note">只出普通卡，每张重复卡为对应英雄增加 1 点<br>攒满 ${Crew.pointsPerUpgrade} 点后可花金币升级</p>
         <button id="draw" class="goldButton" ${ready ? "" : "disabled"}>${label}</button>
-        <button class="quiet">查看阵容</button>`);
-    $(".quiet").onclick = showCrew;
+        <button class="quiet" id="lineup">查看阵容</button>`);
+    $("#visitDorm").onclick = () => showDorm(recruitPanel);
+    $("#lineup").onclick = showCrew;
     $("#draw").onclick = () => {
-        if (!ready) return;
-        const hero = pool[Math.floor(Math.random() * pool.length)];
-        balance -= drawCost;
-        collection.add(hero);
+        const result = crew.draw();
+        if (!result) return;
+        const { hero, duplicate } = result;
         const slot = team.findIndex(h => h.skill === hero.skill);
-        showDialog(`<h2>招募成功</h2>${card(hero,false)}
-            <p>${ability(hero)}</p>
-            <button class="goldButton">立即上阵</button>
-            <button class="quiet">稍后上阵</button>`);
+        showDialog(`<h2>${duplicate ? "英雄点数 +1" : "招募成功"}</h2>${card(hero,true)}
+            <p>${duplicate ? `${hero.name} · ${Crew.grades[hero.grade]}　英雄点数 ${hero.points}/${Crew.pointsPerUpgrade}` : ability(hero)}</p>
+            <button class="goldButton">${duplicate ? (crew.canUpgrade(hero) ? "去升级" : "查看升级") : "立即上阵"}</button>
+            <button class="quiet">返回招募</button>`);
         $(".dialog .goldButton").onclick = () => {
+            if (duplicate) return staffPicker(slot, hero, () => showDorm(recruitPanel));
             team[slot] = hero;
+            showOnDuty();
             showCrew();
         };
-        $(".quiet").onclick = closeDialog;
+        $(".quiet").onclick = recruitPanel;
     };
 }
 
+$("#menu").onclick = showMenu;
+$("#dorm").onclick = () => showDorm();
 $("#staff").onclick = showCrew;
 $("#recruit").onclick = recruitPanel;
-$("#report").onclick = () => {
-    showDialog(`<h2>第 ${day} 天 · 营业账本</h2>
+$("#report").onclick = showSettlement;
+
+function showSettlement() {
+    if (!shift?.ended) return showDialog("<h2>营业账本</h2><p>完成首日营业后，可在这里查看收支。</p>");
+    const { served, lost, earned, penalty, netEarned } = shift;
+    const amount = value => value.toLocaleString("zh-CN", { signDisplay:"exceptZero" });
+    function returnToDiner() {
+        if (!$("#service").hidden) night();
+        closeDialog();
+    }
+    showDialog(`<div class="settlement">
+        <div class="mascot" aria-hidden="true">${avatar(0)}</div>
+        <h2>营业结算</h2>
+        <div class="profit ${netEarned < 0 ? "loss" : ""}">
+            第 ${day} 天 ·
+            <strong>${netEarned < 0 ? "今日亏损" : "今日盈利"}</strong>
+            <b>${coin}${amount(netEarned)}</b>
+        </div>
+        <div class="totals">
+            <div>完成订单<strong><b>${served}</b> 单</strong></div>
+            <div>流失顾客<strong class="${lost ? "loss" : ""}"><b>${lost}</b> 位</strong></div>
+        </div>
         <div class="ledger">
-            <div>完成订单<b>${shift.served}</b></div>
-            <div>超时离开<b>${shift.lost}</b></div>
-            <div>今日收入<b>${coin}+${shift.earned}</b></div>
-            <div>持有金币<b>${coin}${balance.toLocaleString("zh-CN")}</b></div>
-        </div><button class="goldButton">收好账本</button>`);
-    $(".dialog .goldButton").onclick = closeDialog;
-};
+            <div>营业收入<b>${coin}${amount(earned)}</b></div>
+            ${shift.promo ? `<div class="promo"><i class="bust">${staffSprite(shift.promoter.face)}</i><span>${shift.promoter.name} · 宣传 +${shift.promo}%<small>已计入营业收入</small></span><b>${coin}${amount(shift.promotionEarned)}</b></div>` : ""}
+            <div>超时惩罚<b class="${penalty ? "loss" : ""}">${coin}${amount(-penalty)}</b></div>
+            <div>当前余额<b>${coin}${crew.balance.toLocaleString("zh-CN")}</b></div>
+        </div>
+        <p class="note">每笔超时订单扣 ${Shift.penaltyPercent}%，余额最低为 0</p>
+        <button class="goldButton" autofocus>回到餐厅</button>
+    </div>`,returnToDiner);
+    const button = $(".settlement .goldButton");
+    button.onclick = returnToDiner;
+    if ($("#service").hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const overlay = $("#overlay"), receipt = $(".settlement");
+    const digits = $(".profit b").lastChild;
+    const start = performance.now();
+    let frame;
+    function reveal(event) {
+        // A tap during the entrance completes it without also dismissing the receipt.
+        event?.stopPropagation();
+        cancelAnimationFrame(frame);
+        overlay.removeEventListener("click", reveal, true);
+        receipt.classList.remove("entering");
+        digits.data = amount(netEarned);
+    }
+    function count(now) {
+        const elapsed = now - start;
+        if (elapsed >= 1200) return reveal();
+        const progress = Math.min(1, Math.max(0, (elapsed - 280) / 600));
+        digits.data = amount(Math.round(netEarned * (1 - (1 - progress) ** 2)));
+        frame = requestAnimationFrame(count);
+    }
+    receipt.classList.add("entering");
+    overlay.addEventListener("click", reveal, true);
+    count(start);
+}
+
+// Top-left rectangles in the two 1254px staff sheets, indexed by crew face.
+const lobbyFaces = [
+    ["A",697,631,394,569], ["A",118,25,485,563], ["A",696,24,418,564],
+    ["B",150,6,413,578], ["A",213,632,333,568]
+];
+function staffSprite(face, slot = 0, headOnly = false) {
+    let [sheet,x,y,w,h] = lobbyFaces[face];
+    if (headOnly) {
+        const side = Math.min(w,h*.74);
+        x += (w-side)/2;
+        y += h*.015;
+        w = h = side;
+    }
+    return `<i class="sheet${sheet}" style="--x:${x};--y:${y};--w:${w};--h:${h};--slot:${slot}"></i>`;
+}
+function showOnDuty() {
+    $("#onDuty").innerHTML = team.map(({face}, slot) => staffSprite(face,slot)).join("");
+}
 function night() {
+    syncDayMusic();
     kitchen.className = "night";
     $("#service").hidden = true;
     $("#lobby").hidden = false;
     $("#message").classList.remove("show");
-    $("#report").hidden = !shift;
-    if (shift) balance = shift.balance;
+    showOnDuty();
+}
+
+let cues;
+const casts = [];
+function chime(notes) {
+    if (cues?.state !== "running" || document.hidden) return;
+    notes.forEach((hz, i) => {
+        const start = cues.currentTime + i * .11;
+        const tone = cues.createOscillator(), gain = cues.createGain();
+        tone.frequency.value = hz;
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(.13, start + .012);
+        gain.gain.exponentialRampToValueAtTime(.001, start + .22);
+        tone.connect(gain).connect(cues.destination);
+        tone.start(start);
+        tone.stop(start + .23);
+    });
+}
+
+function cast(guest, slot = -1) {
+    const node = document.createElement("div");
+    node.className = "flight skillOrb" + (slot < 0 ? " heal" : "");
+    node.textContent = slot < 0 ? "♥" : "✦";
+    kitchen.append(node);
+    const hero = team.find(h => h.skill === (slot < 0 ? "安抚" : "助攻"));
+    const source = document.createElement("div");
+    source.className = "heroCast" + (slot < 0 ? " healing" : "");
+    source.innerHTML = `<i class="bust">${staffSprite(hero.face)}</i><span>${hero.name}<strong>${hero.skill}</strong></span>`;
+    source.setAttribute("aria-hidden","true");
+    $(".orderHeader").append(source);
+    casts.push({ guest, slot, node, source, start:shift.seconds });
+    updateCasts();
+}
+
+// Use the shift clock so pausing also suspends the flight and its impact.
+function updateCasts() {
+    for (let i = casts.length - 1; i >= 0; i--) {
+        const {guest, slot, node, source, start} = casts[i];
+        const heal = slot < 0;
+        const valid = !shift.ended && (heal ? shift.queue.includes(guest) :
+            guest === current() && !guest.done[slot]);
+        const age = start - shift.seconds;
+        const t = Math.min(1,Math.max(0,(age-.30)/.52));
+        const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const enter = reduced ? 1 : Math.min(1,age/.21);
+        source.style.transform = "translateX("+(-140*(1-enter)**2)+"%)";
+        source.style.opacity = i === casts.length-1 ? enter : 0;
+        node.hidden = age < .30;
+        if (!valid || t >= 1) {
+            node.remove();
+            source.remove();
+            casts.splice(i,1);
+            if (!valid) continue;
+            if (heal) {
+                notify(`安抚生效 · 耐心恢复 ${shift.soothe}%`);
+                chime([659,988,1318]);
+            } else {
+                handle(shift.assist());
+                chime([523,784]);
+            }
+            continue;
+        }
+        const target = heal ? $("#line").children[shift.queue.indexOf(guest)].querySelector(".guests")
+            : $("#dishes").children[slot].firstElementChild;
+        const rect = kitchen.getBoundingClientRect(), scale = 720 / rect.width;
+        const a = source.getBoundingClientRect(), b = target.getBoundingClientRect();
+        const p = reduced ? 1 : t;
+        const tx = (b.left+b.width/2-rect.left)*scale;
+        const ty = (b.top+b.height/2-rect.top)*scale;
+        const x = (a.left+a.width*.19-rect.left)*scale;
+        const y = (a.top+a.height*.5-rect.top)*scale;
+        const q = 1-p;
+        node.style.left = q*q*x + 2*q*p*(heal ? (x+tx)/2 : -29) + p*p*tx + "px";
+        node.style.top = q*q*y + 2*q*p*(heal ? ty-32 : (ty+y)/2) + p*p*ty + "px";
+        node.style.transform = "scale("+(.36+.23*p)+")";
+    }
 }
 
 function newDay() {
-    shift = new Shift({ recipes, crew:team, balance });
+    if (!$("#overlay").hidden || (shift && !shift.ended)) return;
+    if (window.AudioContext) {
+        cues ??= new AudioContext();
+        cues.resume().catch(() => {});
+    }
+    shift = new Shift({ recipes, crew:team, balance:crew.balance });
+    shift.promoter = team.find(h => h.skill === "宣传");
     day++;
     paused = false;
+    syncDayMusic();
     kitchen.className = "day";
     $("#service").hidden = false;
     $("#lobby").hidden = true;
     $("#calendar span").textContent = `第 ${day} 天`;
-    board = [..."CTFLBETPTNLBLPCF"];
-    for (let n = 0; n < (day - 1) % 4; n++) {
-        board = board.map((_,i) => board[12 - 4*(i%4) + Math.floor(i/4)]);
-    }
-    plates.innerHTML = board.map(key => `<div class="plate">${food(key)}</div>`).join("");
     $("#powers").innerHTML = team.map(h => `<button class="power" data-skill="${h.skill}">
-        ${avatar(h.face,true)}<span>${h.skill}<small>${power(h)}</small></span></button>`).join("");
+        <div class="avatar" style="${palette(staff[h.face])}">${staffSprite(h.face,0,true)}</div><span>${h.skill}<small>${power(h)}</small></span></button>`).join("");
     [...$("#powers").children].forEach((el, i) => {
         const hero = team[i];
         el.onclick = () => {
             if (!advance()) return;
             if (hero.skill !== "助攻" || shift.assistLeft > 0) return notify(ability(hero));
-            handle(shift.assist());
+            if (!casts.some(c => c.slot >= 0)) cast(current(), current().done.indexOf(false));
         };
     });
     changeGuest(day === 1);
@@ -222,24 +437,39 @@ function newDay() {
 }
 
 function changeGuest(showHint = false) {
+    ({size:gridSize, cells:board} = shift.dealBoard(day));
+    pitch = 624 / gridSize;
+    plates.style.setProperty("--size", gridSize);
+    plates.innerHTML = board.map(key => '<div class="plate">' + food(key) + '</div>').join("");
     selection = 0;
     drag = null;
     stroke = [];
     hint = showHint ? route(0) : null;
-    refreshBoard();
 }
 
 function refreshQueue() {
     $("#line").innerHTML = shift.queue.map((g, index) => `
         <div class="ticket ${index ? "" : "front"}" data-id="${g.id}">
-            ${avatar(g.face)}${index ? "" : '<span class="ribbon">服务中</span>'}
-            <div class="dishes" style="--n:${g.orders.length}">
-                ${g.orders.map((id, j) => `<button class="${g.done[j] ? "served" : ""}" ${index || g.done[j] ? "disabled" : ""}>
-                    ${dish(id)}${g.done[j] ? icon("tick") : ""}</button>`).join("")}
+            ${avatar(g.face)}
+            <span class="count">${g.orders.length}道</span>
+            <div class="nameplate">
+                <strong>${guestNames[g.face]}</strong><small></small>
+                <div class="patience">${icon("heart")}<div class="track"><i></i></div></div>
             </div>
-            <div class="patience">${icon("heart")}<div class="track"><i></i></div><small></small></div>
         </div>`).join("");
-    $(".front").querySelectorAll(".dishes button").forEach((button,i) => button.onclick = () => guide(i));
+
+    const guest = current();
+    $("#orderTitle").textContent = guestNames[guest.face] + "的订单";
+    $("#completed").textContent = `${guest.done.filter(Boolean).length} / ${guest.orders.length}`;
+    $("#orderPrice").textContent = "+" + guest.price;
+    $("#dishes").innerHTML = guest.orders.map((id, i) => `
+        <button ${guest.done[i] ? 'class="served" disabled' : ""}>
+            ${dish(id)}<strong aria-hidden="true">${recipes[id].name}</strong>
+            <span class="parts"></span>
+            <span class="status" role="img" aria-label="${guest.done[i] ? "已上桌" : "待制作"}">${guest.done[i] ? icon("tick") : ""}</span>
+        </button>`).join("");
+    [...$("#dishes").children].forEach((button, i) => button.onclick = () => guide(i));
+    refreshBoard();
     wallet(shift.balance);
 }
 
@@ -251,10 +481,18 @@ function updateClock() {
     shift.queue.forEach((g,i) => {
         const el = $("#line").children[i];
         const track = el.querySelector(".track");
-        const ratio = g.remaining / g.patience;
+        const age = (g.healStart ?? Infinity) - shift.seconds;
+        const shown = g.remaining * Math.max(0, Math.min(1, (age - .82) / .32));
+        const ratio = shown / g.patience;
+        if (g.remaining <= g.patience * .25 && !g.warned) {
+            g.warned = true;
+            chime([988,740,988]);
+            if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+                el.querySelector(".guests").animate([0,-10,10,-8,8,-5,5,0].map(x => ({translate:x+"px"})), 680);
+        }
         track.className = "track" + (ratio <= .25 ? " low" : ratio <= .55 ? " warn" : "");
         track.firstElementChild.style.width = 100*ratio + "%";
-        el.querySelector("small").textContent = Math.ceil(g.remaining) + "s";
+        el.querySelector("small").textContent = Math.ceil(shown) + "s";
     });
     const assist = $('[data-skill="助攻"]');
     assist.classList.toggle("ready", !shift.assistLeft);
@@ -295,12 +533,21 @@ function handle(events) {
     if (!events.length) return;
     if (shift.ended) {
         drag = null;
-        night();
+        crew.balance = shift.balance;
+        syncDayMusic();
+        $("#time").textContent = "00:00";
+        wallet(crew.balance);
+        $("#message").classList.remove("show");
+        showSettlement();
+        returnTo = $("#start");
         return;
     }
     for (const e of events) {
-        if (e.type === "soothe") notify(`安抚生效 · 耐心恢复 ${shift.soothe}%`);
-        if (e.type === "leave") notify("耐心耗尽，顾客离开了");
+        if (e.type === "soothe" && shift.queue.includes(e.guest)) {
+            e.guest.warned = false;
+            e.guest.healStart = shift.seconds;
+        }
+        if (e.type === "leave") notify(e.fee ? `顾客超时离开　−${e.fee} 金币` : "顾客超时离开");
         if (e.type === "paid") {
             for (let n = 0; n < 3; n++) fly('<i class="sprite coin"></i>', $(".front"), $("#wallet i"), 90*n);
             notify(`整单完成　+${e.guest.price} 金币`);
@@ -309,12 +556,13 @@ function handle(events) {
             selection = current().done.indexOf(false);
             hint = null;
             stroke = [];
-            refreshBoard();
             notify(`${recipes[e.guest.orders[e.slot]].name} 已上桌`);
         }
     }
     if (Number($(".front").dataset.id) !== current().id) changeGuest();
     refreshQueue();
+    for (const e of events)
+        if (e.type === "soothe" && shift.queue.includes(e.guest)) cast(e.guest);
     updateClock();
 }
 
@@ -324,6 +572,7 @@ function advance() {
     const now = performance.now();
     handle(shift.tick((now - lastTime) / 1000));
     lastTime = now;
+    if (casts.length) updateCasts();
     return !shift.ended;
 }
 let lastPaint = 0;
@@ -338,17 +587,19 @@ function frame() {
 function pause() {
     if (!advance()) return;
     paused = true;
+    syncDayMusic();
     cancelAnimationFrame(frameId);
     drag = null;
     function resume() {
         closeDialog();
         paused = false;
+        syncDayMusic();
         lastTime = performance.now();
         frameId = requestAnimationFrame(frame);
     }
     showDialog(`<h2>一笔开席 · 暂停</h2>
         <p>第 ${day} 天　已招待 ${shift.served} 位　收入 +${shift.earned}</p>
-        <p>只接待最左边的顾客，其他人也在等待。<br>横竖连相邻的食材，顺序不限。<br>滑回上一格可撤销，点菜品看提示。<br>做完整单才收钱，打烊时结束所有订单。</p>
+        <p>只接待最左边的顾客，其他人也在等待。<br>横竖连相邻的食材，顺序不限。<br>滑回上一格可撤销，点菜品看提示。<br>做完整单才收钱，超时扣整单金额的 ${Shift.penaltyPercent}%。<br>打烊时未完成的订单不扣款。</p>
         <button class="goldButton">继续营业</button>`,resume);
     $(".dialog .goldButton").onclick = resume;
 }
@@ -361,9 +612,9 @@ window.addEventListener("keydown", e => {
     }
 });
 
-const center = i => [78 + 156 * (i%4), 78 + 156 * Math.floor(i/4)];
+const center = i => [pitch * (i % gridSize + .5), pitch * (Math.floor(i / gridSize) + .5)];
 function adjacent(i,j) {
-    return Math.abs(i%4-j%4) + Math.abs(Math.floor(i/4)-Math.floor(j/4)) === 1;
+    return Math.abs(i % gridSize - j % gridSize) + Math.abs(Math.floor(i / gridSize) - Math.floor(j / gridSize)) === 1;
 }
 function recipe(slot) {
     return recipes[current().orders[slot]];
@@ -396,7 +647,6 @@ function guide(slot) {
     refreshBoard();
 }
 
-$("#cooking").onclick = () => guide(selection);
 $("#hint").onclick = () => {
     if (!advance()) return;
     if (hint || stroke.length) {
@@ -413,18 +663,20 @@ function line(path, strokeColor, width) {
 }
 
 function refreshBoard() {
-    const g = current();
-    const {name, parts} = recipe(selection);
-    $("#cooking").innerHTML = `${dish(g.orders[selection])}<div><strong>${name}</strong>
-        <span>${g.done.filter(Boolean).length} / ${g.orders.length}<i class="sprite coin"></i>${g.price}</span></div>`;
-    const keys = hint ? hint.map(i => board[i]) : [...parts];
-    $("#parts").innerHTML = keys.map(key => {
-        const used = stroke.some(i => board[i] === key);
-        return `<span class="${used ? "used" : ""}">${food(key)}${used ? icon("tick") : ""}</span>`;
-    }).join("<b>+</b>");
+    [...$("#dishes").children].forEach((row, i) => {
+        const active = i === selection;
+        row.setAttribute("aria-pressed", active);
+        const keys = active && hint ? hint.map(cell => board[cell]) : [...recipe(i).parts];
+        row.querySelector(".parts").innerHTML = keys.map(key => {
+            const used = active && stroke.some(cell => board[cell] === key);
+            return `<span class="${used ? "used" : ""}">${food(key)}${used ? icon("tick") : ""}</span>`;
+        }).join("");
+    });
     $("#hint span").textContent = stroke.length ? "重连" : hint ? "收起" : "提示";
 
-    const grid = [0,1,2,3].map(i => line([i, i+12],"#699690",4) + line([i*4,i*4+3],"#699690",4)).join("");
+    const grid = Array.from({length:gridSize}, (_, i) =>
+        line([i, i + gridSize * (gridSize - 1)],"#699690",4) +
+        line([i * gridSize, (i + 1) * gridSize - 1],"#699690",4)).join("");
     $("#trails").innerHTML = grid + line(hint,"#ed7712",27) + line(hint,"#ffda36",19) + line(hint,"#fffcc2",7)
         + line(stroke,"#16aa92",25) + line(stroke,"#64ffc3",17) + line(stroke,"#dcffec",7);
 
@@ -464,7 +716,7 @@ function pick(index, first) {
     }
     if (hint && stroke.some((idx,i) => hint[i] !== idx)) hint = null;
     if (stroke.length === recipe(selection).parts.length) {
-        fly(dish(guest.orders[selection]), plates.children[index], $(".front .dishes").children[selection]);
+        fly(dish(guest.orders[selection]), plates.children[index], $("#dishes").children[selection].firstElementChild);
         handle(shift.serve(selection));
         // The last ingredient can be the first one of the next recipe.
         if (guest === current()) {
@@ -484,9 +736,9 @@ function point(event) {
 }
 function sample(x,y,first) {
     if (x < 0 || y < 0 || x >= 624 || y >= 624) return;
-    const index = Math.floor(x/156) + Math.floor(y/156)*4;
+    const index = Math.floor(x/pitch) + Math.floor(y/pitch)*gridSize;
     const [cx,cy] = center(index);
-    if (!first && Math.hypot(x-cx,y-cy) > 67) return;
+    if (!first && Math.hypot(x-cx,y-cy) > pitch * .43) return;
     pick(index,first);
 }
 plates.onpointerdown = e => {
@@ -500,7 +752,7 @@ plates.onpointermove = e => {
     if (e.pointerId !== drag?.id || !advance() || !drag) return;
     const [x,y] = point(e);
     const dx = x - drag.x, dy = y - drag.y;
-    const steps = Math.ceil(Math.hypot(dx,dy) / 24);
+    const steps = Math.ceil(Math.hypot(dx,dy) / (pitch * .15));
     for (let s = 1; s <= steps && drag; s++) {
         sample(drag.x+dx*s/steps, drag.y+dy*s/steps, false);
     }

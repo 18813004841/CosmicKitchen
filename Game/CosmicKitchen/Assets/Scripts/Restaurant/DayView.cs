@@ -9,40 +9,49 @@ namespace CosmicKitchen
         // The game, hit testing and screen captures share the same safe-area layout.
         float CompactDay => Mathf.Clamp01((1280 - height) / 240);
         float ExtraDay => Math.Max(0, height - 1280);
-        float DayPitch => 156 - CompactDay * 26;
-        float BoardSize => DayPitch * 4 + 44;
+        float BoardSize => 592 - 80 * CompactDay + Mathf.Min(76, ExtraDay * .3f);
+        float DayPitch => (BoardSize - 44) / service.GridSize;
         float SkillsTop => height - 112 + 20 * CompactDay;
         float BoardTop => SkillsTop - 18 - BoardSize - .14f * ExtraDay;
-        float RecipeTop => BoardTop - 120 + 23 * CompactDay - .18f * ExtraDay;
-        float CellX(int cell) => 360 + (cell % 4 - 1.5f) * DayPitch;
-        float CellY(int cell) => BoardTop + 22 + (cell / 4 + .5f) * DayPitch;
+        float OrderInset => 60 - Mathf.Min(28, ExtraDay * .1f);
+        float OrderWidth => 720 - 2 * OrderInset;
+        float TicketWidth => (OrderWidth - 26) / 3;
+        float GuestCenter(int position) => 360 + (position - 1) * (TicketWidth + 13);
+        float RecipeTop => 292 - 67 * CompactDay + .31f * ExtraDay;
+        float RecipeHeight => BoardTop - RecipeTop - 18;
+        float OrderHeader => 58 - 12 * CompactDay + Mathf.Min(14, ExtraDay * .06f);
+        IList<DayGuest> VisibleGuests => service.ClosingGuests ?? (IList<DayGuest>)service.queue;
+        float OrderRowHeight => (RecipeHeight - OrderHeader - 10) / VisibleGuests[0].orders.Length;
+        float CellX(int cell) => 360 + (cell % service.GridSize + .5f - service.GridSize / 2f) * DayPitch;
+        float CellY(int cell) => BoardTop + 22 + (cell / service.GridSize + .5f) * DayPitch;
 
         static readonly Color coffee = Hex(0x693615), caramel = Hex(0xc37830), butter = Hex(0xffefbb);
         static readonly Color deepSea = Hex(0x082e41), sea = Hex(0x135167);
-        static readonly Color[] guestColors =
+        // Same cast order as guestFits. The portraits share the six-cell web atlas.
+        static readonly string[] dayGuestNames = { "露玛", "阿焰", "金金", "波波", "顾姨" };
+        static readonly Rect[] dayPortraits =
         {
-            Hex(0xffe58d), Hex(0xb4f3ff), Hex(0xffc5c2), Hex(0x9ef1d6), Hex(0xe7c6ff)
+            new Rect(22, 9, 490, 475), new Rect(997, 40, 523, 437),
+            new Rect(540, 513, 440, 486), new Rect(530, 24, 433, 455),
+            new Rect(33, 531, 477, 466)
         };
-        static readonly Rect[] headCrops =
+
+        // Reuse the lobby's slices so portraits follow the same art and import scale.
+        static Rect StaffUV(Sprite portrait, Rect pixels)
         {
-            new Rect(99,52,320,278), new Rect(98,28,316,280), new Rect(139,50,234,212),
-            new Rect(125,54,270,240), new Rect(88,25,336,284)
-        };
+            var atlas = portrait.texture;
+            return new Rect(pixels.x/atlas.width, pixels.y/atlas.height,
+                pixels.width/atlas.width, pixels.height/atlas.height);
+        }
 
         void DrawHelperPortrait(UnitSpec hero, float cx, float cy, float size)
         {
-            float center = .5f, span = .56f;
-            switch (hero.id)
-            {
-                case "Bobo": center = .45f; span = .49f; break;
-                case "Luma": center = .42f; break;
-                case "Jinjin": center = .63f; span = .5f; break;
-                case "AuntGu": center = .54f; break;
-                case "Rongqiu": center = .38f; span = .65f; break;
-                case "Taoyu": center = .4f; span = .5f; break;
-            }
-            float uvHeight = span * .7f;
-            ui.Portrait(Texture(hero.card), new Rect(center - span / 2, .9f - uvHeight, span, uvHeight), cx, cy, size);
+            var portrait = lobbyPortraits[hero.id];
+            var r = portrait.rect;
+            float side = Mathf.Min(r.width, r.height*.74f);
+            float offset = hero.id=="Motuan" ? .14f : .015f;
+            var face = new Rect(r.center.x-side/2, r.yMax-side-r.height*offset, side, side);
+            ui.Portrait(portrait.texture, StaffUV(portrait,face), cx, cy, size);
         }
 
         void DayFrame(float x, float y, float w, float h, Color fill, float radius, bool light = false)
@@ -77,12 +86,13 @@ namespace CosmicKitchen
         {
             if (service == null) { DrawDayLobby(); return; }
             DrawDayHeader();
-            for (int i = 0; i < service.queue.Count; i++) DrawGuestTicket(service.queue[i], i);
-            DrawDayPayments();
-            DrawCurrentRecipe();
+            for (int i = 0; i < VisibleGuests.Count; i++) DrawGuestTicket(VisibleGuests[i], i);
+            if (!service.Ended) DrawDayPayments();
+            DrawDayOrder();
             DrawIngredientGrid();
             DrawSkillStrip();
-            if (servicePaused)
+            if (service.Ended) DrawDayReport();
+            else if (servicePaused)
             {
                 float y = height / 2;
                 Box(0, 0, 720, height, Tint(.01f,.05f,.12f,.73f));
@@ -99,7 +109,8 @@ namespace CosmicKitchen
             float y = 54 - CompactDay * 12;
             DayFrame(24, y - 28, 180, 56, deepSea, 28);
             Icon(Symbol.Sun, 54, y - 2, 74);
-            Text(85, y - 29, 114, 56, $"第 {ServiceDay} 天", ServiceDay < 100 ? 27 : 21, Cream);
+            int day = service.Ended ? game.daysClosed : ServiceDay;
+            Text(85, y - 29, 114, 56, $"第 {day} 天", day < 100 ? 27 : 21, Cream);
             DayFrame(227, y - 36, 226, 72, deepSea, 36);
             Box(262, y - 27, 16, 12, Gold, 4);
             DayCircle(270, y + 1, 22, caramel);
@@ -116,7 +127,10 @@ namespace CosmicKitchen
             DayFrame(638, y - 30, 60, 60, deepSea, 30);
             Box(656, y - 14, 9, 26, Gold, 5);
             Box(671, y - 14, 9, 26, Gold, 5);
-            if (!servicePaused) HitBox(631, y - 37, 74, 74, ServiceBack);
+            if (!servicePaused && !service.Ended) HitBox(631, y - 37, 74, 74, () =>
+            {
+                if (service != null) ServiceBack();
+            });
         }
 
         void DrawDayPayments()
@@ -146,75 +160,61 @@ namespace CosmicKitchen
         void DrawGuestTicket(DayGuest guest, int position)
         {
             bool active = position == 0;
-            float x = active ? 19 : 270 + (position - 1) * 220;
-            float w = active ? 239 : 209;
-            float top = 201 - 52 * CompactDay + .44f * ExtraDay + (active ? 0 : 11);
-            float h = 155 - 39 * CompactDay + Mathf.Min(21, .15f * ExtraDay) - (active ? 0 : 11);
-            float cx = x + w / 2;
-            float size = (active ? 141 : 130) - 39 * CompactDay + Math.Min(28, ExtraDay * .15f);
-            float cy = top - size * .24f;
-            DayCircle(cx, cy, size / 2 + 5, coffee);
-            DayCircle(cx, cy, size / 2 + 3, active ? Gold : Cream);
-            DayCircle(cx, cy, size / 2, guestColors[guest.face]);
-            var crop = headCrops[guest.face];
-            float scale = size / crop.width;
-            Region(guestFits[guest.face].south, cx - size / 2, cy - size / 2, size, scale * crop.height,
-                crop.x / 512, crop.y / 512, crop.width / 512, crop.height / 512);
-            if (active)
+            float w = TicketWidth, cx = GuestCenter(position), x = cx - w / 2;
+            float h = 66 - CompactDay * 7 + Mathf.Min(10, ExtraDay * .05f);
+            float top = RecipeTop - h - 19 + 3 * CompactDay;
+            var crop = dayPortraits[guest.face];
+            float available = top - (91 - 14 * CompactDay);
+            float size = Mathf.Min(available, 158);
+            float portraitWidth = size * crop.width / crop.height;
+            float portraitTop = top + 5 - size;
+            float shake = Mathf.Clamp01((guest.warningAt - service.left) / .68f);
+            float dx = Mathf.Sin(shake * 6 * Mathf.PI) * 12 * (1 - shake);
+            Region("DayGuests", cx + dx - portraitWidth / 2, portraitTop, portraitWidth, size,
+                crop.x / 1536, crop.y / 1024, crop.width / 1536, crop.height / 1024);
+
+            // Keep the count off the face, including when a customer is nearly out of patience.
+            float badgeX = x + w - 55, badgeY = portraitTop + 8;
+            Box(badgeX, badgeY + 3, 58, 38, Hex(0x853f1d), 16);
+            Box(badgeX, badgeY, 58, 37, coffee, 16);
+            Box(badgeX + 2, badgeY + 2, 54, 33, active ? butter : Hex(0xfff9eb), 14);
+            Text(badgeX, badgeY - 2, 58, 35, guest.orders.Length + "道", 22, coffee);
+            if (active && questionTime > 0)
             {
-                Box(x - 3, top - 3, w + 6, h + 6, Hex(0xffac27), 34);
-                DayCircle(cx, top + h, 15, caramel);
-            }
-            DayFrame(x, top, w, h, active ? Hex(0xfff2cb) : Hex(0xfff6e0), 30, true);
-            if (active)
-            {
-                Badge(cx - 66, top - 14, 132, 34, Gold);
-                Box(cx - 64, top - 12, 128, 30, Hex(0xe35321), 15);
-                Text(cx - 62, top - 15, 124, 34, "服务中", 22, Color.white);
-                if (questionTime > 0)
-                {
-                    float bx = cx + size * .47f, by = cy - size * .24f - 4 * Mathf.Sin(questionTime * 9);
-                    DayCircle(bx - 20, by + 25, 8, coffee);
-                    DayCircle(bx - 20, by + 24, 6, butter);
-                    DayCircle(bx, by, 30, coffee);
-                    DayCircle(bx, by - 1, 27, butter);
-                    Text(bx - 29, by - 34, 58, 60, "?", 46, coffee);
-                }
+                float by = badgeY + 22 - 4 * Mathf.Sin(questionTime * 9);
+                DayCircle(x + 27, by, 26, coffee);
+                DayCircle(x + 27, by - 1, 23, butter);
+                Text(x, by - 29, 54, 52, "?", 39, coffee);
             }
 
-            int count = guest.orders.Length;
-            float spacing = Math.Min(99, (w - 22) / count);
-            float plate = Math.Min(spacing - 4, h - (active ? 62 : 51));
-            for (int i = 0; i < count; i++)
+            Color fill = active ? Hex(0xffd461) : Hex(0xfff1d9);
+            Box(x, top + 5, w, h, Hex(0x893e1d), 19);
+            Box(x, top, w, h, coffee, 19);
+            Box(x + 2, top + 2, w - 4, h - 5, active ? Hex(0xffad27) : Hex(0xf7cf9f), 17);
+            Box(x + 3, top + 2, w - 6, h - 8, Color.white, 16);
+            Box(x + 3, top + 5, w - 6, h - 11, fill, 15);
+            Region("ButtonGlass", x + 3, top + 3, w - 6, h - 9, 0, 0, 1, 1);
+            if (active)
             {
-                float px = cx + spacing * (i - (count - 1) * .5f);
-                float py = top + (h - (active ? 21 : 31)) * .5f;
-                if (active && i == recipeSlot && count > 1) DayCircle(px, py, plate * .54f, Hex(0xffdc81));
-                Image(game.dishes[guest.orders[i]].icon, px, py - plate / 2, plate, plate);
-                if (guest.done[i])
-                {
-                    DayCircle(px, py, plate / 2, Tint(.08f,.25f,.24f,.48f));
-                    DayLine(px - 12, py, px - 4, py + 9, 6, Cream);
-                    DayLine(px - 4, py + 9, px + 13, py - 10, 6, Cream);
-                }
-                else if (active && !servicePaused)
-                {
-                    int slot = i;
-                    HitBox(px - spacing / 2, top + 10, spacing, h - 45, () =>
-                    {
-                        if (FirstGuest == guest && stroke.Count == 0) { recipeSlot = slot; showRoute = false; }
-                    });
-                }
+                ui.Box(cx, top + h - 14, 20, 20, coffee, 2, round, -45);
+                ui.Box(cx, top + h - 14, 17, 17, fill, 2, round, -45);
             }
-            float bar = top + h - 29, ratio = guest.remaining / guest.patience;
-            Color progress = ratio < .23f ? Hex(0xeb4943) : ratio < .48f ? Hex(0xfeb329) : Hex(0x65c647);
-            Box(x + 22, bar - 9, w - 88, 18, coffee, 9);
-            Box(x + 23, bar - 7, (w - 90) * ratio, 14, progress, 7);
-            Box(x + 24, bar - 6, (w - 92) * ratio, 5, Tint(1,1,1,.37f), 3);
-            DrawPatienceHeart(x + 28, bar, 10.5f, Hex(0x9b3836));
-            DrawPatienceHeart(x + 28, bar, 8.1f, guest.soothed ? Mint : Hex(0xfb5b55));
-            DayCircle(x + 20, bar - 6, 2.5f, Cream);
-            Text(x + w - 65, bar - 19, 55, 36, Mathf.CeilToInt(guest.remaining) + "s", 22, coffee);
+            float bar = top + h - 18 + 2 * CompactDay;
+            float age = guest.sootheAt - service.left;
+            float refill = age < 0 ? 1 : Mathf.Clamp01((age - SkillFlight) / .32f);
+            float shown = guest.remaining * refill;
+            float ratio = Mathf.Clamp01(shown / guest.patience);
+            Color progress = ratio <= WarningRatio ? Hex(0xeb4943) : ratio < .48f ? Hex(0xfeb329) : Hex(0x4dc76c);
+            Text(x + 16, top - 3, w - 96, bar - top - 7, dayGuestNames[guest.face], 25, coffee, true);
+            Text(x + w - 78, top - 3, 71, bar - top - 7, Mathf.CeilToInt(shown) + "s", 24,
+                ratio <= WarningRatio ? Hex(0xb52c24) : Hex(0x88502d));
+            Box(x + 24, bar - 8, w - 41, 15, coffee, 8);
+            Box(x + 25, bar - 6.5f, w - 43, 12, Hex(0xf2c994), 6);
+            Box(x + 25, bar - 6.5f, (w - 43) * ratio, 12, progress, 6);
+            Box(x + 26, bar - 6, (w - 45) * ratio, 4, Tint(1,1,1,.37f), 2);
+            DrawPatienceHeart(x + 24, bar, 8, Hex(0x993d37));
+            DrawPatienceHeart(x + 24, bar, 6.5f, guest.soothed && refill > 0 ? Mint : Hex(0xff676b));
+            DayCircle(x + 18, bar - 5, 2.2f, Cream);
         }
 
         void DrawPatienceHeart(float x, float y, float r, Color color)
@@ -225,57 +225,92 @@ namespace CosmicKitchen
             DayCircle(x + half, y - half * .5f, r, color);
         }
 
-        void DrawCurrentRecipe()
+        void DrawDayOrder()
         {
-            float top = RecipeTop, h = 102 - 18 * CompactDay, cy = top + h / 2;
-            DayFrame(20, top, 680, h, Hex(0xffefcf), 30, true);
-            var guest = FirstGuest;
+            float x = OrderInset, w = OrderWidth, right = x + w;
+            float top = RecipeTop, h = RecipeHeight;
+            float header = OrderHeader, cy = top + header / 2 + 3;
+            var guest = VisibleGuests.Count == 0 ? null : VisibleGuests[0];
+            Box(x, top + 8, w, h, Tint(.19f,.06f,.03f,.46f), 30);
+            Box(x, top + 5, w, h, Hex(0x803617), 30);
+            DayFrame(x, top, w, h, Hex(0xfff8e7), 30, true);
             if (guest == null)
             {
-                Icon(Symbol.Dish, 155, cy, 72);
-                Text(206, top, 370, h, "等待顾客入座…", 30, coffee);
+                Icon(Symbol.Dish, 222, top + h / 2, 75);
+                Text(253, top, 271, h, service.Ended ? "今日已打烊" : "等待顾客入座…", 30, coffee);
+                DrawOrderIndicator(null, x, cy);
                 return;
             }
-            var dish = game.dishes[guest.orders[recipeSlot]];
-            Image(dish.icon, 75, cy - h * .385f, h * .77f, h * .77f);
-            Text(123, cy - 39, 143, 44, dish.label, Math.Min(29, 140 / dish.label.Length), coffee, true);
+
+            Color band = Hex(0xffe4ae);
+            Box(x + 6, top + 7, w - 12, header - 7, band, 22);
+            Box(x + 6, cy, w - 12, top + header - cy, band);
             int done = 0;
             foreach (bool cooked in guest.done) if (cooked) done++;
-            Text(124, cy + 2, 62, 34, $"{done} / {guest.orders.Length}", 21, coffee, true);
-            Icon(Symbol.Coin, 198, cy + 20, 32);
-            string price = service.NextPrice.ToString();
-            Text(217, cy + 2, 48, 34, price, price.Length > 3 ? 18 : 21, coffee, true);
-            Box(268, top + 16, 2, h - 32, Hex(0xe6b777), 1);
-            int count = dish.ingredients.Length;
-            bool shortcut = service.shortcutReady && count > 2;
-            float start = 276;
-            if (shortcut)
+            Text(x + 202, cy - 22, 65, 40, $"{done} / {guest.orders.Length}", 24, Hex(0x995733));
+            if (service.shortcutReady && game.dishes[guest.orders[recipeSlot]].ingredients.Length > 2)
             {
-                float w = count > 3 ? 60 : 98;
-                Badge(281, cy - 31, w, 62, sea);
-                Text(281, cy - 31, w, 60, count > 3 ? "任选\n两种" : "任选两种", 21, Mint);
-                start = 285 + w;
+                Badge(332, cy - 16, 85, 32, sea);
+                Text(332, cy - 19, 85, 32, "任选两种", 19, Mint);
             }
-            float step = Math.Min(115, (599 - start) / count);
-            float side = Math.Min(h * .67f, step * (shortcut ? .81f : .65f));
-            for (int i = 0; i < count; i++)
-            {
-                float cx = (start + 599) / 2 + step * (i - (count - 1) * .5f);
-                DayCircle(cx, cy, side * .56f, Hex(0xe9ba82));
-                DayCircle(cx, cy + 2, side * .54f, Hex(0xffdfa5));
-                Image(game.foods[dish.ingredients[i].index].icon, cx, cy - side * .43f, side * .86f, side * .86f);
-                if (!shortcut && i > 0)
-                    Text(cx - step / 2 - 15, top - 2, 30, h, "+", Math.Min(28, (int)(step * .28f)), caramel);
-            }
-            float b = h - 22;
-            Box(605, top + 14, 81, b, caramel, 19);
-            Box(605, top + 10, 81, b, Gold, 19);
-            Region("ButtonGlass", 605, top + 10, 81, b, 0, 0, 1, 1);
-            Icon(Symbol.Star, 646, cy - 13, b * .55f);
-            Text(605, cy + 2, 81, 29, showRoute ? "收起" : "提示", 21, coffee);
-            if (!servicePaused) HitBox(598, top, 96, h, () =>
+            float button = Math.Min(38, header - 13), hintX = right - 233;
+            Box(hintX, cy - button / 2 + 3, 94, button, caramel, 15);
+            Box(hintX, cy - button / 2, 94, button, Gold, 15);
+            Region("ButtonGlass", hintX, cy - button / 2, 94, button, 0, 0, 1, 1);
+            Icon(Symbol.Star, hintX + 21, cy, 32);
+            Text(hintX + 37, cy - 21, 50, 36, showRoute ? "收起" : "提示", 22, coffee);
+            if (!servicePaused && !service.Ended) HitBox(hintX - 7, top, 108, header, () =>
             {
                 if (FirstGuest == guest && stroke.Count == 0) showRoute = !showRoute;
+            });
+
+            string price = service.Ended ? "打烊" : "+" + service.NextPrice;
+            Icon(Symbol.Coin, right - 107, cy, 44);
+            Text(right - 86, cy - 23, 69, 40, price, Math.Min(27, 106 / price.Length), Hex(0x984819));
+            float row = OrderRowHeight;
+            for (int i = 0; i < guest.orders.Length; i++)
+                DrawOrderDish(guest, i, top + header + row * i, row);
+            DrawOrderIndicator(guest, x, cy);
+        }
+
+        void DrawOrderDish(DayGuest guest, int slot, float y, float h)
+        {
+            var dish = game.dishes[guest.orders[slot]];
+            bool served = guest.done[slot], selected = slot == recipeSlot;
+            float checkX = 720 - OrderInset - 43;
+            float cy = y + h / 2;
+            if (selected && (showRoute || guest.orders.Length > 1))
+                Box(OrderInset + 15, y + 3, OrderWidth - 30, h - 5, showRoute ? Hex(0xffe498) : Hex(0xffefc8), 13);
+            ui.Picture(orderDivider, new Rect(0, 0, 58, 1), OrderInset + 22, y, OrderWidth - 44, 1.5f);
+
+            float size = Math.Min(69, h * .97f);
+            if (served) ui.cardOpacity = .53f;
+            Image(dish.icon, OrderInset + 54, cy - size / 2, size, size);
+            Text(OrderInset + 95, y - 4, 168, h, dish.label, Math.Min(26, 168 / dish.label.Length), coffee, true);
+            float step = Mathf.Clamp(h * .95f, 44, (checkX - 380) / 4.5f);
+            float side = Math.Min(step - 5, h * .82f);
+            for (int i = 0; i < dish.ingredients.Length; i++)
+            {
+                float x = 351 + step * i;
+                DayCircle(x, cy, side * .51f, Hex(0xdeb787));
+                DayCircle(x, cy + 1.5f, side * .5f, Hex(0xf6e1bb));
+                Image(game.foods[dish.ingredients[i].index].icon, x, cy - side / 2, side, side);
+            }
+            ui.cardOpacity = 1;
+            float r = Math.Min(18, h * .33f);
+            if (served)
+            {
+                DayCircle(checkX, cy, r, Hex(0x279c68));
+                DayLine(checkX - r * .55f, cy, checkX - r * .13f, cy + r * .43f, 4, Color.white);
+                DayLine(checkX - r * .13f, cy + r * .43f, checkX + r * .55f, cy - r * .41f, 4, Color.white);
+                return;
+            }
+            Image("OrderPending", checkX, cy - r, 2 * r, 2 * r);
+            if (!servicePaused && !service.Ended) HitBox(OrderInset + 10, y, OrderWidth - 20, h, () =>
+            {
+                if (FirstGuest != guest || guest.done[slot] || stroke.Count != 0) return;
+                recipeSlot = slot;
+                showRoute = false;
             });
         }
 
@@ -296,8 +331,12 @@ namespace CosmicKitchen
                 DayCircle(a, b, 8, coffee);
                 DayCircle(a, b - 1, 6, Gold);
                 DayCircle(a - 2, b - 3, 3, Cream);
-                Box(CellX(i) - 2, CellY(0), 4, pitch * 3, Tint(.62f,.88f,.8f,.4f));
-                Box(CellX(0), CellY(i * 4) - 2, pitch * 3, 4, Tint(.62f,.88f,.8f,.4f));
+            }
+            float span = pitch * (service.GridSize - 1);
+            for (int i = 0; i < service.GridSize; i++)
+            {
+                Box(CellX(i) - 2, CellY(0), 4, span, Tint(.62f,.88f,.8f,.4f));
+                Box(CellX(0), CellY(i * service.GridSize) - 2, span, 4, Tint(.62f,.88f,.8f,.4f));
             }
             IList<int> path = stroke;
             if (showRoute && stroke.Count == 0) path = service.Hint(recipeSlot) ?? Array.Empty<int>();
@@ -309,7 +348,7 @@ namespace CosmicKitchen
                 var tip = Vector2.ClampMagnitude(new Vector2(pointerX - CellX(last), pointerY - CellY(last)), pitch * .61f);
                 DrawConnection(CellX(last), CellY(last), CellX(last) + tip.x, CellY(last) + tip.y);
             }
-            for (int cell = 0; cell < 16; cell++)
+            for (int cell = 0; cell < service.cells.Length; cell++)
             {
                 float cx = CellX(cell), cy = CellY(cell), r = pitch * .40f;
                 int n = path.IndexOf(cell);
@@ -361,9 +400,175 @@ namespace CosmicKitchen
             Text(459, cy - 24, 217, 44, affordable ? "打烊后可招募" : $"还差 {cost - game.coins} 金币", 24, affordable ? Mint : Gold);
         }
 
+        const float SkillFlight = .82f, WarningRatio = .25f;
+        const float RevealTime = .3f, BannerTime = 1.13f;
+
+        void SkillBust(UnitSpec hero, float cx, float bottom, float size)
+        {
+            var portrait = lobbyPortraits[hero.id];
+            var r = portrait.rect;
+            float h = size * 1.1f, w = h * r.width / r.height;
+            var uv = StaffUV(portrait,r);
+            float opacity = ui.cardOpacity;
+            ui.cardOpacity = opacity * .32f;
+            ui.Picture(portrait.texture,uv,cx-w/2+size*.022f,bottom-h+3,w,h,true);
+            ui.cardOpacity = opacity;
+            ui.Picture(portrait.texture,uv,cx-w/2,bottom-h,w,h);
+        }
+
+        Color SkillColor(DaySkillKind kind)
+        {
+            switch (kind)
+            {
+                case DaySkillKind.Soothe: return Hex(0xff90b8);
+                case DaySkillKind.Welcome: return Hex(0xffb577);
+                case DaySkillKind.Shortcut: return Hex(0xc6a3ff);
+                case DaySkillKind.Attract: return Hex(0x7edfff);
+                case DaySkillKind.Tea: return Mint;
+                default: return Gold;
+            }
+        }
+
+        void DrawSkillBanner(int i, float age, float y)
+        {
+            var hero = dayTeam[i].spec;
+            var skill = servingSkills[i];
+            Color trim = SkillColor(skill.kind);
+            float enter = Mathf.Clamp01(age / .21f), exit = Mathf.Clamp01((age - .9f) / .23f);
+            // Only the title changes. The order count, price and hint button stay in place.
+            float x = OrderInset + 5 - (OrderInset+210) * ((1-enter)*(1-enter) + exit*exit);
+            float h = OrderHeader - 6;
+            Box(x,y-h/2,193,h,trim,20);
+            Box(x+3,y-h/2+3,187,h-6,nightInk,17);
+            SkillBust(hero,x+33,y+h/2-2,(h+12)/1.1f);
+            Text(x+63,y-19,54,34,hero.name,21,Cream);
+            Text(x+116,y-22,70,40,skill.name,28,trim);
+        }
+
+        void SkillTrail(float y, float tx, float ty, float age, DaySkillKind kind)
+        {
+            if (age < RevealTime || age > BannerTime) return;
+            Color trim = SkillColor(kind);
+            float t = Mathf.Clamp01((age-RevealTime)/(SkillFlight-RevealTime));
+            float fade = 1 - Mathf.Clamp01((age-SkillFlight)/(BannerTime-SkillFlight));
+            float radius = 41 + 16*(1-fade);
+            for (int n=0; n<6; n++)
+            {
+                float angle = n*Mathf.PI/3 + t*2;
+                Glint(tx+Mathf.Cos(angle)*radius,ty+Mathf.Sin(angle)*radius-11,23*fade);
+            }
+            if (age > SkillFlight) return;
+            float sourceX = OrderInset + 38;
+            bool dish = kind==DaySkillKind.Assist || kind==DaySkillKind.Shortcut;
+            for (int n=16; n>=0; n--)
+            {
+                float p = t - n*.022f;
+                if (p < 0) continue;
+                float q = 1-p;
+                float controlX = dish ? -10 : (sourceX+tx)*.5f;
+                float controlY = dish ? (y+ty)*.5f : ty-32;
+                float a = q*q*sourceX + 2*q*p*controlX + p*p*tx;
+                float b = q*q*y + 2*q*p*controlY + p*p*ty;
+                float scale = .5f+.35f*p;
+                DayCircle(a,b,(16-.84f*n)*scale,trim);
+                DayCircle(a,b,(8-.43f*n)*scale,Cream);
+                if (n%4==0) Glint(a+scale*(n%8==0?22:-22),b-9,(25-n)*scale);
+                if (n!=0) continue;
+                Image(RecruitArt+"Halo",a,b-60*scale,120*scale,120*scale);
+                DayCircle(a,b,29*scale,trim);
+                DayCircle(a,b,24*scale,Cream);
+                if (kind==DaySkillKind.Soothe || kind==DaySkillKind.Tea) DrawPatienceHeart(a,b,11*scale,kind==DaySkillKind.Tea?Hex(0x009679):Pink);
+                else Icon(kind==DaySkillKind.Attract?Symbol.Rocket:kind==DaySkillKind.Welcome?Symbol.Sun:Symbol.Star,a,b,46*scale);
+            }
+        }
+
+        void DrawOrderIndicator(DayGuest owner, float x, float y)
+        {
+            int lead = -1, priority = 0;
+            float elapsed = 0;
+            void Offer(int index, float age, int rank)
+            {
+                if (age<0 || age>BannerTime || rank<=priority) return;
+                lead=index;
+                priority=rank;
+                elapsed=age;
+            }
+            for (int i=0; !service.Ended && i<servingSkills.Length; i++)
+            {
+                if (dayTeam[i]==null) continue;
+                var skill=servingSkills[i];
+                switch (skill.kind)
+                {
+                    case DaySkillKind.Assist:
+                        if (service.flyingTo==FirstGuest?.id) Offer(i,SkillFlight-service.assistLeft,5);
+                        break;
+                    case DaySkillKind.Shortcut: Offer(i,service.shortcutAt-service.left,4); break;
+                    case DaySkillKind.Attract: Offer(i,service.firstArrival-service.left-1.18f,1); break;
+                    default:
+                        foreach (var guest in service.queue)
+                        {
+                            if (skill.kind==DaySkillKind.Soothe) Offer(i,guest.sootheAt-service.left,6);
+                            if (skill.kind==DaySkillKind.Welcome) Offer(i,guest.arrivedAt-service.left,2);
+                            if (skill.kind==DaySkillKind.Tea) Offer(i,guest.teaAt-service.left,3);
+                        }
+                        break;
+                }
+            }
+            if (lead<0)
+            {
+                if (owner==null) return;
+                Image("OrderPaw", x + 39, y - 16, 32, 31);
+                Text(x + 62, y - 25, 140, 42, dayGuestNames[owner.face] + "的订单", 27, coffee, true);
+                return;
+            }
+            var active = servingSkills[lead];
+            DrawSkillBanner(lead,elapsed,y);
+            if (active.kind==DaySkillKind.Assist || active.kind==DaySkillKind.Shortcut)
+            {
+                bool auto=active.kind==DaySkillKind.Assist;
+                int slot=auto?service.flyingSlot:service.shortcutSlot;
+                bool paid=!auto && FirstGuest?.id!=service.shortcutGuest;
+                float ty=paid?RecipeTop+RecipeHeight/2:RecipeTop+OrderHeader+OrderRowHeight*(slot+.5f);
+                float tx=paid?360:OrderInset+54;
+                if (paid)
+                {
+                    DayCircle(tx,ty,45,deepSea);
+                    Image(game.dishes[service.shortcutDish].icon,tx,ty-37,74,74);
+                }
+                SkillTrail(y,tx,ty,elapsed,active.kind);
+                return;
+            }
+            if (active.kind==DaySkillKind.Attract)
+            {
+                float cx=GuestCenter(1);
+                if (service.queue.Count<2)
+                {
+                    float top=Mathf.Max(100,RecipeTop-166);
+                    Box(cx-87,top,174,52,deepSea,25);
+                    Text(cx-87,top-3,174,52,"来客加速",26,Cream);
+                }
+                SkillTrail(y,cx,Mathf.Max(126,RecipeTop-140),elapsed,active.kind);
+                return;
+            }
+            for (int j=0;j<service.queue.Count;j++)
+            {
+                var guest=service.queue[j];
+                float age=(active.kind==DaySkillKind.Tea?guest.teaAt:active.kind==DaySkillKind.Welcome?guest.arrivedAt:guest.sootheAt)-service.left;
+                float cx=GuestCenter(j), cy=RecipeTop-137+25*CompactDay;
+                SkillTrail(y,cx,cy,age,active.kind);
+                if (active.kind==DaySkillKind.Soothe && age>=SkillFlight && age<BannerTime)
+                {
+                    Box(cx-81,cy-21,162,42,deepSea,18);
+                    Text(cx-81,cy-24,162,42,$"耐心 +{active.power}%",24,Mint);
+                }
+            }
+        }
+
+        float SkillStripHeight => 89 - CompactDay * 15;
+
         void DrawSkillStrip()
         {
-            float y = SkillsTop, h = 89 - CompactDay * 15;
+            float y = SkillsTop, h = SkillStripHeight;
             int count = 0;
             foreach (var hero in dayTeam) if (hero != null) count++;
             if (count == 0)
@@ -387,7 +592,8 @@ namespace CosmicKitchen
                 DayCircle(x + 46, y + h / 2, size * .54f, Gold);
                 DrawHelperPortrait(dayTeam[i].spec, x + 46, y + h / 2, size);
                 string effect = skill.summary;
-                if (justUsed) effect = assist ? "已代炒一道" : "两格完成";
+                if (assist && service.flyingTo != 0) effect = "代炒中";
+                else if (justUsed) effect = assist ? "已代炒一道" : "两格完成";
                 else if (remaining > 0) effect = assist ? $"{Mathf.CeilToInt(remaining)}秒后代炒" : $"冷却 {Mathf.CeilToInt(remaining)} 秒";
                 else if (shortcut) effect = "两格成菜";
                 else if (assist) effect = stroke.Count > 0 ? "松手后代炒" : "自动代炒";

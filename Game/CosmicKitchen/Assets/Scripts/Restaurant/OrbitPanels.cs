@@ -157,9 +157,9 @@ namespace CosmicKitchen
                 Text(200,y+134,450,58,routeChoice==1?"无限星球":"食材补给  ·  "+shipment.label,25,Ink);
             }else{
                 Button(56,y+130,293,62,"餐厅",crewTab==0?Mint:CardFace,()=>{crewTab=crewPage=0;recruiting=false;},24);
-                Button(368,y+130,293,62,"英雄池",crewTab==1?Gold:CardFace,()=>{crewTab=1;crewPage=0;recruiting=false;},24);
+                Button(368,y+130,293,62,"员工宿舍",crewTab==1?Gold:CardFace,()=>{crewTab=1;crewPage=0;recruiting=false;},24);
                 if(crewTab==1){
-                    if(recruiting)DrawCards(y);else Pool(y);
+                    if(recruiting)DrawCards(y);else Dormitory(y,Residents());
                     return;
                 }
                 Button(56,y+209,293,52,"厨师  "+game.chefs+" / 3",kitchenRole?Gold:CardFace,()=>{kitchenRole=true;crewPage=0;},21);
@@ -226,11 +226,12 @@ namespace CosmicKitchen
             Text(56,y+732,608,43,string.Join("  ",System.Array.ConvertAll(shipment.ingredients,p=>game.foods[p.index].label+"×"+p.quantity*amount)),16,Ink);
             Button(86,y+800,548,77,"选择英雄",Mint,()=>{routeChoice=2;crewPage=0;},26);
         }
-        void IllustratedCard(UnitSpec unit,float x,float top,float w,float h,Employee employee){
+        void IllustratedCard(UnitSpec unit,float x,float top,float w,float h,Employee employee,int? drawGrade=null){
             Region(unit.card,x,top,w,h,0,0,1,1);
 #if !ORBIT_DESKTOP
             if(useDayService){
-                DayCardCaption(unit,employee,x,top,w,h);
+                int grade=drawGrade??(employee==null?0:game.DayGrade(employee));
+                DayCardCaption(unit,grade,x,top,w,h);
                 return;
             }
 #endif
@@ -257,27 +258,58 @@ namespace CosmicKitchen
             Text(x,top+height*.755f,w,height*.11f,unit.name,font+3,Cream);
             Text(x,top+height*.874f,w,height*.075f,game.rules.jobs[unit.role].name,font-1,RecruitColors[q]);
         }
-        void Pool(float y,System.Action recruit=null,System.Func<Employee,string> status=null)
+        readonly System.Collections.Generic.List<Employee> dormResidents=new System.Collections.Generic.List<Employee>();
+        System.Collections.Generic.List<Employee> Residents()
         {
-            const int perPage=6;
-            int index=0;
+            // Keep the catalogue order, but only recruited employees occupy a slot.
+            dormResidents.Clear();
             foreach(var unit in game.rules.units){
                 if(unit.monster)continue;
-                int slot=index++-crewPage*perPage;
-                if(slot<0 || slot>=perPage)continue;
-                var h=game.roster.Find(c=>c.id==unit.id);
-                float x=55+slot%3*207,top=y+206+slot/3*296;
-                Box(x,top,196,288,Navy,19);
-                HeroCard(unit,x+10,top+4,176,h);
-                string caption=h==null?"待招募":status!=null?status(h):"Lv."+h.level+"   ·   "+h.rank+" 阶";
-                Text(x,top+254,196,31,caption,18,h==null?Cream:Mint);
-                HitBox(x,top,196,288,()=>chosen=h??new Employee{id=unit.id,spec=unit,rules=game.rules});
+                foreach(var hero in game.roster)
+                    if(hero?.spec!=null && hero.id==unit.id) { dormResidents.Add(hero); break; }
             }
-            int pages=(index+perPage-1)/perPage;
-            Button(70,y+803,94,52,"‹",Gold,crewPage>0?()=>crewPage--:(System.Action)null,31);
-            Text(174,y+803,372,52,$"第 {crewPage+1} / {pages} 页",22,Ink);
-            Button(556,y+803,94,52,"›",Gold,crewPage+1<pages?()=>crewPage++:(System.Action)null,31);
-            Button(70,y+873,578,73,"招募英雄   ·   "+game.roster.Count+" / "+index,Gold,recruit??(()=>recruiting=true),26);
+            return dormResidents;
+        }
+
+        void Dormitory(float y,System.Collections.Generic.List<Employee> residents,float panelHeight=980,
+            System.Action recruit=null,System.Func<Employee,string> status=null)
+        {
+            const int perPage=6;
+            int start=crewPage*perPage;
+            int visible=System.Math.Min(perPage,residents.Count-start);
+            for(int slot=0;slot<visible;slot++)
+            {
+                var h=residents[start+slot];
+                float x=55+slot%3*207,top=y+206+slot/3*296;
+                if(visible<=3)
+                {
+                    x+=(3-visible)*103.5f;
+                    top+=(panelHeight-684)/2;
+                }
+                Box(x,top,196,288,Navy,19);
+                HeroCard(h.spec,x+10,top+4,176,h);
+                string caption=status!=null?status(h):"Lv."+h.level+"   ·   "+h.rank+" 阶";
+                Text(x,top+254,196,31,caption,18,Mint);
+                HitBox(x,top,196,288,()=>chosen=h);
+            }
+            if(residents.Count==0)
+            {
+                Icon(Symbol.Moon,360,y+416,188);
+                Icon(Symbol.Star,258,y+381,38);
+                Icon(Symbol.Star,457,y+454,52);
+                Text(52,y+526,616,55,"还没有员工入住",32,Ink);
+                Text(52,y+587,616,46,"招募后，可以在这里查看员工技能和升级",22,Slate);
+            }
+            if(residents.Count>perPage)
+            {
+                int pages=(residents.Count+perPage-1)/perPage;
+                Button(70,y+803,94,52,"‹",Gold,crewPage>0?()=>crewPage--:(System.Action)null,31);
+                Text(174,y+803,372,52,$"第 {crewPage+1} / {pages} 页",22,Ink);
+                Button(556,y+803,94,52,"›",Gold,crewPage+1<pages?()=>crewPage++:(System.Action)null,31);
+            }
+            else if(residents.Count>0 && status!=null)
+                Text(52,y+panelHeight-170,616,52,"点选员工查看技能、升级或调整上阵位置",22,Slate);
+            Button(70,y+panelHeight-107,578,73,"招募员工",Gold,recruit??(()=>recruiting=true),26);
         }
         float drawTime;
         const float TurnEdge=.26f, DrawReady=.62f;
@@ -317,16 +349,7 @@ namespace CosmicKitchen
             AdvanceStars(dt);
             if(RevealingHero)AdvanceRecruit(dt);
         }
-        int DrawGrade
-        {
-            get
-            {
-#if !ORBIT_DESKTOP
-                if(useDayService) return game.DayGrade(lastDraw);
-#endif
-                return lastDraw.spec.quality;
-            }
-        }
+        int DrawGrade=>draws[drawIndex].grade;
         void AdvanceRecruit(float dt)
         {
             float previous=drawTime;
@@ -389,7 +412,7 @@ namespace CosmicKitchen
             Color accent=RecruitColors[q];
             float top=cy-300*scale,w=420*scale*turn;
             if(!string.IsNullOrEmpty(unit.card)){
-                IllustratedCard(unit,360-w/2,top,w,600*scale,lastDraw);
+                IllustratedCard(unit,360-w/2,top,w,600*scale,lastDraw,q);
             }else{
                 Region(RecruitArt+q,360-w/2,top,w,600*scale,0,0,1,1);
                 // Square portraits share the frame's horizontal foreshortening.
@@ -443,7 +466,7 @@ namespace CosmicKitchen
             if(title>0)
             {
                 RecruitOpacity(title);
-                Text(0,mid-458+20*(1-title),720,80,points>0?"升阶点数 +"+points:"新英雄加入！",42,RecruitColors[q]);
+                Text(0,mid-458+20*(1-title),720,80,points>0?"英雄点数 +"+points:"新英雄加入！",42,RecruitColors[q]);
                 Glint(163,mid-418,45);Glint(557,mid-418,45);
                 Text(0,mid+269,720,52,status??(points>0?"已转为该英雄专属点数":"已加入英雄库"),24,Cream);
                 RecruitOpacity(1);
@@ -483,7 +506,7 @@ namespace CosmicKitchen
             for(int i=0;i<draws.Length;i++){
                 var result=draws[i];
                 var unit=result.hero.spec;
-                int q=unit.quality;
+                int q=result.grade;
                 if(result.points==0)fresh++;
                 if(q>=2)rare++;
                 float x=20+(i%5)*138,y=mid-309+(i/5)*280;

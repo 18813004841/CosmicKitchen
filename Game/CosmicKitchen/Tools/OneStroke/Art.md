@@ -1,19 +1,86 @@
 # 一笔开席 · 日夜餐厅美术
-本版用内置 imagegen 生成五张原图。界面中的中文、按钮、订单和连线由预览程序绘制。场景和图集放在同目录的 [art](./art/) 下。运行 `node bundle.cjs` 可把这些贴图连同页面打包为离线试玩文件。
+本版用内置 imagegen 生成场景和图集。店内招牌文字随物件绘制，面板文字、订单和连线由预览程序绘制。预览专用素材放在 [art](./art/) 下，餐厅物件、菜单黑板、顾客图集和订单图标与游戏共用。运行 `node bundle.cjs` 可把贴图、营业音乐和页面打包为离线试玩文件。
 
-## 夜间餐厅
+[订单爪印](../../Assets/Art/Resources/OrderPaw.png) 与 [未完成标记](../../Assets/Art/Resources/OrderPending.png) 使用 Lucide 的 PawPrint 和 CircleDashed 图标，已在 PNG 中保留 ISC 许可声明。
+
+## 餐厅大厅与排班
+
+团结引擎和离线预览共用下列内置 imagegen 生成的素材。招募和排班挂在左侧，右侧是员工宿舍和账本。营业招牌和菜单黑板保留在前景。白边表示可点击，员工不加描边。宿舍只展示已招募员工。
+
+大厅底图为 941 × 1672，入口热区使用左上角坐标。两张透明图集为 1254 × 1254，按从左到右、从上到下的顺序排列。切片坐标见 [LobbyProps.cs](../../Assets/Scripts/Restaurant/LobbyProps.cs) 和 [kitchen.js](./kitchen.js)。网页沿用原有五人名单。
+
+### [DinerLobby.png](../../Assets/Art/Resources/DinerLobby.png)
+
+底图只保留家具和装饰。六个入口各自保存为独立透明 PNG，替换时请保留原有透明边距。位置由 LobbyProps.cs 和 kitchen.css 控制，按压时只缩放图像，点击范围固定。
+
+- [招募](../../Assets/Art/Resources/DinerRecruit.png)　296 × 420
+- [排班](../../Assets/Art/Resources/DinerSchedule.png)　296 × 422
+- [员工宿舍](../../Assets/Art/Resources/DinerDorm.png)　364 × 494
+- [菜单](../../Assets/Art/Resources/DinerMenu.png)　412 × 460
+- [开门营业](../../Assets/Art/Resources/DinerOpen.png)　504 × 266
+- [账本](../../Assets/Art/Resources/DinerLedger.png)　406 × 400
+
+#### 底图修补提示词
+
+Precise inpainting, same exact 941x1672 vertical game background. Produce clean plate removing all six outlined objects and every character of text, their white outlines, shadows and glow. Remove ONLY the two white paper clipboards 招募 and 排班 from their wooden mounting board at left (keep empty brown wooden mounting board), the entire green door including its frame employee sign porthole and handle (fill behind with continuous cream wall and wooden wainscot), cash register on countertop, glowing red sign on counter front (restore sage green paneling), and foreground blackboard menu easel (complete left stool legs and tiled floor). No words, no doors, no signs, no menu. Preserve every other pixel and exact geometry, colors and proportions: lamps, huge star window, little wood shelf with plates and plant, empty board, wood countertop starts at 55.4% from top, stools, cup and plant, tiled floor. No changes to view framing or artistic style.
+
+#### 入口图集提示词
+
+Extract exactly the 6 white outlined clickable objects of this game UI as a single landscape transparent sprite sheet, 3 equal columns and 2 equal rows with clean transparent gutters, one isolated sticker sprite per cell, centered, generous space between. Keep the EXACT SAME appearance, shape, crisp white sticker outline, colors and simplified Chinese labels as original, no embellishments. Top row from left: (1) the cream paper with brass clip at top and label 招募 and red megaphone, NO wood backing; (2) similar cream paper brass clip labeled 排班 and green check marks, NO wood backing; (3) entire pale mint arched door with brass porthole, handle and overhead nameplate 员工宿舍 and cream frame, flat bottom, no cash register in front. Bottom row from left: (4) original little freestanding angled menu easel full with feet and black board reading 菜单 and food icons, (5) original wide horizontal glowing red scalloped gold trimmed sign 开门营业 with small sunrise, white outline, (6) original green brass cash register with receipt crank and 账本 label. True transparent alpha everywhere else, NO background, no surrounding room, no board shared by objects, no shadows outside sticker edges. Make each whole object fit fully in its own square cell of an invisible grid. Exactly six, no extra lettering or graphics.
+
+#### 原始合成图提示词
+
+Precise inpainting. Remove ONLY the three alien employees behind the bar from this game background, fill in the obscured bit of cream and wood wall and plain bar top naturally. The restaurant is empty of people, leave an entirely CLEAR EMPTY gap behind the counter for our own characters to be added at runtime. Preserve every other pixel including the cash register, two paper notices, staff door, menu board, illuminated red sign, all six white sticker outlines, exact Chinese words 招募 排班 员工宿舍 账本 开门营业 菜单 unchanged, space window and lighting. No new objects at all. Same tall portrait framing.
+
+### [DinerStaffA.png](../../Assets/Art/Resources/DinerStaffA.png)
+
+Luma、Yan、Jinjin、Bobo。
+
+Create one square transparent GAME CHARACTER SPRITE SHEET with exactly four separate isolated waist-up portraits on 2 columns by 2 rows regular square cell grid. Image 1 is ONLY the painterly 2.5D art direction reference. Images 2-5 are the 4 characters in order. Repaint each as a warmly lit, softly modeled high-end stylized 3D animated feature character, beautiful sculpted rounded silhouettes, expressive appealing friendly faces, larger heads and soft material details matching the three employees of image 1 exactly. All face the camera, arms relaxed at sides, happy. Preserve distinctive outfits and species. Each is a WAIST UP CUTOUT showing full head, accessories, and torso cropped along a clean flat horizontal cut at waist for placing behind a counter. No legs. No counter. No surrounding sticker outlines. No environment. No words, no panels, no borders. TRUE TRANSPARENT ALPHA. Separate with ample transparent padding on all sides of each character including between rows. No overlapping or touching. Each portrait centered precisely inside its own invisible square cell, at x=25,75 percent; y=25 and 75 percent. Equal height. TOP LEFT 1 TOP RIGHT 2 BOTTOM LEFT 3 BOTTOM RIGHT 4. (1) orange stocky fire-haired chef in dark apron and red check towel EXACTLY as middle in image 1. (2) elegant purple crescent moon alien with eyelashes, tilted mini cherry chef hat on one tip and pink cake dress. (3) turquoise cyclops angler alien with single glowing blue antenna in pink tropical shirt EXACTLY like right in image 1. (4) smiling lime green leaf gardener alien with TWO eyes on stalks and little green sprout in between, wears leafy toga with rope belt. All FOUR separated with transparent air between. No outline.
+
+### [DinerStaffB.png](../../Assets/Art/Resources/DinerStaffB.png)
+
+AuntGu、Motuan、Rongqiu、Taoyu。
+
+Create one square transparent GAME CHARACTER SPRITE SHEET with exactly four separate isolated waist-up portraits on 2 columns by 2 rows regular square cell grid. Image 1 is ONLY the painterly 2.5D art direction reference. Images 2-5 are the 4 characters in order. Repaint each as a warmly lit, softly modeled high-end stylized 3D animated feature character, beautiful sculpted rounded silhouettes, expressive appealing friendly faces, larger heads and soft material details matching the three employees of image 1 exactly. All face the camera, arms relaxed at sides, happy. Preserve distinctive outfits and species. Each is a WAIST UP CUTOUT showing full head, accessories, and torso cropped along a clean flat horizontal cut at waist for placing behind a counter. No legs. No counter. No surrounding sticker outlines. No environment. No words, no panels, no borders. TRUE TRANSPARENT ALPHA. Separate with ample transparent padding on all sides of each character including between rows. No overlapping or touching. Each portrait centered precisely inside its own invisible square cell, at x=25,75 percent; y=25 and 75 percent. Equal height. TOP LEFT 1 TOP RIGHT 2 BOTTOM LEFT 3 BOTTOM RIGHT 4. (1) blue crystal head alien mechanic with crystal crest, black vest and metal shoulder armor, yellow overalls tied around waist. (2) turquoise octopus chef wearing tall puffy white chef hat and red Chinese jacket with gold clasps, three curled tentacles per side, exactly like left character of image 1. (3) fluffy lavender four-eared rabbit with two front teeth and orange yellow horizontal striped polo. (4) coral pink long-necked bird waitress with yellow beak and 2 tall eyestalks, teal dress with white collar and apron. All FOUR separated with transparent air between. No outline.
+
+## 旧版夜间餐厅素材
 [StarlitDiner.png](./art/StarlitDiner.png)
+
+旧版夜间场景和游戏共用[餐厅物件图集](../../Assets/Art/Resources/LobbyProps.png)及[菜单黑板](../../Assets/Art/Resources/MenuBoard.png)。招募告示与宿舍路牌挂在窗边，排班表和营业结束后出现的账本收银机放在吧台上。点击吧台招牌开门营业，点击前景菜单牌查看本预览的五道菜。宿舍只展示已招募员工。
 
 Use case: stylized-concept. One full bleed VERTICAL 9:18 high resolution environment illustration for a premium cozy mobile cooking game. Paint just the game environment, NO interface, NO text. The place is Cosmic Kitchen, a charming retro-futuristic space diner at NIGHT after closing. Completely unoccupied. A single room viewed straight on from the dining area at standing eye level with perfect one point perspective, slight downward angle so we see table tops. Focus on a delightful actual restaurant. Art directed like a stunning polished modern casual game key visual, lavishly hand-painted 2.5D, BIG softly rounded forms, clean confident edges, clear readable silhouettes, lustrous enameled surfaces, layered bounced light, appetizing, cozy, uncluttered.
 The top third is a gorgeous huge panoramic curved rectangular spaceship window with a chunky deep teal and brass frame, through it a vast rich midnight cobalt sky, distant nebula wisps, little twinkling stars, a large peach-and-coral ringed planet slightly LEFT of center and a tiny moon far right. From the curved mint ceiling hang a few gorgeous glowing amber star-shaped lamps on brass cords at varied heights, leafy citrus vines and little oranges spilling in from upper corners. Below the window is the cozy open kitchen: a few neat shelves of plates, copper pans, spice jars, amber oven and a cute little cream espresso machine distributed towards either side. In the middle a beautiful long glossy ivory countertop with a small silver serving cloche, a gold service bell, little stools. IMPORTANT layout: the exact geometric CENTER of the image, at 50% height, is the calm uncluttered deep turquoise, gold-rimmed enameled fascia of the counter. NO logo here. Three plush jade round stools with curved golden legs line the bar below at 58 percent height. 
 The entire bottom 40% of the image shows a welcoming seating area with TWO charming round cream cafe tables partially framing an open center aisle with a small golden inlaid compass star on polished blue floor tiles. Rounded plush coral red retro booth seating curves around the tables. Each table has a lit tiny star globe lamp, neat folded napkin and simple place setting. Warm light pools, contact shadows, indigo reflections on the tiled floor. Lush glossy potted citrus saplings tucked at the sides and soft foreground leaves create depth. A balance of saturated turquoise/teal, velvet night blues, coral accents and golden honey light. No characters, no people, no letters, no labels, no writing, no UI, no icons, no banner, no watermark, no overlaid button, no multi-floor buildings, no cutaway view, no empty border, no photograph. Fill the tall canvas edge to edge. Beautiful and magical even at phone size.
+
+## 餐厅物件原图提示词
+
+两张 PNG 都用内置 imagegen 生成，保留透明通道。旧版游戏通过 `LobbyProps.cs` 按图集像素切片，网页预览在 `kitchen.css` 中使用相同的裁切范围。
+
+### LobbyProps.png
+
+Use case: stylized-concept.
+Create a professional production-ready transparent SPRITE SHEET for Cosmic Kitchen, a cozy interstellar restaurant mobile game. Landscape 1536x1024. Exactly SIX different physical pieces of diner furniture / interactive props on transparent background, arranged in a precise 3-column 2-row grid of invisible square cells with ample transparent gutters. Each object centered in its own cell and surrounded by at least 6 percent clear padding on each side. No touching or overlap. No grid lines, no backgrounds, no floor, no scene, no people, no external drop shadows or sticker outline. Front elevation camera with slight view of tops of tabletop props. Match each other in scale of details, light from upper left, plump rounded hand painted 2.5D casual game art, warm polished honey wood, gorgeous glossy mint teal enamel and golden brass, creamy ivory, coral red accents, soft specular edges, soft dark brown rim, subtle ambient occlusion, strong clean easy-to-read silhouettes. Each prop includes its own big physical signwriting in Chinese. The Chinese labels specified below must be EXACTLY correct, large very legible chunky hand-painted Simplified Chinese, high contrast and the main focus on the objects themselves. Never put text outside the object. No other words, no English, no price numbers.
+Top row from left to right:
+1. A standing wooden A-frame sidewalk restaurant menu easel. Rich golden honey wood legs and frame, dark bottle green blackboard. Written large in cream chalk across the top "菜单". Below are three charming little colorful chalk drawings of burger, pizza and bowl of noodles with 3 pairs of simple chalk strokes as entries, a little coral-and-cream striped awning and small stars. Front-facing with slight perspective showing the right rear leg.
+2. A charming help wanted notice hanging from a single brass wall hook. Warm cream sheet of paper clipped to a rich walnut noticeboard, two golden pushpins on corners, painted HUGE red Chinese heading "招募" above a friendly drawing of a little bullhorn with action marks, little torn paper strips fringe below. Very bold and simple.
+3. A wide horizontal polished indigo enamel wayfinding sign with thick rounded brass edging, pointing right, hanging by two short brass chains attached to mounting studs. A tiny crescent moon and charming miniature bed motif on top. Across its center in one line large high contrast pale yellow lettering "员工宿舍".
+Bottom row from left to right:
+4. A tabletop duty roster, angled clipboard in a small teal desk stand, with a big puffy white chef's hat perched over the corner, an orange pencil on right, a couple mint ticks on a cream paper timesheet. Large lettering "排班" on the front, very legible.
+5. An exquisite wide retro diner OPEN sign, ratio 2.4:1, meant to hang by two brass rings at its top edge. Beautiful glowing warm coral red enamel, double gold trim, a row of little round yellow marquee lights around the edge, a smiling rising golden sun emblem peeking over the top edge in the middle. HUGE very legible light cream Chinese letters "开门营业" along its center.
+6. A cute glossy vintage mint green countertop cash register with golden brass keys, a scroll of cream receipt paper sticking out, little gold coins beside it. A large dark display panel on its front reads "账本" in very large light yellow letters.
+This is a crisp clean game art spritesheet on pure transparent alpha. Keep every object completely inside its own cell, no cropping. All six props distinctly different.
+
+### MenuBoard.png
+
+Use case: stylized-concept. Make a single very clean tall portrait GAME ART PROP on fully transparent alpha. A close-up of the beautifully crafted blank blackboard from the cozy Cosmic Kitchen sidewalk restaurant menu easel, but with NO LEGS. Orthographic straight on, ZERO perspective, clean symmetrical rectangle, tall vertical 2:3 aspect, perfectly axis-aligned, edge to edge with tiny 2% safe margins. Just the physical board. A warm polished honey wood frame with bevel, slim golden brass inner lip and gold dome screw in each corner. Top edge covered by a very short glossy scalloped red and cream striped canvas awning across the full width, no more than 9% of the height. Cozy, high-end, hand painted soft rounded 2.5D casual game art with specular highlights, light from upper left. ENTIRE CENTER MUST BE COMPLETELY BLANK, very dark, desaturated bottle green matte chalkboard surface with an extremely subtle rubbed chalk texture. The wood frame is NARROW (4% of the board width each side), straight vertical sides. 92% of the width of the image is the usable dark green writing surface from below the awning until the narrow wooden foot trim. At the bottom a thin wood lip extending across the width, a couple of tiny pieces of pink and cream chalk sitting on this little ledge on the right. Nothing else. No food, NO lettering, no graphics on the chalk surface. NO text, NO characters, NO writing, NO decorative drawings, NO icons, NO lettering anywhere. NO easel legs. NO background, NO environment, NO wall. Just one empty rectangular menu board as large as possible on the transparent canvas, no surrounding elements.
 
 ## 日间餐厅
 [SunlitDiner.png](./art/SunlitDiner.png) 使用夜间餐厅原图作为编辑底图。
 
 Use case: lighting-weather. Image 1 is the edit target, our game's nighttime background. Create its bright daytime counterpart in EXACTLY the same aspect ratio, preserve every object's position, framing and character of illustration. Turn the night into glorious sunny midmorning light. Keep all layout intact, but the panorama of space outside the main window is a luminous light azure blue with small puffy peach clouds on the distant horizon, tiny stars and the same floating ringed planet. The star-shaped pendant lamps are still there but not lit. Golden sunbeams from the upper left run over the citrus trees, counter and tabletops. The teal panels are bright tropical turquoise enamel, metallic trims in warm gold. The tiled floor is a luminous friendly warm light cream and apricot color, strong reflected light. The kitchen walls are warm ivory with pictorial bright mint aqua accents. High-end 2.5D polished casual game, sunny and colorful, well defined silhouettes, avoid blown highlights. No UI, no text, no characters. Maintain original vertical portrait image composition.
 
-## 食材、菜品与夜间按钮
+## 食材、菜品与账本图标
 [DinerIcons.png](./art/DinerIcons.png) 为 4 × 4 透明图集。
 
 Use case: stylized-concept. A polished square 4-by-4 game ASSET SPRITE SHEET on a fully transparent background. 16 separate UI icons, illustrated in the same premium, luscious 2.5D cartoon game style for a whimsical interstellar diner game. Each sprite fills about 76% of its invisible square cell, centered precisely horizontally AND vertically, equally-spaced rows and columns, identical scale, generous transparent padding around all sides. No outer padding beyond the individual cells. No card backgrounds, no tile outlines, no text, no lettering, no numerals, NO shadows cast on the background. Each icon stands alone.
@@ -24,7 +91,7 @@ ROW 4: (1) a round red soup pot of tomato potato soup with two yellow crescent p
 Exceptional tactile toy-like materials, luxurious hand-painted highlights, soft lower-right occlusion and upper-left light, plump and chunky forms, a delicate darker local color rim, warm saturated colors. Pristine silhouettes easy to read at 48 pixels. The ingredients in first 2 rows are just food with no bowls, NO PLATES. Sharp, commercial grade, bright and cheerful. The four by four grid is invisible, no lines. All backgrounds transparent.
 
 ## 顾客头像和太阳
-[Guests.png](./art/Guests.png) 为 3 × 2 透明图集。按顺序使用以下项目原图。
+[DayGuests.png](../../Assets/Art/Resources/DayGuests.png) 为 3 × 2 透明图集。按顺序使用以下项目原图。
 
 - [Guest_Luma](../../Assets/Art/Resources/Restaurant/Guests/Guest_Luma/South.png)
 - [Guest_Bobo](../../Assets/Art/Resources/Restaurant/Guests/Guest_Bobo/South.png)

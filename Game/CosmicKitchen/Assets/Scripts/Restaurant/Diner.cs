@@ -20,6 +20,7 @@ namespace CosmicKitchen
     {
         public string id, label, icon, firstBoss;
         public int salePrice, cookSeconds, orderChance, experience, unlockPrice, requiredLevel;
+        public int daySalePrice, dayUnlockPrice;
         public bool startsUnlocked;
         public Portion[] ingredients;
         [NonSerialized] public int cost;

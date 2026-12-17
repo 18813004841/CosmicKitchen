@@ -18,7 +18,7 @@ namespace CosmicKitchen
         RestaurantFloor currentFloor;
         RestaurantPanel ui;
         Sprite round,white;
-        Texture2D mask;
+        Texture2D mask, orderDivider;
         readonly Dictionary<string,Sprite> dishes=new Dictionary<string,Sprite>();
         CanvasGroup hudGroup;
         SpriteRenderer floorExtension;
@@ -59,6 +59,11 @@ namespace CosmicKitchen
             mask.Apply(false,true);
             round=Sprite.Create(mask,new Rect(0,0,66,66),Vector2.one*.5f,100,0,SpriteMeshType.FullRect,new Vector4(32,32,32,32));
             white=Sprite.Create(mask,new Rect(32,32,2,2),Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
+            // Repeat one dash and gap across each row instead of allocating dozens of Image widgets.
+            orderDivider=new Texture2D(2,1,TextureFormat.RGBA32,false)
+                {wrapMode=TextureWrapMode.Repeat,filterMode=FilterMode.Point};
+            orderDivider.SetPixels(new[]{Hex(0xe1be8a),Color.clear});
+            orderDivider.Apply(false,true);
         }
         void OnDestroy()
         {
@@ -75,6 +80,8 @@ namespace CosmicKitchen
             if(round)Destroy(round);
             if(white)Destroy(white);
             if(mask)Destroy(mask);
+            if(orderDivider)Destroy(orderDivider);
+            foreach(var sprite in lobbySprites)if(sprite)Destroy(sprite);
         }
         Texture2D Texture(string name)
         {
@@ -136,7 +143,8 @@ namespace CosmicKitchen
                 ShowFloor(1,0,fullHeight,true,-topInset);
                 DrawDetailRoom(fullHeight,-topInset);
                 RoomAmbience(1);
-                if(service==null)ShowDayCrew(new BarLayout(fullHeight,false));
+                if(lobbyObjects.activeSelf!=(service==null))lobbyObjects.SetActive(service==null);
+                if(service==null) PlaceLobbyProps();
                 staffManager.Finish(game);
                 FinishStarStaff();
                 DrawDayGame();
