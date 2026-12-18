@@ -328,7 +328,7 @@ namespace CosmicKitchen
             RecruitOpacity(1);
             float hint=RevealEase((zoomTime-.23f)/.15f)*remaining;
             if(hint>0)Text(0,height*.5f+target*DetailCardAspect*.5f-2,720,44,
-                "轻触任意位置收起",21,Tint(.91f,.94f,1,.86f*hint));
+                banner?"轻触卡面中央收起":"轻触任意位置收起",21,Tint(.91f,.94f,1,.86f*hint));
             HitBox(0,0,720,height,CloseCardZoom);
         }
 

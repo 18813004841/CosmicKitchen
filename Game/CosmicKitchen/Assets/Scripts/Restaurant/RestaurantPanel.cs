@@ -114,9 +114,10 @@ namespace CosmicKitchen
             c.a*=cardOpacity;item.color=c;
             item.text=value;
         }
-        public void Picture(Texture tex,Rect uv,float x,float y,float w,float h,bool shadow=false,bool clipToSafeArea=true)
+        public void Picture(Texture tex,Rect uv,float x,float y,float w,float h,bool shadow=false,bool clipToSafeArea=true,float angle=0)
         {
             var item=images.Take(transform,"Artwork",order++,x,y,w,h);
+            item.rectTransform.localRotation=angle==0?Quaternion.identity:Quaternion.Euler(0,0,angle);
             // A pooled battle backdrop may become a regular icon on the next page.
             if(item.maskable!=clipToSafeArea){
                 item.maskable=clipToSafeArea;

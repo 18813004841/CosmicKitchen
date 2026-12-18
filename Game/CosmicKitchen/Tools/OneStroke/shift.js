@@ -1,20 +1,26 @@
 class Shift {
     static penaltyPercent = 20;
 
-    constructor({ equipment = [], day = 1, recipes, crew = [], balance = 300, rng = Math.random }) {
+    constructor({ day = 1, recipes, crew = [], balance = 300, rng = Math.random, visitorRoll = Math.random }) {
         this.recipes = recipes;
         this.rng = rng;
         this.balance = balance;
         this.seconds = 120;
         this.day = day;
-        this.gear = Array.from({length:8},(_,i)=>equipment[i] || 0);
-        this.robot = this.gear[6] ? 35 - this.gear[6]*5 : Infinity;
-        this.cups = this.drinks = this.hints = this.misses = this.diagonalAttempts = 0;
         this.fiveAt = -1;
         this.sixDealt = false;
-        this.festival = day < 3 ? 0 : 1 + Math.floor(rng() * (this.gear[1] ? 3 : 2));
-        this.energy = this.fever = this.brewing = 0;
-        if (this.automatic) this.brew();
+        const count = 1 + Math.floor(visitorRoll()*3), span = 120/count;
+        this.visitTimes = Array.from({length:count}, (_,i)=>span*i+13+visitorRoll()*(span-25));
+        this.visits = 0;
+        this.thief = null;
+        this.filled = false;
+        this.cancelHold();
+        this.fries = 0;
+        this.fryerPortions = 0;
+        this.fryTime = -1;
+        this.sales = [];
+        this.cash = [];
+        this.counter = null;
         this.promotionEarned = this.earned = this.served = this.lost = this.penalty = 0;
         this.ended = false;
         this.nextId = 1;
@@ -31,34 +37,154 @@ class Shift {
         ];
     }
 
-    get automatic() { return this.gear[1] >= 4; }
-    get ready() { return this.cups > 0; }
-    get capacity() { return this.gear[1] >= 3 ? 2 : 1; }
-    get duration() { return this.gear[5] >= 2 ? 13 : 10; }
-    get multiplier() { return this.gear[5] >= 3 ? 2.5 : 2; }
-    get unlimited() { return this.gear[4] >= 4 || (this.fever && this.gear[5] >= 5); }
-    wild(size) {
-        const id = this.queue[0].id;
-        return (this.gear[3] && (id-1) % (6-this.gear[3]) === 0) || (this.fever && this.gear[5] >= 4)
-            ? (id*7+1) % (size*size) : -1;
+    // The fryer belongs to the shift. A served portion belongs to one guest.
+    static cutTime = 2;
+    static readyTime = Shift.cutTime + 6;
+    static capacity = 5;
+    static batchSize = 3;
+    startFrying() {
+        if (this.ended || this.fryTime >= 0) return false;
+        this.fryerPortions = Shift.batchSize;
+        this.fryTime = 0;
+        return true;
+    }
+    takeFries() {
+        if (this.ended || this.fryTime < Shift.readyTime || this.fries >= Shift.capacity) return false;
+        this.fries++;
+        this.fryerPortions--;
+        if (!this.fryerPortions) this.fryTime = -1;
+        return true;
+    }
+    serveFries() {
+        const guest = this.queue[0];
+        if (this.ended || !this.fries || !guest?.fries || guest.gotFries) return false;
+        guest.gotFries = true;
+        this.fries--;
+        return true;
     }
 
-    brew() {
-        if (this.ended || !this.gear[1] || this.cups >= this.capacity || this.brewing) return false;
-        this.brewing = this.gear[1] >= 2 ? 3 : 5;
+    cancelHold() {
+        this.task = null;
+        this.progress = 0;
+    }
+
+    hold(task, dt, events = []) {
+        const c = this.counter, guest = this.queue[0];
+        if (this.ended || !Number.isFinite(dt) || dt < 0) return false;
+        if (task === "pour") {
+            if (this.filled) return false;
+        } else if (task !== "pack" || !c || (guest.drink && !this.filled) ||
+                   (guest.fries && !guest.gotFries)) return false;
+        if (this.task !== task) { this.cancelHold(); this.task = task; }
+        const duration = task === "pack" ? 1.6 : this.day >= 7 ? .55 : .75;
+        this.progress += dt / duration;
+        if (this.progress < .99999) return false;
+        this.cancelHold();
+        if (task === "pour") {
+            this.filled = true;
+        } else {
+            if (guest.drink) this.filled = false;
+            const sale={food:guest.basePrice,promo:guest.price-guest.basePrice};
+            for(const piece of Shift.change(c.price)) {
+                this.cash.push(piece);
+                this.sales.push(sale);
+            }
+            this.served++;
+            this.counter = null;
+            events.push({type:"paid",guest,payment:c.price});
+            this.replace(guest);
+        }
         return true;
+    }
+
+    static change(amount) {
+        const pieces = [];
+        for (const value of [100,10,5,1]) {
+            while (amount >= value) { pieces.push(value); amount -= value; }
+        }
+        return pieces;
+    }
+
+    dismissThief() {
+        if (!this.thief || this.thief.fleeing || this.ended) return false;
+        this.thief.fleeing = true;
+        return true;
+    }
+
+    moveThief(dt, landedX) {
+        if (this.ended || dt <= 0) return null;
+        const now = 120 - this.seconds;
+        while (this.visits < this.visitTimes.length && now >= this.visitTimes[this.visits]) {
+            this.thief = {x:this.visits%2 ? 760 : -40, fleeing:false};
+            this.visits++;
+        }
+        const thief = this.thief;
+        if (!thief) return null;
+        const age = now - this.visitTimes[this.visits-1];
+        if (age >= 6) thief.fleeing = true;
+        let target = -1, best = 0, goal = this.visits%2 ? 760 : -40;
+        if (thief.fleeing) goal = thief.x < 360 ? -48 : 768;
+        else for (let i=0; i<this.cash.length; i++) {
+            if (this.cash[i] <= best) continue;
+            const x = landedX(i);
+            if (x < 0) continue;
+            best = this.cash[i];
+            target = i;
+            goal = x;
+        }
+        const distance = goal - thief.x;
+        if (distance) thief.left = distance < 0;
+        const travel = Math.min(dt, age) * (thief.fleeing ? 530 : 146);
+        thief.x += Math.sign(distance) * Math.min(Math.abs(distance),travel);
+        if (Math.abs(thief.x-goal) > .1) return null;
+        if (target < 0) this.thief = null;
+        else if (age >= 1.8) {
+            this.cash[target] = 0;
+            thief.fleeing = true;
+            return {target,value:best};
+        }
+        return null;
+    }
+
+    pickCoin(i) {
+        if (!Number.isInteger(i) || !this.cash[i]) return [];
+        const value = this.cash[i];
+        this.cash[i] = 0;
+        this.balance += value;
+        this.earned += value;
+        const sale=this.sales[i], food=Math.min(value,sale.food);
+        const promo=Math.min(value-food,sale.promo);
+        sale.food-=food;
+        sale.promo-=promo;
+        this.promotionEarned+=promo;
+        return [{type:"pickup",value,i}];
+    }
+
+    close(events) {
+        this.cash.length=this.sales.length=0;
+        this.ended = true;
+        this.thief = null;
+        this.fries = 0;
+        this.fryerPortions = 0;
+        this.fryTime = -1;
+        this.filled = false;
+        this.cancelHold();
+        this.counter = null;
+        this.queue.length = 0;
+        events.push({type:"end"});
     }
 
     prioritize(guest) {
         const index = this.queue.indexOf(guest);
-        if (this.ended || this.day < 3 || index < 1) return false;
+        if (this.counter || !this.seconds || this.day < 3 || index < 1) return false;
         this.queue.unshift(...this.queue.splice(index, 1));
         return true;
     }
 
     quote(guest) {
-        const drink = this.ready ? Math.round(guest.basePrice * (this.gear[1]>=5 ? 35 : 20) / 100) * (this.festival === 3 ? 2 : 1) : 0;
-        return Math.floor((guest.price + guest.tip + drink) * (this.fever ? this.multiplier : 1));
+        if (this.counter && guest===this.queue[0]) return this.counter.price;
+        const drink = guest.drink && this.day >= 4 ? Math.round(guest.basePrice / 5) : 0;
+        return Math.floor((guest.price + guest.tip + drink));
     }
 
     get netEarned() { return this.earned - this.penalty; }
@@ -113,10 +239,12 @@ class Shift {
     guest(face, orders, patience) {
         const vip = this.day >= 5 && this.nextId % 6 === 2;
         const regular = this.day >= 3 && this.nextId % 6 === 3;
-        patience += (vip ? -12 : regular ? 20 : 0) + (this.festival === 1 ? 6 : 0);
+        patience += (vip ? -12 : regular ? 20 : 0);
         const total = (vip ? 3 : 1) * orders.reduce((sum, i) => sum + this.recipes[i].price, 0);
         return {
-            id: this.nextId++, face, vip, regular, tip: 0, diagonals:0, orders, done: orders.map(() => false),
+            fries: this.nextId === 1 || this.nextId % 3 === 0, gotFries: false,
+            drink: this.nextId === 1 || (this.nextId > 2 && (face + this.nextId + this.day) % 2 === 0),
+            id: this.nextId++, face, vip, regular, tip: 0, orders, done: orders.map(() => false),
             remaining: patience, patience, soothed: false,
             basePrice: total, price: Math.round(total * (100 + this.promo) / 100)
         };
@@ -140,27 +268,19 @@ class Shift {
         const events = [];
         // Advance to one deadline at a time so new arrivals only wait from their arrival.
         const epsilon = 1e-8;
-        while (!this.ended && deltaSeconds > 0) {
-            const frozen = this.fever > 0;
-            const step = Math.min(deltaSeconds, this.seconds, this.robot || Infinity,
-                this.brewing ? this.brewing / (frozen ? 2 : 1) : Infinity, this.fever || Math.min(...this.queue.map(g => g.remaining)));
-            this.robot = Math.max(0, this.robot - step);
-            this.fever = Math.max(0, this.fever - step);
-            if (this.brewing) {
-                this.brewing = Math.max(0, this.brewing - step * (frozen ? 2 : 1));
-                if (!this.brewing) { this.cups++; if (this.automatic) this.brew(); }
-            }
+        while (!this.ended && this.seconds > 0 && deltaSeconds > 0) {
+            const waiting = this.counter ? this.queue.slice(1) : this.queue;
+            const step = Math.min(deltaSeconds, this.seconds, Math.min(...waiting.map(g=>g.remaining)));
             deltaSeconds -= step;
+            if (this.fryTime >= 0) this.fryTime = Math.min(Shift.readyTime, this.fryTime + step);
             this.seconds -= step;
             this.assistLeft = this.assistLeft <= step + epsilon ? 0 : this.assistLeft - step;
-            if (!frozen) for (const guest of this.queue) guest.remaining -= step;
+            for (const guest of waiting) guest.remaining -= step;
 
             // Closing takes precedence over patience expiring on the same frame.
             if (this.seconds <= epsilon) {
                 this.seconds = 0;
-                this.ended = true;
-                this.queue.length = 0;
-                events.push({ type: "end" });
+                this.close(events);
                 break;
             }
             for (const guest of this.queue.filter(g => g.remaining <= epsilon)) {
@@ -178,54 +298,30 @@ class Shift {
                     events.push({ type: "leave", guest, fee });
                 }
             }
-            if (this.robot <= epsilon) {
-                const waiting = this.queue.find((g,i) => i && g.orders.length === 1);
-                if (waiting) {
-                    waiting.done[0] = true;
-                    events.push(this.checkout(waiting));
-                    this.robot = 35 - this.gear[6]*5;
-                }
-            }
         }
         return events;
     }
 
     serve(slot, gesture = {}, automatic = false) {
         const guest = this.queue[0];
-        if (this.ended || !Number.isInteger(slot) || guest.done[slot] !== false) return [];
+        if (!this.seconds || !Number.isInteger(slot) || guest.done[slot] !== false) return [];
         guest.done[slot] = true;
         if (!automatic && this.day >= 2) {
             if (gesture.owner !== guest) Object.assign(gesture, {owner:guest, count:0, value:0});
             gesture.value += this.recipes[guest.orders[slot]].price;
             const count = ++gesture.count;
             if (count >= 2) guest.tip = Math.round(gesture.value * (count === 3 ? .6 : .25));
-            if (!this.fever) {
-                this.energy += [0,5,25,25][count] * (this.festival === 2 ? 2 : 1) * (this.gear[5] ? 1.2 : 1);
-                if (this.energy >= 100) { this.energy = 0; this.fever = this.duration; }
-            }
         }
         const events = [{ type: "dish", guest, slot }];
-        if (guest.done.every(Boolean)) events.push(this.checkout(guest));
+        if (guest.done.every(Boolean)) {
+            this.counter = {price:this.quote(guest),pack:false};
+            events.push({type:"counter",guest});
+        }
         return events;
     }
 
-    checkout(guest) {
-        this.served++;
-        const payment = this.quote(guest);
-        this.balance += payment;
-        this.earned += payment;
-        if (this.ready) {
-            this.drinks++;
-            this.cups--;
-            if (this.automatic) this.brew();
-        }
-        this.promotionEarned += guest.price - guest.basePrice;
-        this.replace(guest);
-        return {type:"paid",guest,payment};
-    }
-
     assist() {
-        if (this.ended || this.assistLeft > 0) return [];
+        if (!this.seconds || this.counter || this.assistLeft > 0) return [];
         this.assistLeft = this.assistCooldown;
         return this.serve(this.queue[0].done.indexOf(false), {}, true);
     }

@@ -21,7 +21,11 @@ namespace CosmicKitchen
             service = new DayService(game, ServiceDay, servingSkills,
                 daySmoke ? new System.Random(246) : new System.Random());
             service.flightDuration = SkillFlight;
-            wishReady = false;
+            drops.Clear();
+            receipts.Clear();
+            cashClock = noticeUntil = 0;
+            trayFlight = serveFlight = -1;
+            if (service.day == 1) CounterNotice("点土豆自动切炸，炸好点锅装盘");
             servicePaused = false;
             paymentTime = departureTime = 0;
             ResetRecipe();
@@ -29,15 +33,20 @@ namespace CosmicKitchen
 
         void ResetRecipe()
         {
-            CancelServiceStroke();
+            bool sweeping = counterTask < 0 && service.Collecting;
+            if (counterTask != DayService.Pour) CancelServiceStroke();
+            if (sweeping) counterTask = -1;
             showRoute = false;
             questionTime = 0;
-            recipeSlot = FirstGuest == null ? 0 : Array.IndexOf(FirstGuest.done, false);
+            recipeSlot = FirstGuest == null ? 0 : Math.Max(0, Array.IndexOf(FirstGuest.done, false));
         }
 
         void AdvanceService(float dt)
         {
             if (service == null || servicePaused) return;
+            cashClock += dt;
+            for(int i=receipts.Count-1;i>=0;i--)
+                if(cashClock-receipts[i].start>.42f) receipts.RemoveAt(i);
             if (service.Ended)
             {
                 reportTime = Math.Min(ReportDuration, reportTime + dt);
@@ -48,8 +57,18 @@ namespace CosmicKitchen
             paymentTime = Math.Max(0, paymentTime - dt);
             departureTime = Math.Max(0, departureTime - dt);
             int assists = service.assists, previous = service.earned;
-            int lost = service.lost, fees = service.penalty, robots = service.robotSales;
+            int lost = service.lost, fees = service.penalty;
+            if (counterTask > 0 && service.Hold(counterTask, Math.Min(dt,service.left)))
+            {
+                if (counterTask == DayService.Pack) ScatterCash();
+                Sound(counterTask == DayService.Pack ? 2 : 1);
+                counterTask = 0;
+            }
+            bool frying = service.FryTime >= 0 && service.FryTime < DayService.ReadyTime;
             service.Tick(dt, strokeGuest);
+            int stolen = service.MoveThief(dt, LandedX);
+            if (stolen > 0) CounterNotice("小偷偷走了 " + stolen + " 金币");
+            if (frying && service.FryTime >= DayService.ReadyTime && !service.Ended) Sound(2);
             bool warn = false, healed = false;
             foreach (var guest in service.queue)
             {
@@ -67,12 +86,7 @@ namespace CosmicKitchen
             if (healed) Sound(6);
             if (service.Ended)
             {
-                SaveDayReport(service);
-                // Ignore the release of a press that began on a now-recycled board control.
-                if (pressed) dragged = true;
-                ResetRecipe();
-                Sound(3);
-                Save();
+                FinishShift();
                 return;
             }
             if (service.lost != lost)
@@ -83,25 +97,16 @@ namespace CosmicKitchen
                 if (departureFee > 0 && service.earned == previous) Save();
             }
             if (service.assists != assists) AfterServing(previous);
-            else
-            {
-                if (before != FirstGuest) ResetRecipe();
-                if (robots != service.robotSales) { Sound(2); Save(); }
-            }
-            CheckWish();
+            else if (before != FirstGuest) ResetRecipe();
         }
 
-        bool wishReady;
-        void CheckWish()
+        void FinishShift()
         {
-            if(game.wishId==0 || service.Ended) return;
-            bool reached = game.coins >= game.GearCost(game.wishId-1);
-            if(reached && !wishReady)
-            {
-                service.flash = "心愿达成 · 打烊可买";
-                service.flashUntil = service.left - 3;
-            }
-            wishReady = reached;
+            SaveDayReport(service);
+            if (pressed) dragged = true;
+            ResetRecipe();
+            Sound(3);
+            Save();
         }
 
         void AfterServing(int previous)
@@ -110,7 +115,6 @@ namespace CosmicKitchen
             if (service.earned == previous) { Sound(1); return; }
             payment = service.earned - previous;
             paymentTime = 1.05f;
-            CheckWish();
             Sound(2);
             Save();
         }
@@ -132,6 +136,8 @@ namespace CosmicKitchen
 
         void CancelServiceStroke()
         {
+            counterTask = 0;
+            service?.CancelHold();
             stroke.Clear();
             strokeGuest = 0;
             missedCell = false;
@@ -181,16 +187,195 @@ namespace CosmicKitchen
         {
             float pitch = DayPitch;
             int col = Mathf.RoundToInt((x - CellX(0)) / pitch);
-            int row = Mathf.RoundToInt((y - CellY(0)) / pitch);
+            int row = Mathf.RoundToInt((y - CellY(0)) / RowPitch);
             if (col < 0 || col >= service.GridSize || row < 0 || row >= service.GridSize) return -1;
             int cell = row * service.GridSize + col;
-            float dx = x - CellX(cell), dy = y - CellY(cell);
-            return dx * dx + dy * dy <= pitch * pitch * (game.Gear(2)>0 ? .32f : .196f) ? cell : -1;
+            float dx = x - CellX(cell), dy = (y - CellY(cell)) * pitch / RowPitch;
+            return dx * dx + dy * dy <= pitch * pitch * .196f ? cell : -1;
+        }
+
+        int counterTask;
+        struct Drop
+        {
+            public float x, offset, start;
+        }
+        struct Receipt
+        {
+            public Vector2 origin;
+            public int value;
+            public float start;
+        }
+        readonly List<Receipt> receipts = new List<Receipt>();
+        readonly List<Drop> drops = new List<Drop>();
+        readonly System.Random scatter = new System.Random();
+        float cashClock;
+        Vector2 previousSweep;
+        float CounterScale => 1.1f - .1f * CompactDay;
+        float CounterTop => SkillsTop - 116 * CounterScale - 14;
+        float trayFlight, serveFlight;
+        string counterNotice;
+        float noticeUntil;
+        Vector2 CounterPoint(float x, float y) => new Vector2((x-360)/CounterScale+300,(y-CounterTop)/CounterScale);
+        const int TrayTap=3, FryerTap=4, PotatoTap=5;
+        static int CounterTarget(Vector2 p)
+        {
+            if (p.y < 0 || p.y > 116 || p.x < 0 || p.x > 600) return 0;
+            if (p.x < 118) return DayService.Pack;
+            if (p.x < 235) return DayService.Pour;
+            if (p.x < 377) return TrayTap;
+            return p.x < 516 ? FryerTap : PotatoTap;
+        }
+
+        void CounterNotice(string message)
+        {
+            counterNotice = message;
+            noticeUntil = cashClock + 1.35f;
+        }
+
+        void TapFries(int task)
+        {
+            if (task == PotatoTap)
+            {
+                if (!service.StartFrying())
+                {
+                    CounterNotice(service.FryTime >= DayService.ReadyTime ? "点击炸锅取出薯条" : "薯条制作中");
+                    return;
+                }
+            }
+            else if (task == FryerTap)
+            {
+                if (!service.TakeFries())
+                {
+                    CounterNotice(service.FryTime < 0 ? "先点土豆切条" :
+                        service.FryTime < DayService.ReadyTime ? "还在油炸" : "托盘已满");
+                    return;
+                }
+                trayFlight = cashClock;
+            }
+            else
+            {
+                if (!service.ServeFries())
+                {
+                    CounterNotice(FirstGuest?.fries != true ? "顾客没有点薯条" : FirstGuest.gotFries ?
+                        "已送出薯条" : service.FryTime < 0 ? "先点土豆切条" :
+                        service.FryTime >= DayService.ReadyTime ? "点击炸锅取出薯条" : "还在油炸");
+                    return;
+                }
+                serveFlight = cashClock;
+            }
+            noticeUntil = 0;
+            Sound(1);
+        }
+
+        void ScatterCash()
+        {
+            int first = drops.Count;
+            for (int i=first; i<service.CoinCount; i++)
+            {
+                float margin = service.CoinValue(i)==100 ? 42 : 23;
+                var drop = new Drop { start=cashClock+Mathf.Min(.24f,(i-first)*.032f) };
+                float best = float.NegativeInfinity;
+                for (int n=0;n<28;n++)
+                {
+                    float x = margin+(float)scatter.NextDouble()*(OrderWidth-2*margin);
+                    float clearance = OrderWidth;
+                    for (int j=0;j<i;j++)
+                    {
+                        int value=service.CoinValue(j);
+                        if(value==0) continue;
+                        clearance=Mathf.Min(clearance,Mathf.Abs(x-drops[j].x*OrderWidth)-margin-(value==100?42:23));
+                    }
+                    if(clearance>best) { best=clearance; drop.x=x/OrderWidth; }
+                    if(best>=0) break;
+                }
+                drop.offset=(float)scatter.NextDouble()*56-28;
+                drops.Add(drop);
+            }
+        }
+
+        float LandedX(int i) => i < drops.Count && cashClock >= drops[i].start+.62f
+            ? OrderInset + drops[i].x*OrderWidth : -1;
+
+        Vector2 CashPoint(int i)
+        {
+            var drop = drops[i];
+            float t = Mathf.Clamp01((cashClock-drop.start)/.62f);
+            float u = Mathf.Min(1,t/.74f);
+            var target = new Vector2(OrderInset+drop.x*OrderWidth,RecipeTop+drop.offset);
+            float x = Mathf.Lerp(GuestCenter(0),target.x,u);
+            float y = Mathf.Lerp(PatienceTop-29,target.y,u*u) - 76*4*u*(1-u);
+            return new Vector2(x,y-19*Mathf.Sin(Mathf.PI*Mathf.Max(0,t-.74f)/.26f));
+        }
+
+        float PickupRadius(int i) => service.CoinValue(i)==100 ? 59 : 39;
+        bool OnCash(float x,float y)
+        {
+            for(int i=0;i<drops.Count;i++)
+                if(service.CoinValue(i)>0 && cashClock>=drops[i].start &&
+                    (CashPoint(i)-new Vector2(x,y)).magnitude<=PickupRadius(i)) return true;
+            return false;
+        }
+
+        // Segment distance catches fast swipes even if the finger skips a coin between frames.
+        void SweepCash(Vector2 p)
+        {
+            Vector2 delta = p-previousSweep;
+            int gain = 0;
+            for(int i=0; i<drops.Count && service.Collecting; i++)
+            {
+                if (service.CoinValue(i)==0 || cashClock<drops[i].start) continue;
+                Vector2 v = CashPoint(i)-previousSweep;
+                float t = Mathf.Clamp01(Vector2.Dot(v,delta)/Mathf.Max(.001f,delta.sqrMagnitude));
+                if ((v-delta*t).sqrMagnitude > PickupRadius(i)*PickupRadius(i)) continue;
+                int value = service.CoinValue(i);
+                if(service.PickCoin(i))
+                {
+                    receipts.Add(new Receipt { origin=CashPoint(i), value=value, start=cashClock });
+                    gain += value;
+                }
+            }
+            previousSweep = p;
+            if (gain>0)
+            {
+                payment = gain;
+                paymentTime = .55f;
+                Sound(2);
+                Save();
+            }
+            if(service.Ended) FinishShift();
+            else if (!service.Collecting && counterTask < 0) counterTask = 0;
         }
 
         bool ServicePointerDown(float x, float y)
         {
-            if (servicePaused || FirstGuest == null) return false;
+            if (service == null || servicePaused || service.Ended) return false;
+            if (Mathf.Abs(x-service.ThiefX)<50 && Mathf.Abs(y-RecipeTop+55)<49 && service.DismissThief())
+            {
+                CounterNotice("赶走了小偷");
+                Sound(1);
+                return true;
+            }
+            previousSweep = new Vector2(x,y);
+            if (service.Collecting && (service.left <= 0 || OnCash(x,y)))
+            {
+                CancelServiceStroke();
+                counterTask = -1;
+                SweepCash(previousSweep);
+                return true;
+            }
+            int task = CounterTarget(CounterPoint(x,y));
+            if (task > 0)
+            {
+                CancelServiceStroke();
+                if (task >= TrayTap) TapFries(task);
+                else
+                {
+                    service.Hold(task,0);
+                    counterTask = service.HoldingTask;
+                }
+                return true;
+            }
+            if (FirstGuest == null || service.AtCounter) return false;
             int cell = DayCell(x, y);
             if (cell < 0) return false;
             CancelServiceStroke();
@@ -205,6 +390,15 @@ namespace CosmicKitchen
 
         void ServicePointerMove(float x, float y)
         {
+            if (service == null || servicePaused || service.Ended) return;
+            if (counterTask != 0)
+            {
+                var p = CounterPoint(x,y);
+                if(counterTask < 0) SweepCash(new Vector2(x,y));
+                else if(CounterTarget(p) != counterTask) CancelServiceStroke();
+                return;
+            }
+            if (service.Collecting) SweepCash(new Vector2(x,y));
             if (stroke.Count == 0) return;
             // Sample between frames so quick swipes also visit the middle plate.
             int count = Mathf.CeilToInt(Math.Max(Math.Abs(x - pointerX), Math.Abs(y - pointerY)) / (DayPitch * .14f));
@@ -214,9 +408,8 @@ namespace CosmicKitchen
                 if (cell < 0) continue;
                 int n = stroke.Count, last = stroke[n - 1];
                 if (cell == last) { missedCell = false; continue; }
-                if (!service.CanLink(stroke, cell))
+                if (!service.Adjacent(cell, last))
                 {
-                    if (!missedCell && service.Diagonal(stroke[n-1],cell)) service.diagonalAttempts++;
                     missedCell = true;
                     continue;
                 }
@@ -230,14 +423,25 @@ namespace CosmicKitchen
 
         void ServicePointerUp(float x, float y)
         {
-            if (stroke.Count == 0) return;
+            if (service == null || servicePaused || service.Ended) return;
+            if(counterTask != 0)
+            {
+                ServicePointerMove(x,y);
+                CancelServiceStroke();
+                return;
+            }
+            if (stroke.Count == 0)
+            {
+                if (service.Collecting) SweepCash(new Vector2(x,y));
+                return;
+            }
             ServicePointerMove(x, y);
             // Taps are silent. Evaluate the complete path only on release, for its original owner.
             if (!servicePaused && FirstGuest?.id == strokeGuest && (stroke.Count > 1 || missedCell))
             {
                 int previous = service.earned;
                 if (!missedCell && service.Submit(strokeGuest, stroke, recipeSlot)) AfterServing(previous);
-                else { service.misses++; questionTime = 1.05f; }
+                else questionTime = 1.05f;
             }
             CancelServiceStroke();
         }

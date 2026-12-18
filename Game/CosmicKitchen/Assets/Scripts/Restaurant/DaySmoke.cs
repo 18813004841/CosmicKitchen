@@ -142,6 +142,40 @@ namespace CosmicKitchen
                     if (tiles[i] != service.cells[i]) return false;
                 return true;
             }
+            void CollectOrder()
+            {
+                Check(service.AtCounter && !service.Collecting,"Ready for manual delivery");
+                if (FirstGuest.fries)
+                {
+                    if (service.Fries == 0)
+                    {
+                        if (service.FryTime < 0) Check(service.StartFrying(),"Start potato");
+                        service.AdvanceFryer(DayService.ReadyTime);
+                        Check(service.TakeFries(),"Take a portion");
+                    }
+                    Check(service.ServeFries(),"Serve fries");
+                }
+                foreach(int cx in FirstGuest.drink ? new[]{175,60} : new[]{60})
+                {
+                    if (service.Collecting) break;
+                    float x=360+(cx-300)*CounterScale, y=CounterTop+58*CounterScale;
+                    Check(ServicePointerDown(x,y),"Press counter");
+                    service.Hold(counterTask,1.6f);
+                    ServicePointerUp(x,y);
+                }
+                ResetRecipe();
+                Check(service.Collecting,"All requested items completed");
+                ScatterCash();
+                cashClock += 1;
+                for(int i=0;i<service.CoinCount;i++)
+                {
+                    if (service.CoinValue(i)==0) continue;
+                    var point=CashPoint(i);
+                    float x=point.x, y=point.y;
+                    ServicePointerDown(x,y);
+                    ServicePointerUp(x,y);
+                }
+            }
             void FinishOrder()
             {
                 var customer = FirstGuest;
@@ -155,6 +189,7 @@ namespace CosmicKitchen
                     Release(pathToDish[pathToDish.Length - 1]);
                     Check(customer.done[i], "Complete the selected dish");
                 }
+                CollectOrder();
                 Check(customer != FirstGuest, "Paid and advanced to the next guest");
             }
             void CheckKitchen(bool lobby)
@@ -175,6 +210,9 @@ namespace CosmicKitchen
             }
 
             Check(service == null && nightPage == NightPage.Lobby && game.daysClosed == 0, "Night opening");
+            Check(!ServicePointerDown(360,450), "Lobby gestures bypass the order and cash handlers");
+            ServicePointerMove(361,451);
+            ServicePointerUp(361,451);
             Check(game.level == 1 && game.coins == 0 && game.roster.Count == 0 && ServiceDay == 1 &&
                 Array.TrueForAll(dayTeam, hero => hero == null), "New restaurant starts alone");
             var opening = Read(path);
@@ -277,6 +315,17 @@ namespace CosmicKitchen
             Check(waiting.remaining < patience && questionTime <= 0, "Waiting customer and feedback timers");
 
             yield return "OrderList";
+            void TapStation(float cx)
+            {
+                float x=360+(cx-300)*CounterScale, y=CounterTop+58*CounterScale;
+                Check(ServicePointerDown(x,y),"Tap equipment");
+                ServicePointerUp(x,y);
+            }
+            TapStation(550);
+            service.AdvanceFryer(DayService.ReadyTime);
+            TapStation(445);
+            Check(service.Fries==1 && service.FryerPortions==2,"One tap takes one of three portions");
+            yield return "FriesBatch";
             TapOrderRow(2);
             Check(recipeSlot == 2 && !showRoute, "Select the last dish on the ticket");
             TapOrderHint();
@@ -291,6 +340,7 @@ namespace CosmicKitchen
             yield return "Day";
             var openingBoard = (int[])service.cells.Clone();
             Release(6);
+            CollectOrder();
             Check(!SameBoard(openingBoard), "Combined order refreshes the grid on payment");
             Check(service.served == 1 && service.queue[0] == waiting && game.coins == wallet + first.price,
                 "Full order and payment on release");
@@ -309,6 +359,7 @@ namespace CosmicKitchen
                     yield return "PartialOrder";
                 }
             }
+            CollectOrder();
             Check(!SameBoard(secondBoard) && game.DrawPrice == 500 && game.coins < game.DrawPrice &&
                 game.roster.Count == 0 && service.served == 2 && service.earned == first.price + waiting.price,
                 "Only completing the second order refreshes the grid, still saving for the first hire");
@@ -420,6 +471,9 @@ namespace CosmicKitchen
                 "Only the recruited employee has a touch target");
             TapDayButton(360, height / 2);
             Check(chosen == firstHire, "First employee centered in the dormitory");
+            yield return "OnlyHero";
+            TapDayButton(670, poolTop + 275);
+            Check(chosen == firstHire && zoomHero == null, "Single resident arrow cannot open the card");
             ServiceBack();
             ServiceBack();
             yield return "ReturnToLineup";
@@ -504,6 +558,12 @@ namespace CosmicKitchen
             Check(!game.CanUpgradeDayHero(firstHire), "Short by one coin");
             game.coins = beforeUpgrade;
             yield return "UpgradeReady";
+            TapDayButton(50, poolTop + 275);
+            Check(chosen == Hero("Taoyu") && crewPage == 1 && zoomHero == null, "Previous wraps to last resident");
+            yield return "UpgradeLastHero";
+            TapDayButton(670, poolTop + 275);
+            Check(chosen == firstHire && crewPage == 0 && game.coins == beforeUpgrade, "Next wraps without spending");
+            yield return "UpgradeFirstHero";
             TapDayButton(475, poolTop + 909);
             var upgraded = Read(path);
             var trained = upgraded.roster.Find(hero => hero.id == firstHire.id);
@@ -519,6 +579,23 @@ namespace CosmicKitchen
             AdvanceDayRecruitment(CardOpenTime);
             Check(zoomHero == firstHire && zoomTime >= CardOpenTime, "Enlarge the upgraded hero card");
             yield return "HeroZoom";
+            TapDayButton(670, height / 2 - 24);
+            Check(chosen == Hero("Yan") && zoomHero == chosen && !zoomClosing, "Next card stays enlarged");
+            yield return "HeroZoomNext";
+            TapDayButton(50, height / 2 - 24);
+            Check(zoomHero == firstHire && chosen == firstHire && !zoomClosing, "Previous card stays enlarged");
+            yield return "HeroZoomPrevious";
+            TapDayButton(50, height / 2 - 24);
+            yield return "HeroZoomLast";
+            TapDayButton(360, height / 2);
+            AdvanceDayRecruitment(CardCloseTime + .01f);
+            Check(zoomHero == null && chosen == Hero("Taoyu") && crewPage == 1, "Collapse keeps browsed hero");
+            yield return "UpgradeAfterZoom";
+            TapDayButton(670, poolTop + 275);
+            yield return "UpgradeBeforeBack";
+            TapDayButton(360, poolTop + 245);
+            AdvanceDayRecruitment(CardOpenTime);
+            yield return "HeroZoomBack";
             ServiceBack();
             AdvanceDayRecruitment(CardCloseTime + .01f);
             Check(zoomHero == null && chosen == firstHire, "Back first collapses the zoom");
@@ -614,12 +691,14 @@ namespace CosmicKitchen
             AdvanceService(.18f);
             yield return "AssistHit";
             AdvanceService(.12f);
+            int due=service.CounterPrice;
+            CollectOrder();
             Check(!SameBoard(beforeAutoBoard) && service.assists == 1 && target.done[2] && service.assistLeft > 0 && service.shortcutLeft > 0 &&
-                game.coins == beforeAssist + target.price && Read(path).coins == game.coins && paymentTime > 0,
+                game.coins == beforeAssist + due && Read(path).coins == game.coins && paymentTime > 0,
                 "Automatic last dish, payment, save and separate cooldowns");
             yield return "AutoPayment";
             AdvanceService(6);
-            Check(service.streak == 1 && service.NextPrice == FirstGuest.price + game.SkillFor(dayTeam[2]).power,
+            Check(service.streak == 1 && service.NextPrice == FirstGuest.price + game.SkillFor(dayTeam[2]).power + (FirstGuest.drink && service.day>=4?(FirstGuest.basePrice+2)/5:0),
                 "Next order streak preview");
             yield return "Streak";
             AdvanceService(121);
@@ -735,12 +814,13 @@ namespace CosmicKitchen
             int openingBalance = game.coins;
             BeginService();
             AdvanceService(17);
+            shift = service;
             int baseSales = service.queue[0].basePrice + service.queue[1].basePrice;
             FinishOrder();
             FinishOrder();
             AdvanceService(120);
             Check(game.lastServed == 2 && game.lastPromotion > 0 && game.lastStreak > 0 &&
-                game.lastEarned == baseSales + game.lastPromotion + game.lastStreak &&
+                game.lastEarned == baseSales + game.lastPromotion + game.lastStreak + shift.drinkEarned &&
                 game.coins == openingBalance + game.lastEarned - game.lastPenalty,
                 "Bonuses included once in daily income");
             AdvanceService(ReportDuration);

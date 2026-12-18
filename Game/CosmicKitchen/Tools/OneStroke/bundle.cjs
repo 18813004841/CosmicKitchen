@@ -4,7 +4,7 @@ const path = require('node:path')
 
 const root = path.resolve(__dirname, '../../../..')
 const output = path.join(root, 'Builds/OneStroke/OneStroke.html')
-const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8')
+const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8').replace(/\r\n/g, '\n')
 const embed = (file, type) => `data:${type};base64,` + fs.readFileSync(path.resolve(__dirname, file)).toString('base64')
 
 const css = read('kitchen.css').replace(/url\(\s*(['"]?)(\.{1,2}\/[^'")]+\.png)\1\s*\)/gi,

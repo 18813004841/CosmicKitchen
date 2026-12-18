@@ -9,82 +9,116 @@ static class DayServiceChecks
         if (!passed) throw new Exception("DayService: " + name);
     }
 
-    static void TestGear(Diner source)
+    // Existing recipe/queue simulations use a scripted player without advancing the shift clock.
+    static DayService WithCashier(DayService service)
     {
-        var game = NewGame(source);
-        game.coins = 499;
-        game.wishId = 2;
-        Check(!game.BuyGear(1) && game.coins == 499 && game.GearGoal()==1, "no overdraft");
-        game.coins++;
-        Check(game.BuyGear(1) && game.coins==0 && game.wishId==0, "purchase clears wish");
-        game.wishId = 4;
-        game.daysClosed = 20;
-        game = Reload(game);
-        game.BindDayCrew();
-        Check(game.Gear(1)==1 && game.GearGoal()==3, "save preserves equipment without automatic upgrade");
-        game.equipmentInitialized=false;
-        game.equipment=null;
-        game.BindEquipment();
-        Check(game.Gear(1)==4, "grandfather automatic machine");
-        game.coins=1000000;
-        for (int i=0;i<Diner.GearNames.Length;i++)
-        {
-            while(game.GearCost(i)>0) Check(game.BuyGear(i), "upgrade device");
-            Check(!game.BuyGear(i), "do not charge maxed devices");
-        }
-        Check(game.GearGoal()==-1,"all devices maxed");
-        var shift = new DayService(game, 2, 0, 0, 0, new Random(246));
-        shift.Tick(6);
-        Check(shift.cups==2 && shift.Wild>=0 && shift.CanLink(new[]{0},shift.GridSize+1), "equipped board and double storage");
-        Check(shift.Submit(shift.queue[0].id, shift.Hint(0), 0), "hints still valid");
-        for (int seed=0;seed<100;seed++)
-        {
-            var robot = new DayService(game, 2, 0, 0, 0, new Random(seed));
-            robot.Tick(17);
-            var active = robot.queue[0];
-            if (robot.queue[1].orders.Length!=1) continue;
-            var ticket = robot.queue[1];
-            var board = robot.cells.ToArray();
-            int wallet = game.coins;
-            robot.Tick(3);
-            Check(robot.robotSales==1 && robot.queue[0]==active && !robot.queue.Contains(ticket) &&
-                robot.cells.SequenceEqual(board) && robot.earned == game.coins-wallet && robot.cups==1,
-                "robot pays once without resetting the active board");
-            return;
-        }
-        throw new Exception("No waiting single ticket found");
+        service.OrderReady += s => {
+            if(s.queue[0].fries)
+            {
+                if (s.FryTime < 0) Check(s.StartFrying(),"one batch at a time");
+                s.AdvanceFryer(DayService.ReadyTime);
+                Check(s.TakeFries() && s.ServeFries(),"provide ordered fries");
+            }
+            Check((!s.queue[0].drink || s.Filled || s.Hold(DayService.Pour,1)) && s.Hold(DayService.Pack,1.6f), "finish requested tasks");
+            for(int i=0;i<s.CoinCount;i++)
+                if (s.CoinValue(i) > 0) Check(s.PickCoin(i), "pick each payment");
+            Check(!s.Collecting, "no uncollected cash");
+        };
+        return service;
     }
 
-    static void TestFestival(Diner source)
+    static void TestCounter(Diner source)
+    {
+        var game = NewGame(source);
+        var s = new DayService(game,12,0,0,0,new Random(246));
+        s.Tick(17);
+        var first = s.queue[0];
+        for(int i=0;i<first.orders.Length;i++) Check(s.Submit(first.id,s.Hint(i),i),"prepare ticket");
+        Check(s.AtCounter && !s.Collecting && s.earned==0 && !s.Prioritize(s.queue[1]),"no auto checkout");
+        Check(!s.Hold(DayService.Pack,1.6f) && s.AtCounter, "drink before packing");
+        Check(!s.Hold(DayService.Pour,.3f),"brief touch cannot pour");
+        s.CancelHold();
+        Check(!s.Hold(DayService.Pour,.3f) && s.Hold(DayService.Pour,.3f),"release resets pour");
+        Check(first.fries && !s.Hold(DayService.Pack,2),"fries required before packing");
+        for(int i=0;i<6;i++)
+        {
+            if (i%3==0)
+            {
+                Check(s.StartFrying() && !s.TakeFries(),"cannot take raw fries");
+                s.AdvanceFryer(DayService.ReadyTime);
+            }
+            Check(!s.StartFrying() && s.FryerPortions==3-i%3,"each tap removes one portion");
+            Check(s.TakeFries()==(i<5),"only five fit");
+        }
+        Check(s.Fries==5 && !s.TakeFries() && s.FryTime==DayService.ReadyTime,"full tray leaves sixth portion in fryer");
+        Check(s.ServeFries() && !s.ServeFries() && s.TakeFries() && s.Fries==5 && s.FryerPortions==0 && !s.TakeFries(),"serve one and recover batch");
+        Check(!s.PickCoin(0) && !s.Hold(DayService.Pack,.2f),"no premature collection");
+        Check(!s.Hold(DayService.Pack,1.3f) && s.Hold(DayService.Pack,.1f) && s.Collecting,"packing completes ticket");
+        int price=s.CounterPrice;
+        int value = s.CoinValue(0);
+        int count = s.CoinCount;
+        Check(s.served == 1 && !s.AtCounter && s.queue[0] != first && s.earned == 0, "serve before pickup");
+        Check(s.drinkEarned==0 && s.chainEarned==0,"no bonus before pickup");
+        Check(s.PickCoin(0) && !s.PickCoin(0) && s.earned==value,"exactly once pickup");
+        var next = s.queue[0];
+        Check(!next.fries && !s.ServeFries() && s.Fries==5,"unrequested side stays on tray");
+        for(int i=0;i<next.orders.Length;i++) Check(s.Submit(next.id,s.Hint(i),i),"cook despite cash");
+        price += s.CounterPrice;
+        Check(s.Hold(DayService.Pack,1.6f) && s.CoinCount > count && s.CoinValue(0)==0, "new drops preserve old payment");
+        Check(s.PendingCash + s.earned == price, "no money lost between orders");
+        s.Tick(121);
+        Check(s.Ended && !s.Collecting && s.PendingCash==0 && !s.PickCoin(1),"closing forfeits loose cash");
+        Check(s.served==2 && s.earned==value && game.coins==s.NetEarned,"keep only picked cash");
+        Check(s.drinkEarned+s.chainEarned==Math.Max(0,value-first.basePrice), "bonuses limited to collected amount");
+        Check(DayService.Change(216).SequenceEqual(new[]{100,100,10,5,1}),"exact change");
+        Console.WriteLine("PASS DayService: hold, cancel, collect, close");
+    }
+
+    static void TestVisitors(Diner source)
+    {
+        var s = new DayService(NewGame(source),1,0,0,0,new Random(246));
+        Check(s.Hold(DayService.Pour,1) && s.Filled,"prepare before arrival");
+        s.Tick(3);
+        var front = s.queue[0];
+        for(int i=0;i<front.orders.Length;i++) Check(s.Submit(front.id,s.Hint(i),i),"cook");
+        s.StartFrying();
+        s.Tick(8);
+        Check(s.TakeFries() && s.ServeFries() && s.Hold(DayService.Pack,2), "prepared meal");
+        int total=s.PendingCash, highest=Enumerable.Range(0,s.CoinCount).Max(s.CoinValue);
+        int stolen=0, dismissed=0;
+        for(int i=0;i<108;i++)
+        {
+            s.Tick(1);
+            stolen+=s.MoveThief(1,j=>360);
+            if(s.Visits>1 && s.DismissThief()) dismissed++;
+        }
+        Check(s.VisitCount>=1 && s.VisitCount<=3 && dismissed==s.VisitCount-1,"one to three visits");
+        Check(stolen==highest && s.PendingCash==total-highest && s.earned==0,"only highest loose money taken");
+    }
+
+    static void TestSpecialOrders(Diner source)
     {
         var diner = new Diner { dishes = source.dishes, foods = source.foods };
-        DayService Start(int day, int seed) => new DayService(diner, day, 0, 0, 0, new Random(seed));
-        diner.BindEquipment();
-        Check(!Start(12,8).Brew(), "days alone never grant equipment");
-        diner.equipment[1] = 1;
+        DayService Start(int day, int seed) => WithCashier(new DayService(diner, day, 0, 0, 0, new Random(seed)));
         var s = Start(5, 18);
         s.Tick(17);
         var front = s.queue[0];
         var vip = s.queue[1];
         Check(vip.vip && vip.price == 3 * vip.orders.Sum(diner.DayDishPrice) && s.queue[2].regular, "special tickets");
         Check(s.Prioritize(vip) && !s.Prioritize(vip) && s.Prioritize(front), "select a waiting guest");
-        Check(s.Brew() && !s.Brew(), "one drink at a time");
-        s.fever = 10;
+        Check(s.Hold(DayService.Pour,1) && !s.Hold(DayService.Pour,1),"reserve exactly one drink before food");
         float patience = front.remaining;
         s.Tick(2.5f);
-        Check(s.ready && front.remaining == patience && !s.Brew(), "fever doubles brewing and freezes patience");
+        Check(Near(patience-front.remaining,2.5f), "patience runs continuously");
         int due = s.NextPrice;
-        int tip = ((front.price + 2) / 5) * (s.festival == 3 ? 2 : 1);
-        Check(due == (front.price + tip) * 2, "drink and fever quote");
-        for (int i = 0; i < front.orders.Length; i++) Check(s.Submit(front.id, s.Hint(i), i), "serve during fever");
-        Check(s.earned == due && s.drinkEarned == tip && !s.ready && s.feverEarned == due / 2, "drink consumed once");
+        int tip = ((front.price + 2) / 5);
+        Check(due == front.price + tip, "drink quote");
+        for (int i = 0; i < front.orders.Length; i++) Check(s.Submit(front.id, s.Hint(i), i), "serve with reserved drink");
+        Check(s.earned == due && s.drinkEarned == tip && !s.AtCounter && !s.Filled, "drink consumed once");
+        Check(!vip.drink && s.NextPrice == vip.price, "no soda surcharge without order");
         float before = vip.remaining;
         s.Tick(8);
-        Check(Near(before - vip.remaining, .5f) && s.fever == 0, "split frame at fever expiry");
-        diner.equipment[1] = 4;
-        var auto = Start(12, 8);
-        auto.Tick(3);
-        Check(auto.ready && !auto.Brew(), "automatic drinks");
+        Check(Near(before - vip.remaining, 8), "no time freeze");
 
         for (int seed = 0; seed < 200; seed++)
         {
@@ -93,10 +127,9 @@ static class DayServiceChecks
             var guest = pair.queue[0];
             if (guest.orders.Length != 2 || pair.Hint(0).Last() != pair.Hint(1).First()) continue;
             int[] path = pair.Hint(0).Concat(pair.Hint(1).Skip(1)).ToArray();
-            pair.energy = 70;
-            Check(pair.Submit(guest.id, path) && pair.fever == 10 && pair.energy == 0, "double ignites fever");
+            Check(pair.Submit(guest.id, path), "shared path serves two dishes");
             Check(pair.chainEarned == (guest.price + 2) / 4 &&
-                pair.earned == 2 * (guest.price + pair.chainEarned), "double reward paid once");
+                pair.earned == guest.price + pair.chainEarned, "double reward paid once");
             return;
         }
         throw new Exception("Missing linked pair");
@@ -104,8 +137,9 @@ static class DayServiceChecks
 
     public static void Run(Diner game)
     {
-        TestFestival(game);
-        TestGear(game);
+        TestCounter(game);
+        TestSpecialOrders(game);
+        TestVisitors(game);
         TestTimeoutCharges(game);
         TestDayShop(game);
         TestBoardRefresh(game);
@@ -120,7 +154,7 @@ static class DayServiceChecks
         TestStreak(diner);
         TestShortcut(diner);
         DayService Start(int seed, int day = 1, int soothe = 0, int bonus = 0, int cooldown = 0)
-            => new DayService(diner, day, soothe, bonus, cooldown, new Random(seed));
+            => WithCashier(new DayService(diner, day, soothe, bonus, cooldown, new Random(seed)));
 
         var countSeen = new bool[4];
         var facesSeen = new bool[5];
@@ -157,7 +191,8 @@ static class DayServiceChecks
                         Check(!s.Submit(guest.id, route), "no duplicate");
                         if (i > 0) Check(diner.coins == before && s.Hint(i) == null, "no partial payout");
                     }
-                    before += guest.orders.Sum(d => diner.dishes[d].salePrice);
+                    int total = guest.orders.Sum(d => diner.dishes[d].salePrice);
+                    before += total + (guest.drink && day>=4 ? (total+2)/5 : 0);
                     Check(diner.coins == before, "full payout");
                 }
                 Check(s.queue.Count == 0 && s.served == 3, "no instant replacement");
@@ -240,7 +275,7 @@ static class DayServiceChecks
     }
 
     static DayService Shift(Diner diner, int seed, params DaySkill[] skills)
-        => new DayService(diner, 1, skills, new Random(seed));
+        => WithCashier(new DayService(diner, 1, skills, new Random(seed)));
 
     static bool Near(float x, float y) => Math.Abs(x - y) < .0001f;
 
@@ -351,7 +386,7 @@ static class DayServiceChecks
             foreach (bool shortcut in new[] { false, true })
             {
                 var skills = shortcut ? new[] { new DaySkill(DaySkillKind.Shortcut, 14) } : Array.Empty<DaySkill>();
-                var s = new DayService(game, day, skills, new Random(index * 100 + day));
+                var s = WithCashier(new DayService(game, day, skills, new Random(index * 100 + day)));
                 s.Tick(2.5f);
                 var board = s.cells.ToArray();
                 s.Tick(14.5f);
@@ -385,7 +420,7 @@ static class DayServiceChecks
         for (int day = 1; day <= 4; day++)
         for (int seed = 0; seed < 48; seed++)
         {
-            var s = new DayService(saved, day, Array.Empty<DaySkill>(), new Random(100 * day + seed));
+            var s = WithCashier(new DayService(saved, day, Array.Empty<DaySkill>(), new Random(100 * day + seed)));
             s.Tick(17);
             foreach (var guest in s.queue.ToArray())
             {
@@ -398,7 +433,7 @@ static class DayServiceChecks
         foreach (int day in new[] { 1, 2, 3, 6, 7, 14, 15, 30 })
         for (int seed = 0; seed < 24; seed++)
         {
-            var s = new DayService(saved, day, Array.Empty<DaySkill>(), new Random(seed));
+            var s = WithCashier(new DayService(saved, day, Array.Empty<DaySkill>(), new Random(seed)));
             int fiveAt = -1, sixCount = 0;
             Check(s.GridSize == 3, "every day starts small");
             while (!s.Ended)
@@ -427,7 +462,7 @@ static class DayServiceChecks
             }
         }
         Check(sizes.SetEquals(new[] { 3, 4, 5, 6 }) && lastRow, "all sizes and routes beyond 32 tiles");
-        var swap = new DayService(saved, 15, Array.Empty<DaySkill>(), new Random(0));
+        var swap = WithCashier(new DayService(saved, 15, Array.Empty<DaySkill>(), new Random(0)));
         swap.Tick(17);
         swap.served = 12;
         swap.Tick(45);
@@ -443,6 +478,7 @@ static class DayServiceChecks
     {
         int wallet = game.coins;
         int due = guest.orders.Sum(game.DayDishPrice);
+        if(guest.drink && service.day>=4) due+=(due+2)/5;
         var board = service.cells.ToArray();
         Check(service.queue[0] == guest && service.NextPrice == due && guest.orders.Length >= 1 &&
             guest.orders.Length <= 3 && guest.orders.Distinct().Count() == guest.orders.Length, "valid shop ticket");
@@ -718,7 +754,7 @@ static class DayServiceChecks
         // The salad and soup share tomato and egg. Each hint must serve its own slot.
         for (int day = 1; day <= 4; day++)
         {
-            var pair = new DayService(diner, day, new[] { skill }, new Random(2));
+            var pair = WithCashier(new DayService(diner, day, new[] { skill }, new Random(2)));
             pair.Tick(17);
             var first = pair.queue[0];
             int soup = Array.FindIndex(first.orders, i => diner.dishes[i].id == "moon_potato_soup");
@@ -988,7 +1024,7 @@ static class DayServiceChecks
             game.EquipHelper(Hero("Bobo"), 2), "three formerly competing helpers can serve together");
         var equipped = new[] { "Rongqiu", "AuntGu", "Bobo" };
         Check(game.dayCrew.SequenceEqual(equipped) && team.Select(h => h.id).SequenceEqual(equipped), "free slot order");
-        var shift = new DayService(game, 1, game.DaySkills(), rng);
+        var shift = WithCashier(new DayService(game, 1, game.DaySkills(), rng));
         shift.Tick(17);
         Check(shift.assists == 0 && !shift.shortcutReady && float.IsPositiveInfinity(shift.assistLeft) &&
             float.IsPositiveInfinity(shift.shortcutLeft), "unequipped timed skills unavailable");

@@ -76,26 +76,3 @@ test("each tier has its own cost, maxed heroes leave the pool and a full roster 
     assert.equal(crew.draw(), null);
     assert.equal(crew.balance, before);
 });
-
-test("wish follows the balance, successful purchase clears it, max level cannot charge", () => {
-    const c = new Crew();
-    assert.equal(c.goal({hints:3}),0);
-    c.wish = 1;
-    assert.equal(c.goal({hints:3}),1);
-    assert.equal(c.buy(1),false);
-    assert.equal(c.balance,300);
-    c.balance = 500;
-    assert.ok(c.buy(1));
-    assert.equal(c.balance,0);
-    assert.equal(c.wish,-1);
-    c.balance=500000;
-    for(const [i,[,prices]] of Crew.gear.entries()) {
-        for(const cost of prices.slice(c.equipment[i])) {
-            const before=c.balance;
-            assert.ok(c.buy(i));
-            assert.equal(c.balance,before-cost);
-        }
-        assert.equal(c.buy(i),false);
-    }
-    assert.equal(c.goal(),-1);
-});

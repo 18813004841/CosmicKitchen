@@ -82,80 +82,15 @@ namespace CosmicKitchen
         [OptionalField] public int daysClosed, lastServed, lastLost, lastEarned, lastPenalty;
         [OptionalField] public int lastPromotionRate, lastPromotion, lastStreak;
         [OptionalField] public string lastDayDish;
-        public static readonly string[] GearNames = { "智能眼镜", "星际饮料机", "食材吸附器", "万能调料机", "量子连接器", "恒星能量炉", "料理机器人", "星光门牌" };
-        static readonly int[][] GearPrices = {
-            new[] { 500, 1500, 4000, 10000 },
-            new[] { 500, 1000, 2500, 5000, 12000 },
-            new[] { 300 },
-            new[] { 1500, 3000, 6000, 12000, 24000 },
-            new[] { 2000, 5000, 12000, 30000 },
-            new[] { 1800, 3600, 8000, 16000, 32000 },
-            new[] { 8000, 14000, 24000 },
-            new[] { 1200, 2800, 6800 },
-        };
-        static readonly string[][] GearEffects = {
-            new[] { "高亮所选菜品的食材", "隐藏已经划过的食材提示", "只提示相邻的下一步", "标出双菜的共用食材" },
-            new[] { "手制汽水，随餐多赚 20%", "制饮从 5 秒缩短至 3 秒", "可储存两杯，逐桌售出", "自动制饮，随餐售出", "特饮收入提升至 35%" },
-            new[] { "扩大手指划过食材的有效范围" },
-            new[] { "每 5 桌一格万能调料", "每 4 桌一格万能调料", "每 3 桌一格万能调料", "每 2 桌一格万能调料", "每桌一格万能调料" },
-            new[] { "每桌可斜连 1 次", "每桌可斜连 2 次", "每桌可斜连 3 次", "不限次数斜向连接" },
-            new[] { "狂热蓄能提高 20%", "狂热延长至 13 秒", "狂热期间收益升至 2.5 倍", "狂热期间每桌都有万能格", "狂热期间无限斜连" },
-            new[] { "每 30 秒代做排队的单菜订单", "代做冷却降至 25 秒", "代做冷却降至 20 秒" },
-            new[] { "大厅挂上薄荷星灯", "升级为琥珀星灯", "升级为紫晶星灯" },
-        };
-        [OptionalField] public int[] equipment;
-        [OptionalField] public int wishId, lastHints, lastMisses, lastDiagonals, lastDrinks;
-        [OptionalField] public bool equipmentInitialized;
-        public void BindEquipment()
-        {
-            Array.Resize(ref equipment, GearNames.Length);
-            if (!equipmentInitialized)
-            {
-                // Existing restaurants keep their unlocked drink machine, including automatic brewing.
-                equipment[1] = daysClosed >= 11 ? 4 : daysClosed >= 6 ? 2 : daysClosed >= 3 ? 1 : 0;
-                equipmentInitialized = true;
-            }
-            for (int i = 0; i < equipment.Length; i++)
-                equipment[i] = Math.Min(GearPrices[i].Length, Math.Max(0, equipment[i]));
-            if (GearCost(wishId - 1) == 0) wishId = 0;
-        }
-        public int Gear(int i) => equipment != null && i >= 0 && i < equipment.Length ? equipment[i] : 0;
-        public int GearCost(int i) => i >= 0 && i < GearNames.Length && Gear(i) < GearPrices[i].Length ? GearPrices[i][Gear(i)] : 0;
-        public string GearEffect(int i) => GearEffects[i][Math.Min(Gear(i), GearEffects[i].Length - 1)];
-        public bool BuyGear(int i)
-        {
-            int cost = GearCost(i);
-            if (cost <= 0 || coins < cost || equipment == null) return false;
-            coins -= cost;
-            equipment[i]++;
-            if (wishId == i + 1) wishId = 0;
-            return true;
-        }
-        public int GearGoal()
-        {
-            if (GearCost(wishId - 1) > 0) return wishId - 1;
-            if (lastHints >= 2 && GearCost(0) > 0) return 0;
-            if (lastMisses >= 2 && Gear(2) == 0) return 2;
-            if (lastDiagonals >= 3 && GearCost(4) > 0 && coins >= 1000) return 4;
-            if (lastLost >= 2 && GearCost(6) > 0 && coins >= 6000) return 6;
-            if (Gear(1) == 0 && coins >= 500) return 1;
-            if (Gear(1) > 0 && Gear(1) < 4 && lastServed >= 5 && lastDrinks * 2 < lastServed) return 1;
-            int best = -1;
-            for (int i = 0; i < GearNames.Length; i++)
-                if (GearCost(i) > 0 && (best < 0 || GearCost(i) < GearCost(best))) best = i;
-            return best;
-        }
-
         const int DaySlots = 3;
         [NonSerialized] Employee[] team;
 
-        public static Diner NewDayGame() => new Diner { viewFloor = 1, coins = 0, dayMode = true, equipmentInitialized = true, equipment = new int[GearNames.Length] };
+        public static Diner NewDayGame() => new Diner { viewFloor = 1, coins = 0, dayMode = true };
 
         public Employee[] BindDayCrew()
         {
             // Loading a lineup never grants or assigns a missing helper.
             dayMode = true;
-            BindEquipment();
             // Freeze the old automatic grade once. Expedition points stay with that mode.
             foreach (var hero in roster)
             {
@@ -284,10 +219,6 @@ namespace CosmicKitchen
         public void RecordDay(DayService service)
         {
             daysClosed++;
-            lastHints = service.hintCount;
-            lastMisses = service.misses;
-            lastDiagonals = service.diagonalAttempts;
-            lastDrinks = service.drinks;
             lastServed = service.served;
             lastLost = service.lost;
             lastEarned = service.earned;

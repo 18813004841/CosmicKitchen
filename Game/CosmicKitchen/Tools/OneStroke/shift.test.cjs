@@ -4,6 +4,20 @@ const Shift = require("./shift.js");
 
 const recipes = [17, 25, 29, 30, 33].map(price => ({ price }));
 const shift = (...crew) => new Shift({ recipes, crew, rng: () => 0 });
+function prepSide(day) {
+    if (!day.queue[0].fries) return;
+    if(day.fryTime<0) assert.ok(day.startFrying());
+    day.fryTime=Shift.readyTime; // scripted checkout without advancing guest timers
+    assert.ok(day.takeFries() && day.serveFries());
+}
+function finish(day,events) {
+    assert.equal(events.at(-1).type,"counter");
+    prepSide(day);
+    const result=[];
+    assert.ok((!day.queue[0].drink || day.filled || day.hold("pour",1)) && day.hold("pack",1.6,result));
+    for (let i=0;i<day.cash.length;i++) day.pickCoin(i);
+    return [events[0],result.at(-1)];
+}
 const types = events => events.map(e => e.type);
 
 test("only a complete order pays, once, using the best promotion", () => {
@@ -13,7 +27,7 @@ test("only a complete order pays, once, using the best promotion", () => {
     assert.deepEqual(day.serve(1), []);
     assert.deepEqual(day.serve(2), []);
     assert.equal(day.balance, 300);
-    assert.deepEqual(types(day.serve(0)), ["dish", "paid"]);
+    assert.deepEqual(types(finish(day,day.serve(0))), ["dish", "paid"]);
     assert.equal(day.served, 1);
     assert.equal(day.balance, 348);
     assert.equal(day.earned, 48);
@@ -59,7 +73,7 @@ test("settlement uses actual fees on promoted orders and never charges a shortfa
     assert.equal(day.netEarned, -3);
     day.serve(0);
     day.serve(1);
-    day.serve(2);
+    finish(day,day.serve(2));
     assert.equal(day.earned, 101);
     assert.equal(day.balance, 101);
     assert.equal(day.netEarned, 98);
@@ -80,14 +94,14 @@ test("assist serves the first missing dish and observes the shortest cooldown", 
     assert.deepEqual(solo.assist(), []);
     const day = shift({ skill: "助攻", value: 30 }, { skill: "助攻", value: 15 });
     day.serve(0);
-    const events = day.assist();
+    const events = finish(day,day.assist());
     assert.equal(events[0].slot, 1);
     assert.deepEqual(types(events), ["dish", "paid"]);
     assert.equal(day.assistLeft, 15);
     day.tick(14.5);
     assert.deepEqual(day.assist(), []);
     day.tick(0.5);
-    assert.deepEqual(types(day.assist()), ["dish", "paid"]);
+    assert.deepEqual(types(finish(day,day.assist())), ["dish", "paid"]);
     assert.equal(day.served, 2);
 });
 
@@ -180,69 +194,200 @@ test("all three dishes have orthogonal paths on every grid size", () => {
     }
 });
 
-test("switching tables keeps partial dishes and serves one soda with the VIP", () => {
-    const s = new Shift({day:5, equipment:[0,1], recipes, rng:()=>.99});
+test("switching tables keeps partial dishes and does not charge a VIP who skipped soda", () => {
+    const s = new Shift({day:5, recipes, rng:()=>.99});
     const [first, vip, slow] = s.queue;
     assert.ok(vip.vip && slow.regular);
     s.serve(0);
-    assert.ok(s.brew() && !s.brew());
+    assert.equal(s.hold("pour",1),true);
     s.tick(5);
-    assert.ok(s.ready && s.prioritize(vip));
+    assert.ok(s.prioritize(vip));
     const due = s.quote(vip);
-    assert.equal(due, 87 + 34);
-    s.serve(0);
+    assert.equal(due, 87);
+    finish(s,s.serve(0));
     assert.equal(s.earned, due);
-    assert.equal(s.ready, false);
+    assert.equal(s.counter, null);
+    assert.equal(s.filled,true);
     assert.equal(s.queue[0], first);
     assert.deepEqual(first.done, [true,false]);
 });
 
-test("shared gesture pays a pair bonus and pauses patience only during fever", () => {
+test("shared gesture pays the pair bonus without pausing patience", () => {
     const s = new Shift({day:2, recipes});
     const drag = {};
-    s.energy = 70;
     s.serve(0,drag);
     assert.equal(s.earned,0);
-    s.serve(1,drag);
-    assert.equal(s.earned,106);
-    assert.equal(s.fever,10);
+    finish(s,s.serve(1,drag));
+    assert.equal(s.earned,53);
     s.tick(11);
-    assert.equal(s.queue[0].remaining,36);
-    assert.equal(s.fever,0);
+    assert.equal(s.queue[0].remaining,26);
 });
 
-test("automatic soda restarts after checkout and assistants cannot build heat", () => {
-    const s = new Shift({day:12, equipment:[0,4], recipes, crew:[{skill:"助攻",value:2}]});
-    s.tick(3);
+test("manual counter prevents auto payout, forfeits loose coins at closing and rejects duplicates", () => {
+    const s = new Shift({day:12, recipes, crew:[{skill:"助攻",value:2}]});
     s.assist();
-    assert.equal(s.energy,0);
     s.serve(1);
-    assert.equal(s.brewing,3);
-    assert.equal(s.ready,false);
-});
-
-test("equipment is purchased, not unlocked by elapsed days", () => {
-    const s = new Shift({day:30, recipes, rng:()=>.99});
-    assert.equal(s.brew(),false);
-    assert.notEqual(s.festival,3);
-    const upgraded = new Shift({day:3, recipes, rng:()=>0, equipment:[0,5,0,1,0,3]});
-    upgraded.tick(6);
-    assert.equal(upgraded.cups,2);
-    assert.ok(upgraded.wild(3)>=0);
-    upgraded.energy=99;
-    upgraded.serve(0);
-    assert.equal(upgraded.fever,13);
-    assert.equal(upgraded.quote(upgraded.queue[0]),Math.floor((42+15)*2.5));
-});
-
-test("robot serves a single waiting order without touching the active recipe", () => {
-    const s = new Shift({day:2, recipes, equipment:[0,0,0,0,0,0,3]});
-    const [a,b]=s.queue;
-    s.serve(0);
-    const events=s.tick(20);
-    assert.equal(events[0].guest,b);
-    assert.equal(s.queue[0],a);
-    assert.deepEqual(a.done,[true,false]);
-    assert.equal(s.earned,29);
+    const due=s.counter.price;
+    assert.equal(s.balance,300);
+    assert.equal(s.prioritize(s.queue[1]),false);
+    s.tick(5);
+    assert.deepEqual(s.assist(),[]);
+    assert.equal(s.hold("pack",1.6),false);
+    assert.equal(s.counter.pack,false);
+    assert.equal(s.hold("pour",.3),false);
+    s.cancelHold();
+    assert.equal(s.hold("pour",.3),false);
+    assert.equal(s.hold("pour",.3),true);
+    assert.deepEqual(s.pickCoin(0),[]);
+    assert.equal(s.hold("pack",2),false);
+    prepSide(s);
+    assert.equal(s.hold("pack",1.5),false);
+    assert.ok(s.hold("pack",.1));
+    assert.equal(s.pickCoin(0).length,1);
+    assert.deepEqual(s.pickCoin(0),[]);
+    s.tick(120);
+    assert.ok(s.ended && s.earned<due);
+    assert.deepEqual(s.pickCoin(1),[]);
+    assert.ok(s.ended);
     assert.equal(s.served,1);
+    assert.equal(s.earned,Shift.change(due)[0]);
+    assert.equal(s.balance,300+s.netEarned);
+});
+
+test("unfinished packing is cancelled at closing", () => {
+    const s=shift();
+    s.serve(0); s.serve(1);
+    prepSide(s); s.hold("pour",1);
+    s.hold("pack",.25);
+    s.tick(120);
+    assert.ok(s.ended && !s.counter && !s.earned);
+});
+
+test("food only ticket goes straight from packing to coins", () => {
+    const s = new Shift({day:5, recipes, rng:()=>.99});
+    const guest=s.queue[1];
+    assert.equal(guest.drink,false);
+    s.prioritize(guest);
+    s.serve(0);
+    assert.equal(s.hold("pour",1),true);
+    assert.ok(s.hold("pack",1.6));
+    assert.equal(s.cash.reduce((a,b)=>a+b),guest.price);
+});
+
+test("serve again with a partially collected payment, then sweep both orders",()=>{
+    const s=shift();
+    const [a,b]=s.queue;
+    s.serve(0); s.serve(1);
+    const due=s.counter.price;
+    prepSide(s); s.hold("pour",1); s.hold("pack",1.6);
+    assert.equal(s.queue[0],b);
+    assert.equal(s.earned,0);
+    s.pickCoin(0);
+    s.serve(0);
+    assert.ok(s.hold("pack",1.6));
+    assert.equal(s.served,2);
+    assert.deepEqual(s.cash,[0,...Shift.change(due).slice(1),...Shift.change(b.price)]);
+    for(let i=0;i<s.cash.length;i++) s.pickCoin(i);
+    assert.equal(s.earned,due+b.price);
+    assert.equal(s.balance,300+s.earned);
+});
+
+test("change conserves value and uses bills, gold, silver and copper",()=>{
+    assert.deepEqual(Shift.change(216),[100,100,10,5,1]);
+    for(let n=0;n<=1500;n++) {
+        const change=Shift.change(n);
+        assert.equal(change.reduce((sum,v)=>sum+v,0),n);
+        assert.ok(change.every(v=>[1,5,10,100].includes(v)));
+    }
+});
+
+test("a fully missed payment gives no income or promotional earnings",()=>{
+    const s=shift({skill:"宣传",value:15});
+    s.serve(0);s.serve(1);prepSide(s); s.hold("pour",1);s.hold("pack",1.6);
+    assert.ok(s.cash.length>0);
+    s.tick(121);
+    assert.ok(s.ended && !s.cash.length && s.served===1);
+    assert.equal(s.promotionEarned,0);
+    assert.equal(s.earned,0);
+});
+
+test("full tray blocks collection without losing the cooked portion",()=>{
+    const s=shift();
+    s.serve(0); s.serve(1);
+    for(let i=0;i<6;i++){
+        if (i%3===0) {
+            assert.ok(s.startFrying());
+            s.tick(Shift.readyTime-.1);
+            assert.equal(s.takeFries(),false);
+            s.tick(.11);
+        }
+        assert.equal(s.startFrying(),false);
+        assert.equal(s.fryerPortions,3-i%3);
+        assert.equal(s.takeFries(),i<5);
+    }
+    assert.equal(s.fries,5);
+    assert.equal(s.fryerPortions,1);
+    assert.equal(s.fryTime,Shift.readyTime);
+    assert.ok(s.serveFries() && !s.serveFries() && s.takeFries());
+    assert.equal(s.fries,5);
+    assert.equal(s.fryerPortions,0);
+    assert.equal(s.takeFries(),false);
+    s.hold("pour",1); s.hold("pack",2);
+    assert.ok(!s.queue[0].fries && !s.serveFries());
+    assert.equal(s.fries,5);
+    s.tick(120);
+    assert.ok(!s.startFrying() && !s.serveFries() && !s.takeFries());
+});
+
+test("fries belong to the requesting guest when prioritizing another table",()=>{
+    const s=new Shift({day:4,recipes,rng:()=>0});
+    const [first,next]=s.queue;
+    assert.ok(s.startFrying());
+    s.tick(Shift.readyTime);
+    assert.ok(s.takeFries() && s.serveFries());
+    assert.ok(s.prioritize(next) && !next.gotFries);
+    assert.ok(s.prioritize(first) && first.gotFries);
+});
+
+test("a ready drink waits through food-only tickets and cannot be duplicated",()=>{
+    const s=new Shift({day:5,recipes,rng:()=>.99});
+    assert.ok(s.prioritize(s.queue[1]));
+    assert.ok(s.hold("pour",1) && !s.hold("pour",1));
+    finish(s,s.serve(0));
+    assert.ok(s.filled && s.queue[0].drink);
+    s.serve(0);
+    finish(s,s.serve(1));
+    assert.equal(s.filled,false);
+});
+
+test("one to three spaced visits, even without cash, can be dismissed",()=>{
+    for(const roll of [0,.4,.99]){
+        const s=new Shift({recipes,visitorRoll:()=>roll});
+        let seen=0;
+        for(let i=0;i<120;i++){
+            s.tick(1);
+            s.moveThief(1,()=>-1);
+            if (s.dismissThief()) seen++;
+        }
+        assert.equal(seen,1+Math.floor(roll*3));
+    }
+});
+
+test("visitor retargets the largest uncollected value and takes only one",()=>{
+    const s=new Shift({recipes,visitorRoll:()=>0});
+    s.cash=[1,5,10,100,100];
+    s.sales=s.cash.map(food=>({food,promo:0}));
+    s.tick(14);
+    s.moveThief(1,()=>300);
+    s.pickCoin(3);
+    const losses=[];
+    for(let i=0;i<8;i++) {
+        s.tick(1);
+        const loss=s.moveThief(1,()=>300);
+        if(loss) losses.push(loss);
+    }
+    assert.deepEqual(losses,[{target:4,value:100}]);
+    assert.equal(s.earned,100);
+    assert.deepEqual(s.cash,[1,5,10,0,0]);
+    assert.deepEqual(s.pickCoin(4),[]);
 });

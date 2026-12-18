@@ -37,8 +37,9 @@
     <button id="pause" aria-label="暂停营业"><i></i><i></i></button>
   </header>
   <section id="service" aria-label="一笔开席" hidden>
-    <div id="festival" hidden><strong></strong><span></span><button></button></div>
     <div id="line" aria-label="等候顾客"></div>
+    <button id="thief" class="equipment" hidden aria-label="赶走小偷"></button>
+    <div id="cash" hidden aria-label="横扫台面金币收款"></div>
     <section class="station">
       <section id="recipe" aria-labelledby="orderTitle">
         <div class="orderHeader">
@@ -48,15 +49,28 @@
           <button id="hint"><svg aria-hidden="true"><use href="#bulb"/></svg><span>提示</span></button>
           <span class="price"><i class="sprite coin"></i><b id="orderPrice"></b></span>
         </div>
-        <div id="dishes"></div>
+        <div class="ticketBody"><div id="dishes"></div>
+          <div id="extras">
+            <div id="friesOrder" aria-label="薯条"><i class="equipment friesIcon"></i><svg><use href="#tick"/></svg></div>
+            <div id="drinkOrder" aria-label="饮料"><i class="sodaCup"></i><svg><use href="#tick"/></svg></div>
+          </div>
+        </div>
       </section>
       <div id="board" aria-label="横竖连相邻食材，回滑撤销">
         <div class="mat">
           <svg id="trails" viewBox="0 0 624 624"></svg>
           <div id="plates"></div>
         </div>
+
         <i class="stud"></i><i class="stud"></i><i class="stud"></i><i class="stud"></i>
       </div>
+    </section>
+    <section id="counter" hidden aria-label="出餐台">
+      <button data-task="pack" class="equipment" aria-label="长按打包"><div class="packing"></div></button>
+      <button data-task="pour" class="equipment" aria-label="长按接饮料"></button>
+      <button id="tray" class="equipment" aria-label="送出薯条"></button>
+      <button id="fryer" class="equipment" aria-label="取出薯条"><i class="equipment"></i></button>
+      <button id="potato" class="equipment" aria-label="切土豆"><i id="flying" class="equipment" hidden></i><i id="slash" class="equipment" hidden></i></button>
     </section>
     <div id="powers"></div>
   </section>
@@ -65,8 +79,6 @@
       <i></i><i></i><i></i><i></i><i></i>
     </div>
     <div id="onDuty" aria-hidden="true"></div>
-    <div id="machines"></div>
-    <button id="workshop"></button>
     <nav aria-label="夜间管理">
       <button id="start" aria-label="开门营业"><i class="glint"></i></button>
       <button id="menu" aria-label="菜单"></button>

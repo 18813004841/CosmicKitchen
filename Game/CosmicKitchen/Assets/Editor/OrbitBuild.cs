@@ -96,6 +96,8 @@ public static class OrbitBuild
         Require("Orbital");
         Require("CabinIcons",4,3);
         Require("DinerLobby");
+        Require("CrewClipboard");
+        Require("CrewControls",1,1);
         foreach(var name in new[]{"Menu","Recruit","Schedule","Dorm","Open","Ledger"}) Require("Diner"+name);
         Require("DinerStaffA",1,1);
         Require("DinerStaffB",1,1);
