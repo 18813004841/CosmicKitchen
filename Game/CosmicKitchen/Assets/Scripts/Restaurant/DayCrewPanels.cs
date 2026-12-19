@@ -76,18 +76,28 @@ namespace CosmicKitchen
             Text(x+49,y,121,52,value,Math.Min(29,190/value.Length),cocoa);
         }
 
-        float DrawCrewClipboard(string title,float h,CrewIcon icon)
+        float DrawCrewClipboard(string title,float h,CrewIcon icon,bool pause=false,bool wallet=false)
         {
             float y=(height-h)/2;
-            Box(0,0,720,height,Tint(.12f,.07f,.04f,.65f));
-            HitBox(0,0,720,y,LobbyBack);
-            HitBox(0,y+h,720,y,LobbyBack);
+            if(pause)
+            {
+                ui.cardOpacity=.88f;
+                ui.Picture(Texture2D.whiteTexture,new Rect(0,0,1,1),-left/scale,-topInset,
+                    Screen.width/scale,Screen.height/scale,shadow:true,clipToSafeArea:false);
+                ui.cardOpacity=1;
+            }
+            else
+            {
+                Box(0,0,720,height,Tint(.12f,.07f,.04f,.65f));
+                HitBox(0,0,720,y,LobbyBack);
+                HitBox(0,y+h,720,y,LobbyBack);
+            }
             // Stretch only the blank paper so the brass clip keeps its proportions.
             float cap=Mathf.Min(150,y+62);
             Region("CrewClipboard",12,y+62-cap,696,cap,0,0,1,.132f);
             Region("CrewClipboard",12,y+62,696,h-152,0,.132f,1,.788f);
             Region("CrewClipboard",12,y+h-90,696,90,0,.92f,1,.08f);
-            bool dorm=icon==CrewIcon.Moon;
+            bool dorm=wallet || icon==CrewIcon.Moon;
             int size=title.Length>6?36:46;
             float center=dorm?231:394;
             CrewMark(icon,center-title.Length*size*.5f-46,y+85,57);
@@ -101,7 +111,7 @@ namespace CosmicKitchen
             }
             PaperTile(599,y+27,57,57,28);
             Text(599,y+25,57,57,"×",41,cocoa);
-            HitBox(587,y+21,80,72,LobbyBack);
+            HitBox(587,y+21,80,72,pause?(Action)ServiceBack:LobbyBack);
             return y;
         }
 
@@ -122,7 +132,7 @@ namespace CosmicKitchen
             Text(x+6,y+214,184,35,line,dorm?18:22,forest);
             if(!dorm) return;
             bool active=OnDayTeam(hero), ready=game.CanUpgradeDayHero(hero);
-            string progress=game.DayUpgradeCost(hero)==0?"已满级":ready?"可升级":$"{hero.dayPoints}/{Diner.DayUpgradePoints}点";
+            string progress=game.DayUpgradeCost(hero)==0?"已满级":ready?"可升级":$"{hero.dayPoints}/{game.RequiredShards(hero)}";
             Box(x+9,y+252,82,30,active?Hex(0x477326):Hex(0x91673e),15);
             Text(x+9,y+251,82,31,active?"上阵中":"已招募",18,paperWhite);
             if(ready) Box(x+96,y+252,90,30,Hex(0xffc044),15);
@@ -142,15 +152,24 @@ namespace CosmicKitchen
             Glint(186,y+193,45);
             Glint(522,y+452,44);
             CrewButton(149,y+502,422,64,$"员工宿舍   {Residents().Count} 人  ›",OpenDayPool,true,25,CrewIcon.Moon);
-            Text(52,y+569,616,31,"只招募普通卡，重复卡为对应英雄增加 1 点",22,cocoa);
-            Text(52,y+600,616,30,$"攒满 {Diner.DayUpgradePoints} 点，可在员工宿舍花金币升级",21,cocoa);
-            int cost=game.DrawPrice;
-            bool maxed=DayPoolMaxed(), canDraw=!maxed && game.coins>=cost;
-            string label=maxed?"全部满级":canDraw?$"招募一次   {cost} 金币":$"还差 {cost-game.coins} 金币";
-            CrewButton(90,y+638,540,87,label,canDraw?RecruitDayHelper:(Action)null,false,33,CrewIcon.Coin);
+            Text(52,y+569,616,31,"只招募普通卡，重复卡转为 1 枚专属碎片",22,cocoa);
+            Text(52,y+600,616,30,"升级依次需要 10、30、90、270 枚碎片和金币",21,cocoa);
+            bool maxed=DayPoolMaxed();
+            void DrawOffer(int count,float x,string title)
+            {
+                int cost=count*game.DrawPrice;
+                bool enabled=!maxed && game.coins>=cost;
+                Action buy=null;
+                if(enabled) buy=()=>RecruitDayHelper(count);
+                CrewButton(x,y+640,284,64,title,buy,count==1,28);
+                if(!maxed) CrewMark(CrewIcon.Coin,x+51,y+724,31);
+                Text(x+32,y+706,250,36,maxed?"全部满级":enabled?$"{cost:N0} 金币":$"{cost:N0} · 差 {cost-game.coins:N0}",21,enabled?forest:cocoa);
+            }
+            DrawOffer(1,66,"招募一次");
+            DrawOffer(10,370,"十连招募");
             Text(150,y+731,420,56,"查看阵容  ›",25,forest);
             Box(299,y+775,120,2,forest);
-            HitBox(150,y+731,420,56,()=>nightPage=NightPage.Crew);
+            HitBox(150,y+742,420,45,()=>nightPage=NightPage.Crew);
         }
 
         const int DormPageSize=6;
@@ -243,7 +262,7 @@ namespace CosmicKitchen
             bool reserves=game.roster.Exists(Reserve);
             int filled=0;
             foreach(var member in dayTeam) if(member!=null) filled++;
-            float y=DrawCrewClipboard(placing?"选择要替换的助手":"上阵助手",794,CrewIcon.Check);
+            float y=DrawCrewClipboard(placing?"选择上阵位置":"上阵助手",794,CrewIcon.Check);
             PaperTile(55,y+405,610,180,24);
             float firstRow=y+495-filled*27, row=firstRow;
             for(int i=0;i<dayTeam.Length;i++)
@@ -266,7 +285,7 @@ namespace CosmicKitchen
                     Box(x+76,top+88,44,8,paperWhite,4);
                     Box(x+94,top+70,8,44,paperWhite,4);
                     Text(x,top+146,196,42,$"空位 {slot+1}",26,forest);
-                    Text(x,top+190,196,37,reserves?"选择助手":"去招募",22,cocoa);
+                    Text(x,top+190,196,37,placing?"安排到这里":reserves?"选择助手":"去招募",22,cocoa);
                     continue;
                 }
                 CrewBadge(hero,x,top,false);
@@ -287,8 +306,10 @@ namespace CosmicKitchen
             if(placing)
             {
                 var skill=game.SkillFor(incomingHelper);
-                Text(55,y+599,610,52,$"让{incomingHelper.spec.name}上阵   ·   {skill.name}  {skill.summary}",22,forest);
-                CrewButton(160,y+665,400,80,chosen!=null?"返回员工详情":"返回招募结果",LobbyBack,true);
+                PaperTile(55,y+594,610,67,24);
+                DrawHelperPortrait(incomingHelper.spec,100,y+627,60);
+                Text(147,y+597,506,57,$"待上阵   {incomingHelper.spec.name}   ·   {skill.name}  {skill.summary}",22,forest,true);
+                CrewButton(160,y+677,400,75,chosen!=null?"返回员工详情":"返回招募结果",LobbyBack,true);
             }
             else
             {

@@ -102,9 +102,11 @@ namespace CosmicKitchen
             item.type=radius>0?Image.Type.Sliced:Image.Type.Simple;
             if(radius>0)item.pixelsPerUnitMultiplier=32/radius;
         }
-        public void Label(float x,float y,float w,float h,string value,int size,Color c,bool start,Font font)
+        public void Label(float x,float y,float w,float h,string value,int size,Color c,bool start,Font font,float angle=0,float widthScale=1)
         {
-            var item=labels.Take(transform,"Label",order++,x,y,w,h);
+            var item=labels.Take(transform,"Label",order++,x,y,w/widthScale,h);
+            item.rectTransform.localScale=new Vector3(widthScale,1,1);
+            item.rectTransform.localRotation=angle==0?Quaternion.identity:Quaternion.Euler(0,0,angle);
             item.font=font;
             item.fontSize=size;
             item.fontStyle=FontStyle.Bold;

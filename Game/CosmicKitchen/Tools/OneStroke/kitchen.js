@@ -24,7 +24,9 @@ document.addEventListener("visibilitychange", syncDayMusic);
 const icon = (id, style = "") => `<svg class="${style}" aria-hidden="true"><use href="#${id}"/></svg>`;
 
 function fit() {
-    const { clientWidth: width, clientHeight: viewportHeight } = document.documentElement;
+    const insets = getComputedStyle(document.body);
+    const width = document.documentElement.clientWidth - parseFloat(insets.paddingLeft) - parseFloat(insets.paddingRight);
+    const viewportHeight = document.documentElement.clientHeight - parseFloat(insets.paddingTop) - parseFloat(insets.paddingBottom);
     const height = Math.min(1560, Math.max(1280, 720 * viewportHeight / width));
     kitchen.style.height = height + "px";
     kitchen.style.setProperty("--extra", height - 1280 + "px");
@@ -49,8 +51,9 @@ const recipes = [
 ];
 const item = (id, label) =>
     `<i class="item" role="img" aria-label="${label}" style="--x:${id%4};--y:${Math.floor(id/4)}"></i>`;
-const food = code => item(...foods[code]);
-const dish = id => item(id+8, recipes[id].name);
+const illustrated = (name,src) => '<i class="item" role="img" aria-label="'+name+'" style="background:center/contain no-repeat url('+src+')"></i>';
+const food = code => foods[code] ? item(...foods[code]) : illustrated(...pantryArt[code]);
+const dish = id => recipes[id].art ? illustrated(recipes[id].name,recipes[id].art) : item(id+8, recipes[id].name);
 const coin = '<i class="sprite coin"></i>';
 // Portraits in DayGuests.png, read left to right.
 const guestNames = ["露玛", "波波", "阿焰", "顾姨", "金金"];
@@ -93,7 +96,21 @@ function showDialog(html, dismiss = closeDialog) {
     $(".close").onclick = dismiss;
     ($(".dialog [autofocus]") || $(".close")).focus({preventScroll:true});
 }
+function refreshLedger() {
+    const value=crew.balance.toLocaleString("zh-CN");
+    const label=$("#ledgerBalance b");
+    label.textContent=crew.balance>=1000000?String(crew.balance):value;
+    const coinVisible=crew.balance<10000;
+    $("#ledgerBalance .coin").hidden=!coinVisible;
+    const length=label.textContent.length;
+    const size=length>=7?21:25;
+    label.style.fontSize=size+"px";
+    label.style.transform="rotate(1.3deg) scaleX("+Math.min(1,(coinVisible?86:122)/(length*size))+")";
+    $("#report").setAttribute("aria-label","营业账本，当前余额 "+value+" 金币");
+}
+
 function closeDialog() {
+    if(!$("#lobby").hidden) refreshLedger();
     $("#overlay").hidden = true;
     $(".dialog").replaceChildren();
     for (const el of kitchen.querySelectorAll("[inert]")) el.inert = false;
@@ -123,20 +140,34 @@ function card(hero, drawn = false) {
     </${tag}>`;
 }
 
-function showMenu() {
-    showDialog(`<h2>菜单</h2>
-        <div class="menuList">${recipes.map((recipe, i) => `
-            <div>${dish(i)}<strong>${recipe.name}</strong>
-                <span>${[...recipe.parts].map(food).join("")}</span>
-                <b>${coin}${recipe.price}</b>
-            </div>`).join("")}</div>
-        <p class="note">标价为基础售价，宣传加成按整单结算</p>`);
+let featuredDish=null;
+function showMenu(page = 0) {
+    const rows=page===11 ? recipes.slice(0,5) : specials.slice(page*5,page*5+5);
+    showDialog('<h2>菜单</h2>'+funds()+'<div class="menuList">'+rows.map((r,i)=>{
+        const owned=recipes.includes(r);
+        return '<div>'+(r.art?illustrated(r.name,r.art):dish(i))+'<strong>'+r.name+'</strong>'+
+            '<span>'+[...r.parts].map(food).join("")+'</span><b>'+coin+r.price+'</b>'+
+            '<button '+(owned || crew.balance<r.cost?'disabled':'')+'>'+(owned?'已解锁':'解锁<br>'+r.cost.toLocaleString())+'</button></div>';
+    }).join("")+'</div><div class="menuPages"><button>‹ 上一页</button><strong>'+
+        (page===11?'初始菜品':'第 '+(page+1)+' 阶 · 共 11 阶')+'</strong><button>下一页 ›</button></div>');
+    const turns=document.querySelectorAll(".menuPages button");
+    turns[0].onclick=()=>showMenu((page+11)%12);
+    turns[1].onclick=()=>showMenu((page+1)%12);
+    document.querySelectorAll(".menuList button").forEach((button,i)=>button.onclick=()=>{
+        const row=rows[i];
+        if(recipes.includes(row) || crew.balance<row.cost) return;
+        crew.balance-=row.cost;
+        recipes.push(row);
+        featuredDish=recipes.length-1;
+        showMenu(page);
+        notify(row.name+"已加入菜单");
+    });
 }
 
 function showDorm(previous = closeDialog) {
     const residents = [...collection];
     const progress = h => h.cost === undefined ? "已满级" :
-        crew.canUpgrade(h) ? "可升级" : `${h.points}/${Crew.pointsPerUpgrade} 点`;
+        crew.canUpgrade(h) ? "可升级" : `${h.points}/${h.requiredShards} 碎片`;
     showDialog(`<h2>员工宿舍</h2>
         <div id="residents">${residents.map(h => `<div>${card(h)}
             <small>${team.includes(h) ? "已上阵" : "休息中"} · ${progress(h)}</small></div>`).join("")}</div>
@@ -157,9 +188,27 @@ function showCrew() {
         <p class="note">点选助手可升级或更换同技能的伙伴</p>
         <div class="crewActions"><button class="quiet">员工宿舍</button>
             <button id="find" class="goldButton">招募助手</button></div>`);
-    [...$("#crew").children].forEach((el,i) => el.onclick = () => staffPicker(i));
+    [...$("#crew").children].forEach((el,i) => el.onclick = () => showSwap(i));
     $(".quiet").onclick = () => showDorm(showCrew);
     $("#find").onclick = recruitPanel;
+}
+
+function showSwap(slot) {
+    const active=team[slot];
+    const choices=[active,...[...collection].filter(h=>h!==active && h.skill===active.skill)];
+    showDialog(`<h2>替换上阵</h2><div class="swaps">${choices.map((h,i)=>`
+        <section>${avatar(h.face,true)}<div><strong>${h.name} · ${Crew.grades[h.grade]}</strong>
+        <span>${i ? "候补" : "上阵中"} · ${h.skill}</span><p>${h.skill==="安抚" ? "耐心恢复 "+h.value+"% · 每人一次" : ability(h)}</p></div>
+        <button class="goldButton">${i?"上阵":"详情"}</button></section>`).join("")}
+        ${choices.length===1?"<p>暂无同技能替补，可招募更多助手</p>":""}</div>
+        <button id="recruitMore" class="goldButton">招募助手</button>`,showCrew);
+    document.querySelectorAll(".swaps button").forEach((button,i)=>button.onclick=()=>{
+        if(!i) return staffPicker(slot,active,()=>showSwap(slot));
+        team[slot]=choices[i];
+        showOnDuty();
+        showCrew();
+    });
+    $("#recruitMore").onclick=recruitPanel;
 }
 
 function funds() {
@@ -169,7 +218,7 @@ function funds() {
 function staffPicker(slot, resident = null, back = showCrew) {
     const active = team[slot], h = resident || active;
     const peers = [...collection].filter(other => other.skill === h.skill && other !== h);
-    const max = h.cost === undefined, need = Crew.pointsPerUpgrade;
+    const max = h.cost === undefined, need = h.requiredShards;
     const assist = h.skill === "助攻", soothe = h.skill === "安抚";
     const unit = assist ? "秒" : "%";
     const metric = assist ? "代炒间隔" : soothe ? "耐心恢复" : "售价提升";
@@ -187,9 +236,9 @@ function staffPicker(slot, resident = null, back = showCrew) {
             <div><strong>${h.skill}</strong><span>${assist ? "手动触发" : "被动技能"}</span><br>${description}</div>
             <div>${metric}<b>${h.value}${unit}</b>${max ? "" : "→"}<strong>${max ? "已满级" : (h.value+h.step)+unit}</strong></div>
         </div>
-        <div class="heroProgress">✦ 英雄点数<small>${missing ? "还差 "+(h.cost-crew.balance).toLocaleString()+" 金币" : ""}</small>
+        <div class="heroProgress">✦ 英雄碎片<small>${missing ? "还差 "+(h.cost-crew.balance).toLocaleString()+" 金币" : ""}</small>
             <strong>${max ? "已满级" : h.points+"/"+need}</strong></div>
-        <div class="heroMeter">${Array.from({length:need},(_,i)=>'<i class="'+(max || i<h.points ? "filled" : "")+'"></i>').join("")}</div>
+        <div class="heroMeter"><i class="filled" style="flex:0 0 ${max?100:Math.min(100,h.points*100/need)}%"></i></div>
         <div class="upgradeActions"><button class="equip">${h === active ? "查看阵容" : "替换"+active.name}</button>
             <button class="goldButton upgrade" ${crew.canUpgrade(h) ? "" : "disabled"}>${max ? "已满级" : "升级 "+coin+h.cost.toLocaleString("zh-CN")}</button></div>
         ${peers.map(other=>'<button class="peer">查看'+other.name+' · '+Crew.grades[other.grade]+'</button>').join("")}
@@ -208,26 +257,47 @@ function staffPicker(slot, resident = null, back = showCrew) {
     $(".dialog").querySelectorAll(".peer").forEach((el,i) => el.onclick = () => staffPicker(slot,peers[i],back));
 }
 
+function drawTen() {
+    const cards=crew.drawTen();
+    if(!cards) return;
+    const added=cards.filter(c=>!c.duplicate).length;
+    chime([523,659,784,1046]);
+    showDialog(`<h2>十连招募</h2>${funds()}
+        <div class="batch">${cards.map(({hero,duplicate},i)=>`<div style="--i:${i}">
+        ${avatar(hero.face,true)}<strong>${hero.name}</strong>
+        <span class="${duplicate?"":"fresh"}">${duplicate?"碎片 +1":"新伙伴"}</span></div>`).join("")}</div>
+        <p>新伙伴 ${added} 位　 ·　 专属碎片 ${10-added} 枚</p>
+        <div class="offers"><button class="goldButton" id="visitDorm">员工宿舍</button>
+        <button id="drawTen" class="goldButton" disabled>再抽十次 ${(Crew.drawCost*10).toLocaleString()}</button></div>
+        <button class="quiet">返回招募</button>`,recruitPanel);
+    $("#visitDorm").onclick=()=>showDorm(recruitPanel);
+    const repeat=$("#drawTen");
+    repeat.onclick=drawTen;
+    if(crew.balance>=Crew.drawCost*10) setTimeout(()=>repeat.disabled=false,620);
+    $(".quiet").onclick=recruitPanel;
+}
+
 function recruitPanel() {
     const maxed = !crew.pool.length;
-    const ready = !maxed && crew.balance >= Crew.drawCost;
-    const label = maxed ? "全部满级" : !ready ? `还差 ${Crew.drawCost - crew.balance} 金币` : `招募一次 ${coin}${Crew.drawCost}`;
+    const offer=(id,title,cost)=>`<div><button id="${id}" class="goldButton" ${!maxed && crew.balance>=cost?"":"disabled"}>${title}</button>
+        <small>${maxed?"全部满级":coin+cost.toLocaleString()+(cost>crew.balance?" · 差 "+(cost-crew.balance).toLocaleString():" 金币")}</small></div>`;
     showDialog(`<h2>招募助手</h2>
         ${funds()}
         <div class="packFan" aria-hidden="true"><i></i><i></i><i></i></div>
         <button class="quiet" id="visitDorm">员工宿舍　${collection.size} 人　›</button>
-        <p class="note">只出普通卡，每张重复卡为对应英雄增加 1 点<br>攒满 ${Crew.pointsPerUpgrade} 点后可花金币升级</p>
-        <button id="draw" class="goldButton" ${ready ? "" : "disabled"}>${label}</button>
+        <p class="note">只出普通卡，重复卡转为 1 枚专属碎片<br>升级依次需要 10、30、90、270 枚碎片和金币</p>
+        <div class="offers">${offer("draw","招募一次",Crew.drawCost)}${offer("drawTen","十连招募",10*Crew.drawCost)}</div>
         <button class="quiet" id="lineup">查看阵容</button>`);
     $("#visitDorm").onclick = () => showDorm(recruitPanel);
     $("#lineup").onclick = showCrew;
+    $("#drawTen").onclick = drawTen;
     $("#draw").onclick = () => {
         const result = crew.draw();
         if (!result) return;
         const { hero, duplicate } = result;
         const slot = team.findIndex(h => h.skill === hero.skill);
-        showDialog(`<h2>${duplicate ? "英雄点数 +1" : "招募成功"}</h2>${card(hero,true)}
-            <p>${duplicate ? `${hero.name} · ${Crew.grades[hero.grade]}　英雄点数 ${hero.points}/${Crew.pointsPerUpgrade}` : ability(hero)}</p>
+        showDialog(`<h2>${duplicate ? "英雄碎片 +1" : "招募成功"}</h2>${card(hero,true)}
+            <p>${duplicate ? `${hero.name} · ${Crew.grades[hero.grade]}　英雄碎片 ${hero.points}/${hero.requiredShards}` : ability(hero)}</p>
             <button class="goldButton">${duplicate ? (crew.canUpgrade(hero) ? "去升级" : "查看升级") : "立即上阵"}</button>
             <button class="quiet">返回招募</button>`);
         $(".dialog .goldButton").onclick = () => {
@@ -240,7 +310,30 @@ function recruitPanel() {
     };
 }
 
-$("#menu").onclick = showMenu;
+const levels=[0,0,0,0], stationPrices=[1200,3600,10800,32400,97200];
+function stationPanel() {
+    const names=["切条台","油炸锅","饮料机","打包台"];
+    const time=(i,n)=>Number(Shift.secondsFor(i,n).toFixed(2))+"秒";
+    showDialog('<h2>厨房设备</h2>'+funds()+'<div class="workshop">'+levels.map((level,i)=>{
+        const max=level>=5, cost=stationPrices[level], buy=!max && crew.balance>=cost;
+        return '<div><i class="equipment"></i><section><strong>'+names[i]+'　Lv.'+level+'</strong><span>'+
+            time(i,level)+(max?'':' → '+time(i,level+1))+'</span><b style="--level:'+level+'"></b></section>'+
+            '<button '+(buy?'':'disabled')+'>'+(max?'已满级':'升级<br>'+cost.toLocaleString()+' 金币')+'</button><small>'+(max?'已提速至上限':buy?'节省 '+time(i,9):'还差 '+(cost-crew.balance).toLocaleString())+'</small></div>';
+    }).join("")+'</div><small>每级缩短基础用时的 10%</small>');
+    document.querySelectorAll(".workshop button").forEach((button,i)=>{
+        tile(button.parentNode.firstElementChild,[22,25,15,26][i]);
+        button.onclick=()=>{
+            const cost=stationPrices[levels[i]];
+            if(levels[i]>=5 || crew.balance<cost) return;
+            crew.balance-=cost;
+            levels[i]++;
+            stationPanel();
+            chime([523,784,1046]);
+        };
+    });
+}
+$("#stations").onclick=stationPanel;
+$("#menu").onclick = ()=>showMenu();
 $("#dorm").onclick = () => showDorm();
 $("#staff").onclick = showCrew;
 $("#recruit").onclick = recruitPanel;
@@ -322,6 +415,7 @@ function showOnDuty() {
     $("#onDuty").innerHTML = team.map(({face}, slot) => staffSprite(face,slot)).join("");
 }
 function night() {
+    refreshLedger();
     syncDayMusic();
     kitchen.className = "night";
     $("#service").hidden = true;
@@ -412,7 +506,12 @@ function newDay() {
         cues ??= new AudioContext();
         cues.resume().catch(() => {});
     }
-    shift = new Shift({ day:day+1, recipes, crew:team, balance:crew.balance });
+    shift = new Shift({ day:day+1, levels, recipes, crew:team, balance:crew.balance });
+    if(featuredDish!=null) {
+        shift.queue[0]=shift.guest(0,[featuredDish,1],36);
+        shift.queue[0].drink=shift.queue[0].fries=true;
+        featuredDish=null;
+    }
     shift.promoter = team.find(h => h.skill === "宣传");
     day++;
     paused = false;
@@ -434,7 +533,7 @@ function newDay() {
         };
     });
     changeGuest(day === 1);
-    if (day === 1) notify("点土豆自动切炸，炸好点锅装盘");
+    if (day === 1) notify("按住土豆切条，炸好点锅装盘");
     if (day >= 3) notify("点顾客换桌 · 双菜 +25%");
     refreshQueue();
     updateClock();
@@ -471,10 +570,11 @@ function renderCash() {
     cash.hidden = !shift.cash.some(Boolean);
     if(cash.hidden || cashPoints.length===shift.cash.length) return;
     let batch=0;
+    shift.coinLanding=shift.seconds-.46;
     for(let i=cashPoints.length;i<shift.cash.length;i++) {
-        const value=shift.cash[i], p=scatterPoint(value===100);
+        const value=shift.cash[i], p=scatterPoint(value>=100);
         const el=document.createElement("div");
-        el.className="loose money"+value;
+        el.className="loose money"+Math.min(100,value)+(value>100?" bundle":"");
         el.textContent=value;
         el.setAttribute("aria-label",value+" 元");
         el.style.cssText="left:"+p.x+"px;top:"+(8+Math.random()*55)+"px;--dx:"+(155-p.x)+"px;--dy:-95px;--delay:"+Math.min(batch++*32,240)+"ms;--tilt:"+(Math.random()*20-10)+"deg";
@@ -505,6 +605,7 @@ function updateThief(dt) {
 }
 
 function releaseHand() {
+    if (hand?.btn?.id === "potato") shift.cancelSlicing();
     hand = null;
     shift?.cancelHold();
     renderCounter();
@@ -515,7 +616,7 @@ function tile(el, index) {
 }
 
 function renderFryer() {
-    const t=shift.fryTime, ready=t>=Shift.readyTime, frying=t>=Shift.cutTime && !ready;
+    const t=shift.fryTime, ready=t>=shift.readyTime, frying=t>=shift.cutTime && !ready;
     const potato=$("#potato"), fryer=$("#fryer"), tray=$("#tray");
     tile(tray,16+shift.fries);
     tray.setAttribute("aria-label","薯条 "+shift.fries+"/"+Shift.capacity);
@@ -525,19 +626,19 @@ function renderFryer() {
     else delete fryer.dataset.remaining;
     fryer.classList.toggle("lit",ready && shift.fries<Shift.capacity);
     fryer.classList.toggle("cooking",frying);
-    fryer.style.setProperty("--cook",(t-Shift.cutTime)/(Shift.readyTime-Shift.cutTime));
+    fryer.style.setProperty("--cook",(t-shift.cutTime)/(shift.readyTime-shift.cutTime));
     potato.classList.toggle("lit",t<0 && !shift.fries && current().fries && !current().gotFries);
-    const cut=t>=0 && t<Shift.cutTime, flying=$("#flying"), slash=$("#slash");
+    const cut=t>=0 && t<shift.cutTime, flying=$("#flying"), slash=$("#slash");
     potato.classList.toggle("busy",t>=0);
     flying.hidden=!cut;
     slash.hidden=true;
     if (cut) {
-        const phase=t/Shift.cutTime, p=Math.max(0,(phase-.73)/.27);
-        const y=-120*Math.sin(Math.min(phase/.16,1)*Math.PI/2) + 115*p*p - 48*Math.sin(Math.PI*p);
-        const strike=(phase-.16)*9, beat=strike%1;
-        tile(flying,phase<.68?22:29);
-        flying.style.transform="translate("+(-116*p)+"px,"+y+"px) rotate("+(10*Math.sin(strike*6.28))+"deg) scale("+(phase<.68?"1.16":"1.45,.54")+")";
-        if(strike>=0 && strike<5 && beat<.82) {
+        const phase=t<shift.sliceTime ? .68*t/shift.sliceTime : .68+.32*(t-shift.sliceTime)/.64, p=Math.max(0,(phase-.73)/.27);
+        const y=-120*Math.sin(Math.min(phase/.08,1)*Math.PI/2) + 115*p*p - 48*Math.sin(Math.PI*p);
+        const strike=phase*8.5+.28, beat=strike%1;
+        tile(flying,t<shift.sliceTime?22:29);
+        flying.style.transform="translate("+(-116*p)+"px,"+y+"px) rotate("+(10*Math.sin(strike*6.28))+"deg) scale("+(t<shift.sliceTime?"1.16":"1.45,.54")+")";
+        if(t<shift.sliceTime && beat<.82) {
             tile(slash,Math.floor(strike)%2===0?27:28);
             slash.hidden=false;
             slash.style.opacity=Math.sin(beat/.82*Math.PI);
@@ -548,12 +649,12 @@ function renderFryer() {
 
 function kitchenTap(id) {
     if (id==="potato") {
-        if (!shift.startFrying()) return notify(shift.fryTime>=Shift.readyTime?"点击炸锅取出薯条":"薯条制作中");
+        if (!shift.startFrying()) return notify(shift.fryTime>=shift.readyTime?"点击炸锅取出薯条":"薯条制作中");
     } else if (id==="fryer") {
-        if (!shift.takeFries()) return notify(shift.fryTime<0?"先点土豆切条":shift.fryTime<Shift.readyTime?"还在油炸":"托盘已满");
+        if (!shift.takeFries()) return notify(shift.fryTime<0?"先按住土豆切条":shift.fryTime<shift.readyTime?"还在油炸":"托盘已满");
         fly('<i class="equipment friesIcon"></i>',$("#fryer"),$("#tray"));
     } else {
-        if (!shift.serveFries()) return notify(!current().fries?"顾客没有点薯条":current().gotFries?"已送出薯条":shift.fryTime>=Shift.readyTime?"点击炸锅取出薯条":shift.fryTime<0?"先点土豆切条":"还在油炸");
+        if (!shift.serveFries()) return notify(!current().fries?"顾客没有点薯条":current().gotFries?"已送出薯条":shift.fryTime>=shift.readyTime?"点击炸锅取出薯条":shift.fryTime<0?"先按住土豆切条":"还在油炸");
         fly('<i class="equipment friesIcon"></i>',$("#tray"),$("#friesOrder"));
     }
     chime([440,660]);
@@ -565,36 +666,51 @@ function renderCounter() {
     counter.hidden=!guest;
     if (!guest) return;
     renderCash();
-    const needFries=guest.fries && !guest.gotFries, needsDrink=guest.drink && !shift.filled;
+    const needFries=guest.fries && !guest.gotFries, needsDrink=guest.drink && !shift.drinkServed;
     $("#completed").textContent=guest.done.filter(Boolean).length+" / "+guest.orders.length;
     $("#friesOrder").hidden=!guest.fries;
     $("#drinkOrder").hidden=!guest.drink;
     $("#friesOrder").classList.toggle("served",!!guest.gotFries);
-    $("#drinkOrder").classList.toggle("served",!!shift.filled);
+    $("#drinkOrder").classList.toggle("served",!!shift.drinkServed);
     $("#hint").disabled=!!c;
     if (c) {
-        let action = needsDrink ? "接饮料" : "打包";
+        let action = needsDrink ? (shift.filled ? "递饮料" : "接饮料") : "打包";
         if (needFries) {
-            action = shift.fries ? "送薯条" : shift.fryTime < 0 ? "切土豆" :
-                shift.fryTime < Shift.readyTime ? "制作中" : "取薯条";
+            action = shift.fries ? "送薯条" : shift.fryTime < 0 ? "按住切条" :
+                shift.fryTime < shift.readyTime ? "制作中" : "取薯条";
         }
         $("#hint span").textContent = action;
     }
     if (visibleTicket!==guest) {
         visibleTicket=guest;
-        if (hand?.task !== "pour") hand=null;
+        if (hand?.task !== "pour" && hand?.btn?.id !== "potato") hand=null;
         $(".packing").innerHTML=dish(guest.orders[0]);
     }
     if(c) drag=null;
     renderFryer();
     const pack=$('[data-task="pack"]'), pour=$('[data-task="pour"]');
     pack.disabled=!c || needFries || needsDrink;
-    pour.disabled=shift.filled;
+    pour.disabled=shift.filled && (!guest.drink || shift.drinkServed);
     pack.classList.toggle("holding",shift.task==="pack");
     tile(pour,shift.filled?15:shift.task==="pour"?Math.max(1,Math.round(14*shift.progress)):0);
+    const zoom=$("#pourZoom");
+    zoom.hidden=shift.task!=="pour";
+    if (!zoom.hidden) {
+        tile(zoom,Math.max(1,Math.round(14*shift.progress)));
+        zoom.style.setProperty("--fill",Math.round(100*shift.progress)+"%");
+    }
     if (shift.task==="pack") {
         const btn=pack;
-        const frame=Math.round(shift.progress*31),p=frame/31;
+        const phase=(a,b)=>{
+            const t=Math.min(1,Math.max(0,(shift.progress-a)/(b-a)));
+            return t*t*(3-2*t);
+        };
+        const p=Math.min(1,shift.progress/.56),frame=Math.round(p*31);
+        btn.style.setProperty("--lift",phase(.53,.72));
+        btn.style.setProperty("--bag",phase(.60,.76));
+        btn.style.setProperty("--drop",phase(.735,.915));
+        btn.style.setProperty("--cut",24*(1-phase(.90,.97))+"%");
+        btn.style.setProperty("--settle",Math.sin(Math.PI*Math.min(1,Math.max(0,(shift.progress-.895)/.095))));
         const fall=Math.min(1,Math.max(0,(p-.065)/.18));
         const tuck=Math.min(1,Math.max(0,(p-.635)/.19));
         btn.style.setProperty("--col",frame%8*100/7+"%");
@@ -643,8 +759,23 @@ function sweep(e,trail=hand) {
 cash.onpointerdown=counter.onpointerdown=e=>{
     if (!e.isPrimary || e.button!==0 || !advance()) return;
     const btn=e.target.closest("button");
-    if (btn?.id && e.currentTarget===counter) return kitchenTap(btn.id);
+    if (btn?.id && e.currentTarget===counter) {
+        if (btn.id==="potato" && shift.fryTime<0) {
+            hand={id:e.pointerId,btn};
+            counter.setPointerCapture(e.pointerId);
+        }
+        return kitchenTap(btn.id);
+    }
     if (e.currentTarget === cash ? cash.hidden : !btn || btn.disabled) return;
+    if (btn?.dataset.task==="pour" && shift.filled) {
+        if (shift.serveDrink()) {
+            chime([660,880]);
+            fly('<i class="sodaCup"></i>',btn,$("#drinkOrder"));
+            renderCounter();
+        }
+        else notify("顾客没有点饮料");
+        return;
+    }
     hand={id:e.pointerId,btn,task:btn?.dataset.task};
     e.currentTarget.setPointerCapture(e.pointerId);
     if (btn) shift.hold(hand.task,0);
@@ -679,14 +810,29 @@ function changeGuest(showHint = false) {
 }
 
 function refreshQueue() {
+    const noble=current().noble;
+    $("#line").classList.toggle("royalVisit",!!noble);
+    if(noble && !current().announced) {
+        current().announced=shift.seconds;
+        chime([523,659,784,1046]);
+    }
+    $("#royal").hidden=!noble || current().announced-shift.seconds>=1.85;
     $("#line").innerHTML = shift.queue.map((g, index) => `
         <div class="ticket ${index ? "" : "front"}" data-id="${g.id}">
-            ${avatar(g.face)}
-            <span class="count">${g.orders.length}道${g.drink ? '<i class="cupMark" aria-label="含饮料"></i>' : ""}</span>
-            <div class="track" role="meter" aria-label="${guestNames[g.face]}的耐心" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+            ${g.noble ? '<i class="guests duke"></i>' : avatar(g.face)}
+            <span class="count">${g.noble?'×2':g.orders.length+'道'}${g.drink ? '<i class="cupMark" aria-label="含饮料"></i>' : ""}</span>
+            <div class="track" role="meter" aria-label="${g.noble?'公爵':guestNames[g.face]}的耐心" aria-valuemin="0" aria-valuemax="100"><i></i></div>
         </div>`).join("");
+    // A newly prioritized ticket inherits its own patience immediately.
+    shift.queue.forEach((g,i) => {
+        const track = $("#line").children[i]?.querySelector(".track");
+        if (!track) return;
+        const ratio = Math.max(0,Math.min(1,g.remaining/g.patience));
+        track.firstElementChild.style.width = 100*ratio + "%";
+        track.setAttribute("aria-valuenow",Math.round(100*ratio));
+    });
 
-    if (day >= 3) shift.queue.forEach((guest, i) => {
+    if (!noble && day >= 3) shift.queue.forEach((guest, i) => {
         if (!i) return;
         $("#line").children[i].onclick = () => {
             if (!advance() || drag || !shift.prioritize(guest)) return;
@@ -696,12 +842,12 @@ function refreshQueue() {
         };
     });
     const guest = current();
-    $("#orderTitle").textContent = guestNames[guest.face] + "的订单";
+    $("#orderTitle").textContent = noble ? "公爵 ×2" : guestNames[guest.face] + "的订单";
 
     $("#orderPrice").textContent = "+" + shift.quote(guest);
     $("#dishes").innerHTML = guest.orders.map((id, i) => `
         <button ${guest.done[i] ? 'class="served" disabled' : ""}>
-            ${dish(id)}<strong aria-hidden="true">${recipes[id].name}</strong>
+            ${dish(id)}<strong aria-hidden="true" style="font-size:${Math.min(29,Math.floor(238/recipes[id].name.length))}px">${recipes[id].name}</strong>
             <span class="parts"></span>
             <span class="status" role="img" aria-label="${guest.done[i] ? "已上桌" : "待制作"}">${guest.done[i] ? icon("tick") : ""}</span>
         </button>`).join("");
@@ -792,19 +938,22 @@ function wallet(amount) {
     if (number.scrollWidth > 76) number.style.fontSize = Math.floor(32 * 75 / number.scrollWidth) + "px";
 }
 
+function finishDay() {
+    cash.hidden=true;
+    cash.replaceChildren();
+    drag=hand=null;
+    crew.balance=shift.balance;
+    syncDayMusic();
+    $("#time").textContent="00:00";
+    wallet(crew.balance);
+    $("#message").classList.remove("show");
+}
+
 function handle(events) {
     if (!events.length) return;
     if (events.length === 1 && events[0].type === "pickup") { renderCash(); wallet(shift.balance); return; }
     if (shift.ended) {
-        cash.hidden=true;
-        cash.replaceChildren();
-        drag = null;
-        hand = null;
-        crew.balance = shift.balance;
-        syncDayMusic();
-        $("#time").textContent = "00:00";
-        wallet(crew.balance);
-        $("#message").classList.remove("show");
+        finishDay();
         showSettlement();
         returnTo = $("#start");
         return;
@@ -844,11 +993,17 @@ function advance() {
         }
         renderCounter();
     }
-    const cooking=shift.fryTime>=0 && shift.fryTime<Shift.readyTime;
+    const cooking=shift.fryTime>=0 && shift.fryTime<shift.readyTime;
     handle(shift.tick(dt));
+    if (shift.coinLanding!=null && shift.seconds<=shift.coinLanding) {
+        shift.coinLanding=null;
+        chime([2093,2637,3136]);
+    }
+    if (!$("#royal").hidden && (!current()?.noble || drag || current().announced-shift.seconds>=1.85))
+        $("#royal").hidden=true;
     updateThief(dt);
     if(cooking && !shift.ended) {
-        if(shift.fryTime>=Shift.readyTime) { chime([784,988]); renderCounter(); }
+        if(shift.fryTime>=shift.readyTime) { chime([784,988]); renderCounter(); }
         else renderFryer();
     }
 
@@ -869,21 +1024,39 @@ function pause() {
     if (!advance()) return;
     releaseHand();
     paused = true;
+    document.body.classList.add('paused');
     syncDayMusic();
     cancelAnimationFrame(frameId);
     drag = null;
     function resume() {
         closeDialog();
         paused = false;
+        document.body.classList.remove('paused');
         syncDayMusic();
         lastTime = performance.now();
         frameId = requestAnimationFrame(frame);
     }
-    showDialog(`<h2>一笔开席 · 暂停</h2>
-        <p>第 ${day} 天　已招待 ${shift.served} 位　收入 +${shift.earned}</p>
-        <p>第2天起一笔双菜 +25%，三菜 +60%。<br>小偷会偷最值钱的散钱，点它赶走。<br>第3天起点顾客换桌，慢客愿意久等。<br>点土豆切条，炸好点锅装盘，点托盘送薯条。<br>按订单接满饮料，长按纸袋打包，扫过钱币收款。<br>第5天起富豪付三倍，等候时间短。<br>横竖连相邻的食材，顺序不限。<br>滑回上一格可撤销，点菜品看提示。<br>做完整单才收钱，超时扣整单金额的 ${Shift.penaltyPercent}%。<br>打烊时未拾取的钱币不计收入。</p>
-        <button class="goldButton">继续营业</button>`,resume);
-    $(".dialog .goldButton").onclick = resume;
+    showDialog(`<h2>营业暂停</h2><div class="pauseSheet">
+        <div class="summary">第 ${day} 天　 已接待 ${shift.served} 位　 ${coin}${shift.earned}</div>
+        <section>${dish(0)}<div><strong>连线出餐</strong><p>横竖连接食材，滑回上一格可撤销<br>第 2 天起，一笔双菜 +25%，三菜 +60%</p></div></section>
+        <section><i class="equipment"></i><div><strong>提前备餐</strong><p>按住土豆切条，炸好点锅装盘，点盘送餐<br>长按接饮料，点按递送，配齐后长按打包</p></div></section>
+        <section>${coin}<div><strong>记得收款</strong><p>滑过钱币收款，点击小偷赶走它<br>超时扣单价的 ${Shift.penaltyPercent}%，打烊后散钱不计入</p></div></section>
+        <small>${day<3?"第 3 天起可以点顾客换桌，贵族订单金币翻倍":"贵族光临时优先服务，其他顾客暂停消耗耐心"}</small></div>
+        <div class="offers"><button class="goldButton" id="leaveDay">回到餐厅</button>
+        <button class="goldButton" id="resumeDay">继续营业</button></div>
+        <small>回到餐厅将提前打烊，保留已收金币，下次开启新一天</small>`,resume);
+    tile($(".pauseSheet .equipment"),23);
+    $("#resumeDay").onclick=resume;
+    $("#leaveDay").onclick=()=>{
+        shift.close();
+        paused=false;
+        document.body.classList.remove("paused");
+        finishDay();
+        updateCasts();
+        night();
+        returnTo=$("#start");
+        closeDialog();
+    };
 }
 $("#start").onclick = newDay;
 $("#pause").onclick = pause;
@@ -966,7 +1139,8 @@ function refreshBoard() {
     [...plates.children].forEach((el,i) => {
         const picked = stroke.includes(i);
         const guided = hint?.includes(i);
-        el.className = "plate" + (picked ? " picked" : guided ? " guided" : "");
+        const touched = drag && stroke.at(-1)===i;
+        el.className = "plate" + (picked ? " picked" : guided ? " guided" : "") + (touched ? " touch" : "");
         while (el.lastElementChild !== el.firstElementChild) el.lastElementChild.remove();
         if (picked || guided) {
             const num = (picked ? stroke : hint).indexOf(i) + 1;

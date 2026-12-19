@@ -44,7 +44,7 @@ public static class OrbitBuild
         restaurant.coins=100;
         var shift=new DayService(restaurant,1,0,0,0,new System.Random(1));
         foreach(int index in shift.cells)Require(restaurant.foods[index].icon);
-        shift.Tick(120);
+        shift.Tick(DayService.DurationSeconds);
         if(!shift.Ended || shift.queue.Count!=0 || shift.penalty<=0 ||
             restaurant.coins!=100-shift.penalty || restaurant.coins<0)
             throw new Exception("Restaurant closing and missed orders");
@@ -62,8 +62,6 @@ public static class OrbitBuild
             Require(RestaurantMainScene.Portrait(unit));
             if(!string.IsNullOrEmpty(unit.card))Require(unit.card);
         }
-        for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);
-        foreach(var name in new[]{"Back","Sky","Spark","Halo","Prism"})Require("Stars/Recruit"+name);
         for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);
         foreach(var name in new[]{"Back","Sky","Spark","Halo","Prism"})Require("Stars/Recruit"+name);
         for(int i=0;i<6;i++){Require("Stars/Sky"+i);Require("Stars/Tile"+i);for(int j=1;j<4;j++)Require("Stars/Tile"+i+"_"+j);}
@@ -98,7 +96,9 @@ public static class OrbitBuild
         Require("DinerLobby");
         Require("CrewClipboard");
         Require("CrewControls",1,1);
-        foreach(var name in new[]{"Menu","Recruit","Schedule","Dorm","Open","Ledger"}) Require("Diner"+name);
+        foreach(var name in new[]{"Menu","Recruit","Schedule","Dorm","Open","Ledger","Stations"}) Require("Diner"+name);
+        Require("CounterAtlas");
+        Require("NobleDuke");
         Require("DinerStaffA",1,1);
         Require("DinerStaffB",1,1);
         Require("MenuBoard",2,3);

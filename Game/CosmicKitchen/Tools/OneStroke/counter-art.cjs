@@ -305,7 +305,14 @@ const basket=`<path d="M4 82L27 34Q31 26 45 26H157Q166 26 171 38L190 83L186 136Q
 '<path d="M138 53L150 21L202 6" fill="none" stroke="#434244" stroke-width="8"/><path d="M158 19L202 6" stroke="#333" stroke-width="18" stroke-linecap="round"/><path d="M158 15L202 2" stroke="#aaa" stroke-width="4" stroke-linecap="round"/>'+
 '<rect x="16" y="146" width="30" height="6" rx="3" fill="#333"/><rect x="147" y="146" width="30" height="6" rx="3" fill="#333"/>'+
 [62,127].map((x,i)=>'<circle cx="'+x+'" cy="119" r="15" stroke="#6d330f" stroke-width="3" fill="'+(i?'#5ed419':'url(#orange)')+'"/><ellipse cx="'+(x-4)+'" cy="113" rx="7" ry="4" fill="white"/>').join('');
-const sticks=Array.from({length:10},(_,i)=>'<rect x="'+(34+12*i)+'" y="'+(i%3*5+30)+'" width="11" height="48" rx="3" fill="url(#gold)" stroke="#c7780a" stroke-width="2" transform="rotate('+(i%4*10-13)+' '+(34+12*i)+' 65)"/>').join('');
+// Loose, hand-cut fries: vary length, thickness, angle and depth so the tray reads as a pile.
+const friesPile=[
+ [39,59,12,35,-24],[53,47,13,42,19],[68,62,12,31,-9],[84,45,13,46,12],
+ [99,57,12,38,-21],[114,48,13,43,24],[128,62,12,32,-12],[143,50,12,40,16],
+ [48,72,12,27,28],[64,70,13,31,-22],[79,69,12,28,17],[94,73,13,25,-7],
+ [109,69,12,31,-27],[124,74,13,24,21],[139,68,12,29,-15],[154,70,11,27,9]
+];
+const sticks=friesPile.map(([x,y,w,h,a],i)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+(w/2)+'" fill="'+(i%4===0?'#fcae16':'url(#gold)')+'" stroke="#c7780a" stroke-width="2" transform="rotate('+a+' '+(x+w/2)+' '+(y+h/2)+')"/>').join('');
 tile(24,216,161,'<g transform="translate(0 5)">'+basket+'</g>');
 tile(25,216,161,'<g transform="translate(0 5)">'+basket+sticks+'</g>');
 tile(26,128,134,`<path d="M6 90L23 34L40 24L44 10L102 4L114 34L124 106L51 130L13 119Z" fill="#ffd99d" stroke="#83390c" stroke-width="4"/><path d="M12 112L37 43L51 129Z" fill="#d7904a"/><path d="M39 31L111 24L122 105L52 120Z" fill="#fff0c5"/><path d="M40 27L46 10L101 4L114 43L59 57Z" fill="#fff8e5" stroke="#c27535" stroke-width="3"/><path d="M84 30L92 41L106 44L96 56L97 70L82 65L69 71L70 56L60 45L76 42Z" fill="url(#red)" stroke="#a43817" stroke-width="3"/>`);

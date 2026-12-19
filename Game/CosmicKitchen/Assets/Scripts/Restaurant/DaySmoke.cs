@@ -150,17 +150,17 @@ namespace CosmicKitchen
                     if (service.Fries == 0)
                     {
                         if (service.FryTime < 0) Check(service.StartFrying(),"Start potato");
-                        service.AdvanceFryer(DayService.ReadyTime);
+                        service.AdvanceFryer(service.ReadyTime);
                         Check(service.TakeFries(),"Take a portion");
                     }
                     Check(service.ServeFries(),"Serve fries");
                 }
-                foreach(int cx in FirstGuest.drink ? new[]{175,60} : new[]{60})
+                foreach(int cx in FirstGuest.drink ? new[]{175,175,60} : new[]{60})
                 {
                     if (service.Collecting) break;
                     float x=360+(cx-300)*CounterScale, y=CounterTop+58*CounterScale;
                     Check(ServicePointerDown(x,y),"Press counter");
-                    service.Hold(counterTask,1.6f);
+                    if(counterTask!=0) service.Hold(counterTask,2f);
                     ServicePointerUp(x,y);
                 }
                 ResetRecipe();
@@ -288,7 +288,7 @@ namespace CosmicKitchen
             TapDayButton(620, shopTop + 52);
             yield return "BeforeOpening";
             TapProp(openSign);
-            Check(service != null && service.left == 120 && service.queue.Count == 0, "New day");
+            Check(service != null && service.left == DayService.DurationSeconds && service.queue.Count == 0, "New day");
             Check(!ServicePointerDown(CellX(0), CellY(0)), "No stroke before the first order");
             Check(Resources.Load<AudioClip>("BounceBean-Full-Loop")?.length > 119, "Full day music imported");
             Check(Texture("DayGuests") && Texture("OrderPaw") && Texture("OrderPending"), "Day order artwork");
@@ -322,7 +322,7 @@ namespace CosmicKitchen
                 ServicePointerUp(x,y);
             }
             TapStation(550);
-            service.AdvanceFryer(DayService.ReadyTime);
+            service.AdvanceFryer(service.ReadyTime);
             TapStation(445);
             Check(service.Fries==1 && service.FryerPortions==2,"One tap takes one of three portions");
             yield return "FriesBatch";
@@ -414,7 +414,7 @@ namespace CosmicKitchen
                 "Receipt animation leaves saved totals unchanged");
             yield return "AfterClosing";
             BeginService();
-            AdvanceService(121);
+            AdvanceService(DayService.DurationSeconds+1);
             Check(service?.Ended == true && nightPage == NightPage.Report && game.daysClosed == 1,
                 "Cannot start another shift through the settlement");
             CheckKitchen(false);
@@ -438,7 +438,7 @@ namespace CosmicKitchen
             TapDayButton(360, poolTop + 908);
             Check(nightPage == NightPage.Recruit && game.coins == saved.coins, "Recruit from the lobby dormitory");
             yield return "RecruitAgain";
-            TapDayButton(360, recruitTop + 663);
+            TapDayButton(206, recruitTop + 663);
             var firstHire = newHelper;
             var firstDraw = draws;
             Check(nightPage == NightPage.Result && firstHire != null && firstDraw?.Length == 1 &&
@@ -481,7 +481,7 @@ namespace CosmicKitchen
             yield return "Ready";
             Check(lobbyStaff[0].sprite == lobbyPortraits["Luma"], "Hired chef visible");
             TapProp(openSign);
-            Check(ServiceDay == 2 && service.queue.Count == 0 && service.left == 120, "Second morning");
+            Check(ServiceDay == 2 && service.queue.Count == 0 && service.left == DayService.DurationSeconds, "Second morning");
             AdvanceService(5);
             var next = FirstGuest;
             Check(next.done[0] && service.assistLeft == game.SkillFor(dayTeam[0]).power &&
@@ -498,7 +498,7 @@ namespace CosmicKitchen
             Release(pending[2]);
             Check(FirstGuest != next && stroke.Count == 0 && questionTime == 0 && service.earned == paid, "Expired drag");
             shift = service;
-            AdvanceService(121);
+            AdvanceService(DayService.DurationSeconds+1);
             Check(service?.Ended == true && nightPage == NightPage.Report && game.daysClosed == 2 &&
                 game.lastEarned == shift.earned && game.lastLost == shift.lost && game.lastPenalty == shift.penalty,
                 "Second closing replaces the previous report");
@@ -524,7 +524,7 @@ namespace CosmicKitchen
             TapProp(recruitmentNotice);
             Check(nightPage == NightPage.Recruit, "Recruit with a full lineup");
             yield return "RecruitFull";
-            TapDayButton(360, recruitTop + 663);
+            TapDayButton(206, recruitTop + 663);
             AdvanceDayRecruitment(.90f);
             var repeat = draws;
             Check(nightPage == NightPage.Result && repeat?.Length == 1 && repeat[0].hero == firstHire &&
@@ -542,7 +542,7 @@ namespace CosmicKitchen
                 dayTeam[0] == Hero("AuntGu") && dayTeam[1] == firstHire && dayTeam[2] == Hero("Yan"),
                 "Two paid repeats persist without changing the lineup");
             yield return "DuplicateAgain";
-            for (int i = 2; i < Diner.DayUpgradePoints; i++)
+            for (int i = 2; i < game.RequiredShards(firstHire); i++)
             {
                 RecruitDayHelper();
                 AdvanceDayRecruitment(.90f);
@@ -604,7 +604,7 @@ namespace CosmicKitchen
             yield return "UpgradedPool";
             ServiceBack();
             yield return "UpgradeReturned";
-            TapDayButton(360, recruitTop + 663);
+            TapDayButton(206, recruitTop + 663);
             AdvanceDayRecruitment(.90f);
             Check(DrawGrade == 0 && newHelper == firstHire && game.DayGrade(firstHire) == 1 &&
                 firstHire.dayPoints == 1, "Repeat shows a common card without resetting upgraded hero");
@@ -637,6 +637,23 @@ namespace CosmicKitchen
             ServiceBack();
             Check(nightPage == NightPage.Recruit && chosen == null, "Close hero details and pool");
             yield return "RecruitAfterPool";
+            int batchBalance=game.coins;
+            TapDayButton(510,recruitTop+667);
+            Check(nightPage==NightPage.Result && draws?.Length==10 &&
+                Read(path).coins==batchBalance-10*game.DrawPrice,"Ten helpers charged once before animation");
+            var batch=draws;
+            AdvanceDayRecruitment(.23f);
+            RecruitDayHelper(10);
+            Check(draws==batch,"No additional draw during batch flip");
+            yield return "BatchFlip";
+            AdvanceDayRecruitment(.7f);
+            yield return "BatchResults";
+            TapDayButton(504,(height-804)/2+672);
+            Check(draws!=batch && draws?.Length==10 && game.coins==batchBalance-20*game.DrawPrice,
+                "Repeat ten draws from summary");
+            ServiceBack();
+            Check(nightPage==NightPage.Recruit && draws==null,"Leave batch summary");
+            yield return "RecruitAfterBatch";
             TapDayButton(620, recruitTop + 52);
             Check(nightPage == NightPage.Lobby, "Close recruitment");
             foreach (var hero in game.roster) hero.dayPoints = 0;
@@ -701,7 +718,7 @@ namespace CosmicKitchen
             Check(service.streak == 1 && service.NextPrice == FirstGuest.price + game.SkillFor(dayTeam[2]).power + (FirstGuest.drink && service.day>=4?(FirstGuest.basePrice+2)/5:0),
                 "Next order streak preview");
             yield return "Streak";
-            AdvanceService(121);
+            AdvanceService(DayService.DurationSeconds+1);
             CloseReport();
             Check(game.EquipHelper(Hero("Rongqiu"), 0) && game.EquipHelper(Hero("Taoyu"), 1) &&
                 game.EquipHelper(Hero("AuntGu"), 2), "Passive lineup");
@@ -731,7 +748,7 @@ namespace CosmicKitchen
             yield return "TeaStroke";
             Release(duringTea[duringTea.Length - 1]);
             Check(teaGuest.done[1], "Can connect ingredients during tea");
-            AdvanceService(121);
+            AdvanceService(DayService.DurationSeconds+1);
             CloseReport();
             Check(game.EquipHelper(Hero("Luma"), 2), "Move chef to third slot");
             yield return "MovedChef";
@@ -760,7 +777,7 @@ namespace CosmicKitchen
             TapOrderHint();
             yield return "ShopRecipe";
             FinishOrder();
-            AdvanceService(121);
+            AdvanceService(DayService.DurationSeconds+1);
             Check(string.IsNullOrEmpty(game.lastDayDish) && game.OwnsDayDish(4), "Permanent unlock, one opening feature");
             CloseReport();
             // Exercise the longest recipe on a paid, late-game menu.
@@ -790,7 +807,7 @@ namespace CosmicKitchen
             TapOrderHint();
             yield return "LongRecipe";
             FinishOrder();
-            AdvanceService(121);
+            AdvanceService(DayService.DurationSeconds+1);
             CloseReport();
             Debug.Log("DAY SHOP PASS penalties, saved ledger, shop, purchase, menu and five-ingredient service");
             int original = game.floorStyles[0];
@@ -802,7 +819,7 @@ namespace CosmicKitchen
                 BeginService();
                 yield return "DayStyle" + style;
                 CheckKitchen(false);
-                AdvanceService(120);
+                AdvanceService(DayService.DurationSeconds+1);
                 CloseReport();
             }
             game.floorStyles[0] = original;
@@ -818,7 +835,7 @@ namespace CosmicKitchen
             int baseSales = service.queue[0].basePrice + service.queue[1].basePrice;
             FinishOrder();
             FinishOrder();
-            AdvanceService(120);
+            AdvanceService(DayService.DurationSeconds+1);
             Check(game.lastServed == 2 && game.lastPromotion > 0 && game.lastStreak > 0 &&
                 game.lastEarned == baseSales + game.lastPromotion + game.lastStreak + shift.drinkEarned &&
                 game.coins == openingBalance + game.lastEarned - game.lastPenalty,
@@ -838,7 +855,7 @@ namespace CosmicKitchen
             yield return "SootheHit";
             AdvanceService(.25f);
             yield return "SootheRecovered";
-            AdvanceService(121);
+            AdvanceService(DayService.DurationSeconds+1);
             CloseReport();
 
             foreach(var lineupIds in new[] {

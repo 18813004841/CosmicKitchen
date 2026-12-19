@@ -8,7 +8,7 @@ namespace CosmicKitchen
     {
         sealed class LobbyProp
         {
-            public Rect source, bounds;
+            public Rect source, bounds, artwork;
             public SpriteRenderer art, shadow;
             public float pressure;
             public Action activate;
@@ -17,7 +17,8 @@ namespace CosmicKitchen
         GameObject lobbyObjects;
         LobbyProp menuBoard, recruitmentNotice, dormSign, schedule, openSign, till;
         LobbyProp[] lobbyProps;
-        SpriteRenderer lobbyRoom, worktop;
+        SpriteRenderer lobbyRoom, worktop, stationWall;
+        LobbyProp stations;
         readonly SpriteRenderer[] lobbyStaff = new SpriteRenderer[3];
         readonly Dictionary<string, Sprite> lobbyPortraits = new Dictionary<string, Sprite>();
         readonly List<Sprite> lobbySprites = new List<Sprite>();
@@ -47,6 +48,9 @@ namespace CosmicKitchen
             var room = Texture("DinerLobby");
             lobbyRoom = Piece("Diner",100);
             lobbyRoom.sprite = Slice(room,0,0,941,1672);
+            // Cover the original dish shelf with a clean patch of the same painted wall.
+            stationWall = Piece("Equipment wall",101);
+            stationWall.sprite = Slice(room,625,508,290,217);
             worktop = Piece("Counter",115);
             worktop.sprite = Slice(room,0,926,941,48);
             for(int i=0;i<lobbyStaff.Length;i++) lobbyStaff[i] = Piece("Employee"+i,110+i);
@@ -79,13 +83,14 @@ namespace CosmicKitchen
             schedule = Prop("DinerSchedule",103,170,541,113,163, () => nightPage = NightPage.Crew);
             openSign = Prop("DinerOpen",118,288,977,354,173, BeginService);
             openSign.shadow.color = Tint(1,.78f,.18f,.54f);
-            till = Prop("DinerLedger",120,700,788,195,188, () => nightPage = NightPage.Report);
-            lobbyProps = new[] { menuBoard, recruitmentNotice, dormSign, schedule, openSign, till };
+            till = Prop("DinerLedger",120,696,765,212,212, () => nightPage = NightPage.Report);
+            stations=Prop("DinerStations",120,317,515,278,202,()=>nightPage=NightPage.Stations);
+            lobbyProps = new[] { stations, menuBoard, recruitmentNotice, dormSign, schedule, openSign, till };
         }
 
         void PlaceLobbyProps()
         {
-            // Crop ceiling and floor first on short screens, keeping all six objects in view.
+            // Crop ceiling and floor first on short screens, keeping all seven objects in view.
             const float sx = 720f/941;
             float sy = Mathf.Max(height/1672, Mathf.Min(sx,height/1536));
             float top = Mathf.Min(0,height-1604*sy);
@@ -93,6 +98,7 @@ namespace CosmicKitchen
             float roomHeight = Mathf.Max(height+BottomInset,top+1672*sy)-roomTop;
             sy = roomHeight/1672;
             RestaurantFloor.Fit(lobbyRoom,360,roomTop,720,roomHeight);
+            RestaurantFloor.Fit(stationWall,456*sx,roomTop+508*sy,290*sx,217*sy);
             RestaurantFloor.Fit(worktop,360,roomTop+926*sy,720,48*sy);
             for(int i=0;i<lobbyStaff.Length;i++)
             {
@@ -102,7 +108,7 @@ namespace CosmicKitchen
                 actor.enabled = actor.sprite!=null;
                 if(!actor.enabled) continue;
                 var rect = actor.sprite.rect;
-                float h = Mathf.Min((i==1 ? 260 : 228)*sy,202*sx*rect.height/rect.width);
+                float h = Mathf.Min((i==1 ? 223 : 228)*sy,202*sx*rect.height/rect.width);
                 float idle = 2*Mathf.Sin(Time.time*2.3f+i*2);
                 RestaurantFloor.Fit(actor,(194+i*205)*sx,roomTop+938*sy-h+idle,h*rect.width/rect.height,h);
             }
@@ -110,6 +116,13 @@ namespace CosmicKitchen
             {
                 var r = prop.source;
                 var target = new Rect(r.x*sx,roomTop+r.y*sy,r.width*sx,r.height*sy);
+                if(prop==stations || prop==till)
+                {
+                    float aspect=prop==till?1f:1.5f;
+                    float fittedHeight=Mathf.Min(target.height,target.width/aspect);
+                    float fittedWidth=aspect*fittedHeight;
+                    target=new Rect(target.center.x-fittedWidth/2,target.yMax-fittedHeight,fittedWidth,fittedHeight);
+                }
                 // Limit the door hit area to the clear part above the staff and register.
                 prop.bounds = target;
                 if(prop==dormSign) prop.bounds.height = 313*sy;
@@ -122,6 +135,7 @@ namespace CosmicKitchen
                 float size = 1 - prop.pressure*(prop==dormSign ? .025f : .055f);
                 float w = target.width*size, h = target.height*size;
                 float y = target.center.y-h/2+2*prop.pressure;
+                prop.artwork=new Rect(target.center.x-w/2,y,w,h);
                 RestaurantFloor.Fit(prop.art,target.center.x,y,w,h);
                 if(prop==openSign)
                     RestaurantFloor.Fit(prop.shadow,target.center.x,y-5,w+11,h+10);

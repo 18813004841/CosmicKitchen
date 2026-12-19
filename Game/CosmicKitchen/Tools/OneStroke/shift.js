@@ -1,15 +1,16 @@
 class Shift {
+    static durationSeconds = 180;
     static penaltyPercent = 20;
 
-    constructor({ day = 1, recipes, crew = [], balance = 300, rng = Math.random, visitorRoll = Math.random }) {
+    constructor({ day = 1, recipes, crew = [], levels = [0,0,0,0], balance = 300, rng = Math.random, visitorRoll = Math.random }) {
         this.recipes = recipes;
         this.rng = rng;
         this.balance = balance;
-        this.seconds = 120;
+        this.seconds = Shift.durationSeconds;
         this.day = day;
-        this.fiveAt = -1;
-        this.sixDealt = false;
-        const count = 1 + Math.floor(visitorRoll()*3), span = 120/count;
+        this.nobleVisited = false;
+        this.times = levels.map((level,i)=>Shift.secondsFor(i,level));
+        const count = 1 + Math.floor(visitorRoll()*3), span = Shift.durationSeconds/count;
         this.visitTimes = Array.from({length:count}, (_,i)=>span*i+13+visitorRoll()*(span-25));
         this.visits = 0;
         this.thief = null;
@@ -38,8 +39,17 @@ class Shift {
     }
 
     // The fryer belongs to the shift. A served portion belongs to one guest.
-    static cutTime = 2;
-    static readyTime = Shift.cutTime + 6;
+    static secondsFor(i,level) { return [1.8,6,1.2,2][i]*(10-level)/10; }
+    get sliceTime() { return this.times[0]; }
+    get cutTime() { return this.sliceTime+.64; }
+    get readyTime() { return this.cutTime+this.times[1]; }
+    get drinkServed() { return !!this.queue[0]?.gotDrink; }
+    cancelSlicing() {
+        if (this.fryTime < 0 || this.fryTime >= this.sliceTime) return;
+        this.fryTime = -1;
+        this.fryerPortions = 0;
+    }
+
     static capacity = 5;
     static batchSize = 3;
     startFrying() {
@@ -49,7 +59,7 @@ class Shift {
         return true;
     }
     takeFries() {
-        if (this.ended || this.fryTime < Shift.readyTime || this.fries >= Shift.capacity) return false;
+        if (this.ended || this.fryTime < this.readyTime || this.fries >= Shift.capacity) return false;
         this.fries++;
         this.fryerPortions--;
         if (!this.fryerPortions) this.fryTime = -1;
@@ -63,6 +73,14 @@ class Shift {
         return true;
     }
 
+    serveDrink() {
+        const guest=this.queue[0];
+        if (this.ended || !this.filled || this.drinkServed || !guest?.drink) return false;
+        this.filled=false;
+        guest.gotDrink=true;
+        return true;
+    }
+
     cancelHold() {
         this.task = null;
         this.progress = 0;
@@ -73,18 +91,18 @@ class Shift {
         if (this.ended || !Number.isFinite(dt) || dt < 0) return false;
         if (task === "pour") {
             if (this.filled) return false;
-        } else if (task !== "pack" || !c || (guest.drink && !this.filled) ||
+        } else if (task !== "pack" || !c || (guest.drink && !this.drinkServed) ||
                    (guest.fries && !guest.gotFries)) return false;
         if (this.task !== task) { this.cancelHold(); this.task = task; }
-        const duration = task === "pack" ? 1.6 : this.day >= 7 ? .55 : .75;
+        const duration = this.times[task === "pack" ? 3 : 2];
         this.progress += dt / duration;
         if (this.progress < .99999) return false;
         this.cancelHold();
         if (task === "pour") {
             this.filled = true;
         } else {
-            if (guest.drink) this.filled = false;
-            const sale={food:guest.basePrice,promo:guest.price-guest.basePrice};
+            const multiplier=guest.noble?2:1;
+            const sale={food:guest.basePrice*multiplier,promo:(guest.price-guest.basePrice)*multiplier};
             for(const piece of Shift.change(c.price)) {
                 this.cash.push(piece);
                 this.sales.push(sale);
@@ -92,13 +110,18 @@ class Shift {
             this.served++;
             this.counter = null;
             events.push({type:"paid",guest,payment:c.price});
-            this.replace(guest);
+            this.replace(guest,true);
         }
         return true;
     }
 
     static change(amount) {
         const pieces = [];
+        if (amount>=600) {
+            const bills=Math.floor(amount/100);
+            for(let i=0;i<3;i++) pieces.push(100*(Math.floor(bills/3)+(i<bills%3?1:0)));
+            amount%=100;
+        }
         for (const value of [100,10,5,1]) {
             while (amount >= value) { pieces.push(value); amount -= value; }
         }
@@ -113,7 +136,7 @@ class Shift {
 
     moveThief(dt, landedX) {
         if (this.ended || dt <= 0) return null;
-        const now = 120 - this.seconds;
+        const now = Shift.durationSeconds - this.seconds;
         while (this.visits < this.visitTimes.length && now >= this.visitTimes[this.visits]) {
             this.thief = {x:this.visits%2 ? 760 : -40, fleeing:false};
             this.visits++;
@@ -160,7 +183,9 @@ class Shift {
         return [{type:"pickup",value,i}];
     }
 
-    close(events) {
+    close(events = []) {
+        if (this.ended) return;
+        this.seconds = 0;
         this.cash.length=this.sales.length=0;
         this.ended = true;
         this.thief = null;
@@ -176,7 +201,7 @@ class Shift {
 
     prioritize(guest) {
         const index = this.queue.indexOf(guest);
-        if (this.counter || !this.seconds || this.day < 3 || index < 1) return false;
+        if (this.queue[0]?.noble || this.counter || !this.seconds || this.day < 3 || index < 1) return false;
         this.queue.unshift(...this.queue.splice(index, 1));
         return true;
     }
@@ -184,28 +209,17 @@ class Shift {
     quote(guest) {
         if (this.counter && guest===this.queue[0]) return this.counter.price;
         const drink = guest.drink && this.day >= 4 ? Math.round(guest.basePrice / 5) : 0;
-        return Math.floor((guest.price + guest.tip + drink));
+        return (guest.noble?2:1)*(guest.price + guest.tip + drink);
     }
 
     get netEarned() { return this.earned - this.penalty; }
 
-    // Same one-off challenges as DayService. A swap spends a deal, not a completed ticket.
     dealBoard() {
-        const {day, seconds, served, lost} = this;
+        const {day, seconds, served} = this;
         const orders = this.queue[0].orders.map(id => this.recipes[id].parts);
         const needed = orders.reduce((sum, parts) => sum + parts.length, 0);
         let size = needed > 9 || (day >= 3 && seconds <= 75 && served >= 3) ? 4 : 3;
-        if (day >= 7 && seconds <= 60 && seconds >= 15 && served - lost >= 6) {
-            if (this.fiveAt < 0) {
-                size = 5;
-                this.fiveAt = served;
-                this.lostAtFive = lost;
-            } else if (day >= 15 && seconds <= 30 && !this.sixDealt &&
-                       served >= this.fiveAt + 4 && lost === this.lostAtFive) {
-                size = 6;
-                this.sixDealt = true;
-            }
-        }
+        if (this.queue[0].noble) size = day>=7 && day%2===1 ? 6 : 5;
         return this.fillBoard(size, orders, needed);
     }
 
@@ -236,32 +250,40 @@ class Shift {
         return { size, cells };
     }
 
-    guest(face, orders, patience) {
-        const vip = this.day >= 5 && this.nextId % 6 === 2;
-        const regular = this.day >= 3 && this.nextId % 6 === 3;
+    guest(face, orders, patience, noble=false) {
+        const vip = !noble && this.day >= 5 && this.nextId % 6 === 2;
+        const regular = !noble && this.day >= 3 && this.nextId % 6 === 3;
         patience += (vip ? -12 : regular ? 20 : 0);
         const total = (vip ? 3 : 1) * orders.reduce((sum, i) => sum + this.recipes[i].price, 0);
         return {
-            fries: this.nextId === 1 || this.nextId % 3 === 0, gotFries: false,
-            drink: this.nextId === 1 || (this.nextId > 2 && (face + this.nextId + this.day) % 2 === 0),
+            noble, fries: noble || this.nextId === 1 || this.nextId % 3 === 0, gotFries: false,
+            drink: noble || this.nextId === 1 || (this.nextId > 2 && (face + this.nextId + this.day) % 2 === 0),
             id: this.nextId++, face, vip, regular, tip: 0, orders, done: orders.map(() => false),
             remaining: patience, patience, soothed: false,
             basePrice: total, price: Math.round(total * (100 + this.promo) / 100)
         };
     }
 
-    replace(guest) {
+    replace(guest,paid=false) {
+        const noble=paid && !this.nobleVisited && this.day>=3 && this.served>=2 && this.seconds>=30;
         const faces = [0, 1, 2, 3, 4].filter(face => !this.queue.some(g => g.face === face));
         const face = faces[Math.floor(this.rng() * faces.length)];
         const menu = this.recipes.map((_, i) => i);
-        const count = 1 + Math.floor(this.rng() * 3);
+        const count = noble ? 3 : 1 + Math.floor(this.rng() * 3);
         const orders = [];
+        if (menu.length>5 && this.rng()<.5) {
+            const start=Math.max(5,menu.length-5);
+            orders.push(menu.splice(start+Math.floor(this.rng()*(menu.length-start)),1)[0]);
+        }
         while (orders.length < count) {
             orders.push(menu.splice(Math.floor(this.rng() * menu.length), 1)[0]);
         }
         const patience = 24 + 4 * count + Math.floor(this.rng() * 9);
         this.queue.splice(this.queue.indexOf(guest), 1);
-        this.queue.push(this.guest(face, orders, patience));
+        if (noble) {
+            this.nobleVisited=true;
+            this.queue.unshift(this.guest(face, orders, 55,true));
+        } else this.queue.push(this.guest(face, orders, patience));
     }
 
     tick(deltaSeconds) {
@@ -269,17 +291,16 @@ class Shift {
         // Advance to one deadline at a time so new arrivals only wait from their arrival.
         const epsilon = 1e-8;
         while (!this.ended && this.seconds > 0 && deltaSeconds > 0) {
-            const waiting = this.counter ? this.queue.slice(1) : this.queue;
+            const waiting = this.queue.slice(this.counter?1:0,this.queue[0]?.noble?1:undefined);
             const step = Math.min(deltaSeconds, this.seconds, Math.min(...waiting.map(g=>g.remaining)));
             deltaSeconds -= step;
-            if (this.fryTime >= 0) this.fryTime = Math.min(Shift.readyTime, this.fryTime + step);
+            if (this.fryTime >= 0) this.fryTime = Math.min(this.readyTime, this.fryTime + step);
             this.seconds -= step;
             this.assistLeft = this.assistLeft <= step + epsilon ? 0 : this.assistLeft - step;
             for (const guest of waiting) guest.remaining -= step;
 
             // Closing takes precedence over patience expiring on the same frame.
             if (this.seconds <= epsilon) {
-                this.seconds = 0;
                 this.close(events);
                 break;
             }
@@ -314,7 +335,7 @@ class Shift {
         }
         const events = [{ type: "dish", guest, slot }];
         if (guest.done.every(Boolean)) {
-            this.counter = {price:this.quote(guest),pack:false};
+            this.counter = {price:this.quote(guest)};
             events.push({type:"counter",guest});
         }
         return events;

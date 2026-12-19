@@ -98,6 +98,7 @@ namespace CosmicKitchen
                 int q = hero.spec.quality;
                 hero.dayLevel = Math.Min(rules.qualityNames.Length, 1 + q + hero.rank + hero.points / rules.points[q]);
             }
+            Array.Resize(ref kitchenLevels, 4);
             Array.Resize(ref dayCrew, DaySlots);
             team = new Employee[DaySlots];
             for (int i = 0; i < team.Length; i++)
@@ -123,7 +124,13 @@ namespace CosmicKitchen
             return true;
         }
 
-        public const int DayUpgradePoints = 10;
+        public int RequiredShards(Employee hero)
+        {
+            if (DayUpgradeCost(hero)==0) return 0;
+            int amount=10;
+            for(int i=0;i<DayGrade(hero);i++) amount*=3;
+            return amount;
+        }
 
         public int DayGrade(Employee hero) => Math.Max(0, Math.Min(rules.qualityNames.Length, hero.dayLevel) - 1);
 
@@ -137,14 +144,14 @@ namespace CosmicKitchen
         public bool CanUpgradeDayHero(Employee hero)
         {
             int cost = DayUpgradeCost(hero);
-            return dayMode && cost > 0 && roster.Contains(hero) && hero.dayPoints >= DayUpgradePoints && coins >= cost;
+            return dayMode && cost > 0 && roster.Contains(hero) && hero.dayPoints >= RequiredShards(hero) && coins >= cost;
         }
 
         public bool UpgradeDayHero(Employee hero)
         {
             if (!CanUpgradeDayHero(hero)) return false;
             coins -= DayUpgradeCost(hero);
-            hero.dayPoints -= DayUpgradePoints;
+            hero.dayPoints -= RequiredShards(hero);
             hero.dayLevel++;
             return true;
         }
@@ -227,6 +234,23 @@ namespace CosmicKitchen
             lastStreak = service.streakEarned;
             lastPenalty = service.penalty;
             lastDayDish = string.Empty;
+        }
+        [OptionalField] public int[] kitchenLevels;
+        public static readonly string[] StationNames = { "切条台", "油炸锅", "饮料机", "打包台" };
+        public static readonly int[] StationTiles = { 22, 25, 15, 26 };
+        static readonly float[] BaseSeconds = { 1.8f, 6f, 1.2f, 2f };
+        public int StationLevel(int slot) => kitchenLevels!=null && slot<kitchenLevels.Length ? Math.Max(0,Math.Min(5,kitchenLevels[slot])) : 0;
+        static readonly int[] StationPrices = { 1200, 3600, 10800, 32400, 97200 };
+        public int StationCost(int slot) => StationLevel(slot)>=5 ? 0 : StationPrices[StationLevel(slot)];
+        public float StationSeconds(int slot, int extra=0) =>
+            BaseSeconds[slot] * (10 - StationLevel(slot) - extra) / 10f;
+        public bool UpgradeStation(int slot)
+        {
+            if (StationLevel(slot)>=5 || coins<StationCost(slot)) return false;
+            Array.Resize(ref kitchenLevels,4);
+            coins -= StationCost(slot);
+            kitchenLevels[slot]++;
+            return true;
         }
     }
 }

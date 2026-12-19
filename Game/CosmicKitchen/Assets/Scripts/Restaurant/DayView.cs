@@ -96,22 +96,36 @@ namespace CosmicKitchen
             DrawIngredientGrid();
             if (!service.Ended) DrawCounter();
             DrawSkillStrip();
+            if (service.NobleActive && !servicePaused) DrawNobleArrival();
             if (service.Ended) DrawDayReport();
             if (!servicePaused) DrawReceipts();
             else if (!service.Ended)
             {
-                float y = height / 2;
-                Box(0, 0, 720, height, Tint(.01f,.05f,.12f,.73f));
-                DayFrame(68, y - 257, 584, 474, deepSea, 38);
-                Text(76, y - 236, 568, 51, "营业暂停", 34, Gold);
-                Text(76, y - 183, 568, 40, "上下左右连食材，松手上菜", 24, Cream);
-                Text(76, y - 142, 568, 40, "顾客超时离开，扣除订单金额的 20%", 22, butter);
-                Text(76, y - 101, 568, 40, "第2天起 · 一笔双菜 +25%，三菜 +60%", 22, Mint);
-                Text(76, y - 60, 568, 40, "扫钱收款，点小偷赶走它，打烊前记得收钱", 22, Cream);
-                Text(76, y - 19, 568, 40, "第3天起 · 点顾客换桌，慢客等得久", 22, Mint);
-                Text(76, y + 22, 568, 40, "点土豆切炸，点锅装盘，按单送薯条、接饮料再打包", 22, Cream);
-                Text(76, y + 63, 568, 40, "第5天起 · 富豪付三倍，等候时间短", 22, Mint);
-                NightButton(y + 112, "继续营业", ServiceBack);
+                float y=DrawCrewClipboard("营业暂停",896,CrewIcon.Check,pause:true);
+                PaperTile(69,y+132,582,76,28);
+                Text(79,y+140,166,55,$"第 {ServiceDay} 天",26,forest);
+                Text(246,y+140,197,55,$"已接待 {service.served} 位",24,cocoa);
+                CrewMark(CrewIcon.Coin,487,y+170,42);
+                Text(507,y+140,132,55,service.earned.ToString("N0"),25,cocoa);
+                void Tip(int row,string title,string first,string second)
+                {
+                    float top=y+230+row*137;
+                    PaperTile(69,top,582,122,22);
+                    if(row==0) Image(game.dishes[0].icon,132,top+18,84,84);
+                    else if(row==2) CrewMark(CrewIcon.Coin,132,top+60,84);
+                    else Equipment(23,91,top+18,83,84);
+                    Text(194,top+6,442,39,title,26,forest,true);
+                    Text(194,top+45,442,32,first,21,cocoa,true);
+                    Text(194,top+78,442,32,second,21,cocoa,true);
+                }
+                Tip(0,"连线出餐","横竖连接食材，滑回上一格可撤销","第 2 天起，一笔双菜 +25%，三菜 +60%");
+                Tip(1,"提前备餐","按住土豆切条，炸好点锅装盘，点盘送餐","长按接饮料，点按递送，配齐后长按打包");
+                Tip(2,"记得收款","滑过钱币收款，点击小偷赶走它","超时扣单价的 20%，打烊后散钱不计入");
+                Text(61,y+640,598,50,ServiceDay<3?"第 3 天起可以点顾客换桌，贵族订单金币翻倍":
+                    "贵族光临时优先服务，其他顾客暂停消耗耐心",21,forest);
+                CrewButton(67,y+701,275,78,"回到餐厅",ReturnToDiner,false,29);
+                CrewButton(357,y+701,296,78,"继续营业",ServiceBack,true,32);
+                Text(58,y+791,604,48,"回到餐厅将提前打烊，保留已收金币，下次开启新一天",21,cocoa);
             }
         }
 
@@ -168,6 +182,27 @@ namespace CosmicKitchen
             }
         }
 
+        void DrawNobleArrival()
+        {
+            float age=FirstGuest.arrivedAt-service.left;
+            if(age>=1.85f || stroke.Count>0) return;
+            float y=height*.5f-48+38*Mathf.Pow(1-Mathf.Clamp01(age/.2f),2);
+            ui.cardOpacity=Mathf.Clamp01((1.85f-age)/.25f);
+            Box(74,y+13,572,94,Hex(0x401c61),23);
+            Box(77,y+9,566,92,Gold,22);
+            Box(82,y+14,556,82,Hex(0x642888),19);
+            Box(116,y-4,488,118,nightGold,46);
+            Box(121,y+1,478,108,Hex(0x42185f),42);
+            Box(126,y+6,468,70,Hex(0x782ba0),35);
+            Image("NobleDuke",360,y-126,126,126);
+            Text(134,y+19,452,60,"贵 族 光 临",44,Hex(0x351444));
+            Text(134,y+15,452,60,"贵 族 光 临",44,nightGold);
+            Text(135,y+72,450,32,"金币 ×2   ·   其他顾客耐心冻结",21,Cream);
+            for(int i=0;i<6;i++)
+                Glint(i%2==0?98+i*16:622-(i-1)*16,y+42+22*Mathf.Sin(age*6+i),22+7*Mathf.Sin(age*8+i));
+            ui.cardOpacity=1;
+        }
+
         void DrawGuestTicket(DayGuest guest, int position)
         {
             bool active = position == 0;
@@ -180,7 +215,8 @@ namespace CosmicKitchen
             float portraitTop = top + 5 - size;
             float shake = Mathf.Clamp01((guest.warningAt - service.left) / .68f);
             float dx = Mathf.Sin(shake * 6 * Mathf.PI) * 12 * (1 - shake);
-            Region("DayGuests", cx + dx - portraitWidth / 2, portraitTop, portraitWidth, size,
+            if (guest.noble) Image("NobleDuke",cx+dx,portraitTop,size,size);
+            else Region("DayGuests", cx + dx - portraitWidth / 2, portraitTop, portraitWidth, size,
                 crop.x / 1536, crop.y / 1024, crop.width / 1536, crop.height / 1024);
 
             // Keep the count off the face, including when a customer is nearly out of patience.
@@ -189,7 +225,8 @@ namespace CosmicKitchen
             Box(badgeX, badgeY, 58, 37, coffee, 16);
             Box(badgeX + 2, badgeY + 2, 54, 33, active ? butter : Hex(0xfff9eb), 14);
             Text(badgeX, badgeY - 2, 58, 35, guest.orders.Length + "道", 22, coffee);
-            if (guest.drink)
+            if (guest.noble) { Badge(x+2,badgeY,53,36,Hex(0x682584)); Text(x+2,badgeY,53,34,"×2",22,Gold); }
+            else if (guest.drink)
             {
                 float cup = badgeX - 28;
                 Box(cup + 13,badgeY - 5,5,18,sea,2);
@@ -205,7 +242,7 @@ namespace CosmicKitchen
                 Text(x, by - 29, 54, 52, "?", 39, coffee);
             }
 
-            if (service.day >= 3 && !service.AtCounter && !active && !servicePaused && !service.Ended)
+            if (service.day >= 3 && !service.NobleActive && !service.AtCounter && !active && !servicePaused && !service.Ended)
                 HitBox(x, portraitTop, w, top + 23 - portraitTop, () =>
                 {
                     if (stroke.Count == 0 && service.Prioritize(guest)) { ResetRecipe(); Sound(1); }
@@ -214,7 +251,7 @@ namespace CosmicKitchen
             float refill = age < 0 ? 1 : Mathf.Clamp01((age - SkillFlight) / .32f);
             float shown = guest.remaining * refill;
             float ratio = Mathf.Clamp01(shown / guest.patience);
-            Color progress = ratio <= WarningRatio ? Hex(0xeb4943) : ratio < .48f ? Hex(0xfeb329) : Hex(0x4dc76c);
+            Color progress = service.NobleActive && !active ? Hex(0x54cdec) : ratio <= WarningRatio ? Hex(0xeb4943) : ratio < .48f ? Hex(0xfeb329) : Hex(0x4dc76c);
             float barWidth = w - 28;
             Box(x+14,top+2,barWidth,18,coffee,9);
             Box(x+14,top,barWidth,18,active ? Gold : coffee,9);
@@ -267,9 +304,9 @@ namespace CosmicKitchen
             if(service.AtCounter)
             {
                 Text(right-263,cy-22,138,41,guest.fries && !guest.gotFries ?
-                    (service.Fries>0 ? "点盘送薯条" : service.FryTime<0 ? "点土豆切条" :
-                    service.FryTime<DayService.ReadyTime ? "油炸中" : "点锅取薯条") :
-                    guest.drink && !service.Filled ? "长按接饮料" : "长按打包",23,sea);
+                    (service.Fries>0 ? "点盘送薯条" : service.FryTime<0 ? "按住土豆切条" :
+                    service.FryTime<service.ReadyTime ? "油炸中" : "点锅取薯条") :
+                    guest.drink && !service.DrinkServed ? service.Filled ? "点击递饮料" : "长按接饮料" : "长按打包",23,sea);
             }
             else
             {
@@ -309,7 +346,7 @@ namespace CosmicKitchen
                     float dx=right-43;
                     Region("CitrusSoda",dx-side/2,center-side/2,side,side,
                         1718f/2016,892f/1008,100f/2016,100f/1008);
-                    if (service.Filled) DrawOrderCheck(dx,center+side/2+15,39,true);
+                    if (service.DrinkServed) DrawOrderCheck(dx,center+side/2+15,39,true);
                 }
             }
             DrawOrderIndicator(guest, x, cy);
@@ -390,7 +427,7 @@ namespace CosmicKitchen
 
         void DrawMoney(Vector2 p, int value, float k)
         {
-            if (value==100)
+            if (value>=100)
             {
                 float w=94*k,h=49*k,x=p.x-w/2,y=p.y-h/2;
                 Box(x,y+5,w,h,Tint(.18f,.03f,.05f,.5f),6);
@@ -400,7 +437,7 @@ namespace CosmicKitchen
                 DayCircle(p.x,p.y,18*k,Hex(0xffbda1));
                 for(int side=-1;side<=1;side+=2)
                     Glint(p.x+side*33*k,p.y,14*k);
-                Text(x,y-2,w,h,"100",Mathf.RoundToInt(25*k),Hex(0x7a1432));
+                Text(x,y-2,w,h,value.ToString(),Mathf.RoundToInt((value>9999?16:22)*k),Hex(0x7a1432));
                 return;
             }
             float r=(value==10 ? 27 : value==5 ? 24 : 21)*k;
@@ -432,37 +469,53 @@ namespace CosmicKitchen
                 => Box(X(x),Y(y),w*scale,h*scale,color,r*scale);
             void Tile(int tile,float x,float y,float w,float h)
                 => Equipment(tile,X(x),Y(y),w*scale,h*scale);
+            void PressTile(int tile,float x,float y,float w,float h,int task)
+            {
+                float press = pressedCounterTask==task || service.HoldingTask==task ? .94f : 1f;
+                float dw=w*scale*press, dh=h*scale*press;
+                Equipment(tile,X(x)+(w*scale-dw)/2,Y(y)+(h*scale-dh)/2,dw,dh);
+            }
             Panel(0,3,600,116,coffee,26);
             Panel(0,0,600,116,Gold,26);
             Panel(4,4,592,108,Mint,23);
             Panel(7,7,586,102,Hex(0x006762),20);
             Panel(232,16,3,84,Hex(0x4cac99),1);
-            Tile(26,15,13,92,94);
+            PressTile(26,15,13,92,94,DayService.Pack);
             float p = service.Progress;
             int drink = service.Filled ? 15 : service.HoldingTask == DayService.Pour ? 1 + (int)(13*p) : 0;
-            Tile(drink,125,1,103,112);
-            Tile(16+service.Fries,239,7,134,101);
+            PressTile(drink,125,1,103,112,DayService.Pour);
+            if (service.HoldingTask==DayService.Pour)
+            {
+                // Keep the stream, rising fill and hold progress visible above the machine and finger.
+                Panel(121,-150,112,137,deepSea,18);
+                Panel(125,-146,104,129,Hex(0x0a7774),15);
+                Tile(drink,128,-143,98,111);
+                Panel(135,-25,84,9,coffee,5);
+                if(p>.01f) Panel(137,-23,80*p,5,Mint,3);
+                DayCircle(X(218),Y(-137),5*scale,Cream);
+            }
+            PressTile(16+service.Fries,239,7,134,101,TrayTap);
             float t=service.FryTime;
-            bool ready=t>=DayService.ReadyTime;
+            bool ready=t>=service.ReadyTime;
             float bounce = 3*Mathf.Sin(cashClock*9);
-            Tile(ready?25:24,379,ready && service.Fries<DayService.TrayCapacity ? 3+bounce : 3,147,109);
+            PressTile(ready?25:24,379,ready && service.Fries<DayService.TrayCapacity ? 3+bounce : 3,147,109,FryerTap);
             if (ready)
             {
                 Panel(409,79,70,28,deepSea,12);
                 Text(X(409),Y(77),70*scale,28*scale,service.FryerPortions+"包",Mathf.RoundToInt(21*scale),Cream);
             }
-            if (t<0) Tile(22,526,26,57,82);
-            else if (t<DayService.CutTime)
+            if (t<0) PressTile(22,526,26,57,82,PotatoTap);
+            else if (t<service.CutTime)
             {
-                float phase=t/DayService.CutTime;
+                float phase=t<service.SliceTime ? .68f*t/service.SliceTime : .68f+.32f*(t-service.SliceTime)/(service.CutTime-service.SliceTime);
                 float u=Mathf.Clamp01((phase-.73f)/.27f);
                 float cx=554-112*u;
-                float cy=67-110*Mathf.Sin(Mathf.Min(1,phase/.16f)*1.57f)+95*u*u-42*Mathf.Sin(u*Mathf.PI);
-                float strike=(phase-.16f)*9;
+                float cy=67-110*Mathf.Sin(Mathf.Min(1,phase/.08f)*1.57f)+95*u*u-42*Mathf.Sin(u*Mathf.PI);
+                float strike=phase*8.5f+.28f;
                 float beat=strike-Mathf.Floor(strike);
-                if (phase<.68f) Tile(22,cx-32,cy-46+3*Mathf.Sin(strike*6.28f),64,92);
+                if (t<service.SliceTime) Tile(22,cx-32,cy-46+3*Mathf.Sin(strike*6.28f),64,92);
                 else Tile(29,cx-41,cy-18,82,36);
-                if (strike>=0 && strike<5 && beat<.82f)
+                if (t<service.SliceTime && beat<.82f)
                 {
                     ui.cardOpacity=Mathf.Sin(beat/.82f*Mathf.PI);
                     Tile((int)strike%2==0?27:28,cx-62,cy-57+beat*29,120,78);
@@ -472,7 +525,7 @@ namespace CosmicKitchen
             else if (!ready)
             {
                 Tile(30,400,36+bounce,86,21);
-                float progress=(t-DayService.CutTime)/(DayService.ReadyTime-DayService.CutTime);
+                float progress=(t-service.CutTime)/(service.ReadyTime-service.CutTime);
                 Panel(394,89,102,12,coffee,6);
                 if(progress>.02f) Panel(396,91,98*progress,8,Mint,4);
             }
@@ -481,6 +534,16 @@ namespace CosmicKitchen
                 float u=(cashClock-start)/.36f;
                 if(u<0 || u>=1) return;
                 Equipment(23,Mathf.Lerp(X(from),tx,u)-26,Mathf.Lerp(Y(54),ty,u)-26-65*Mathf.Sin(u*Mathf.PI),52,52);
+            }
+            if (FirstGuest!=null)
+            {
+                float u=(cashClock-serveDrinkFlight)/.4f;
+                if(u>=0 && u<1)
+                {
+                    float tx=720-OrderInset-43, ty=RecipeTop+(RecipeHeight+OrderHeader)/2-12;
+                    float cx=Mathf.Lerp(X(176),tx,u), cy=Mathf.Lerp(Y(51),ty,u)-62*Mathf.Sin(u*Mathf.PI);
+                    Region("CitrusSoda",cx-20,cy-28,40,56,1718f/2016,892f/1008,100f/2016,100f/1008);
+                }
             }
             Fly(trayFlight,445,X(305),Y(55));
             if(FirstGuest!=null) Fly(serveFlight,305,720-OrderInset-ExtrasWidth(FirstGuest)+36,RecipeTop+(RecipeHeight+OrderHeader)/2-14);
@@ -500,23 +563,44 @@ namespace CosmicKitchen
                 Text(135,CounterTop-62,450,45,counterNotice,23,Cream);
             }
             if(service.HoldingTask!=DayService.Pack) return;
-            const float side=265, baseY=10, center=135;
+            // Move the parcel by its centre so shrinking it cannot pull it down into the rim.
+            float Phase(float start,float end)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(start,end,p));
+            float lift=Phase(.53f,.72f), bag=Phase(.60f,.76f), drop=Phase(.735f,.915f);
+            float close=Phase(.90f,.97f);
+            float settle=Mathf.Sin(Mathf.PI*Mathf.InverseLerp(.895f,.99f,p));
+            const float center=135;
+            float side=265-116*lift-31*drop;
+            float baseY=-122.5f-44*lift+126*drop+side/2;
+            float bw=138*bag,bh=141*bag*(1-.075f*settle);
+            if(bag>0 && close<1)
+            {
+                Panel(center-bw*.385f,5-bh*.87f,bw*.77f,bh*.22f,caramel,10);
+                Panel(center-bw*.36f,5-bh*.845f,bw*.72f,bh*.17f,Hex(0x773919),8);
+            }
+            float fold=Mathf.Min(1,p/.56f);
             void Fold(int index)
             {
                 Region("PaperFold",X(center-side/2),Y(baseY-side),side*scale,side*scale,
                     (index%8)/8f,(index/8)/8f,.125f,.125f);
             }
-            int frame=Mathf.RoundToInt(p*31);
-            Fold(frame);
-            float fall=Mathf.Clamp01((p-.065f)/.18f);
-            float tuck=Mathf.SmoothStep(0,1,Mathf.Clamp01((p-.635f)/.19f));
-            if (p>.065f && tuck<.7f)
+            int frame=Mathf.RoundToInt(fold*31);
+            if(drop<1) Fold(frame);
+            float fall=Mathf.Clamp01((fold-.065f)/.18f);
+            float tuck=Mathf.SmoothStep(0,1,Mathf.Clamp01((fold-.635f)/.19f));
+            if (fold>.065f && tuck<.7f)
             {
                 float size=111*Mathf.Clamp01(fall*3)*(1-.55f*tuck);
                 float cy=baseY-side+(109+116*fall*fall+41*tuck)*side/449;
                 Image(game.dishes[FirstGuest.orders[0]].icon,X(center),Y(cy-size/2),size*scale,size*scale);
             }
-            Fold(frame+32);
+            if(drop<1) Fold(frame+32);
+            if (bag>0)
+            {
+                float cut=.24f*(1-close);
+                Region("CounterAtlas",X(center-bw/2),Y(5-bh*(1-cut)),bw*scale,bh*(1-cut)*scale,
+                    .25f,.75f+.25f*cut,.125f,.25f*(1-cut));
+                if(close>0) { Glint(X(67),Y(-104),25*close); Glint(X(202),Y(-118),34*close); }
+            }
         }
 
         void DrawIngredientGrid()
@@ -569,7 +653,9 @@ namespace CosmicKitchen
                     DayCircle(cx, cy + 3, r, caramel);
                 }
                 Image("CabinPlate", cx, cy - r, 2 * r, 2 * r);
-                float side = r * (n < 0 ? 1.38f : 1.48f);
+                float touch = n >= 0 && cell==feedbackCell ? Mathf.Clamp01((feedbackUntil-Time.unscaledTime)/.18f) : 0;
+                float pulse = 1 + .15f*Mathf.Sin((1-touch)*Mathf.PI);
+                float side = r * (n < 0 ? 1.38f : 1.48f) * pulse;
                 Image(game.foods[service.cells[cell]].icon, cx, cy - side / 2, side, side);
                 if (n < 0) continue;
                 float nx = cx + r * .76f, ny = cy - r * .76f;
@@ -723,7 +809,7 @@ namespace CosmicKitchen
             {
                 if (owner==null) return;
                 Image("OrderPaw", x + 39, y - 16, 32, 31);
-                Text(x + 62, y - 25, 140, 42, dayGuestNames[owner.face] + "的订单", 27, coffee, true);
+                Text(x + 62, y - 25, 140, 42, owner.noble ? "公爵 ×2" : dayGuestNames[owner.face] + "的订单", 27, coffee, true);
                 return;
             }
             var active = servingSkills[lead];

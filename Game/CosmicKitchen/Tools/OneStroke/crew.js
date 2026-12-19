@@ -1,7 +1,6 @@
 class Crew {
     static grades = ["普通", "高级", "SR", "SSR", "SSSR"];
     static costs = [3000, 6000, 12000, 24000];
-    static pointsPerUpgrade = 10;
     static drawCost = 500;
 
     heroes = [
@@ -13,6 +12,7 @@ class Crew {
     ].map((spec, face) => ({
         ...spec, face, grade:0, points:0,
         get value() { return this.base + this.grade * this.step; },
+        get requiredShards() { return this.cost === undefined ? 0 : 10 * 3 ** this.grade; },
         get cost() { return Crew.costs[this.grade]; }
     }));
     team = this.heroes.slice(0, 3);
@@ -32,15 +32,20 @@ class Crew {
         return { hero, duplicate };
     }
 
+    drawTen(rng = Math.random) {
+        if (!this.pool.length || this.balance < 10 * Crew.drawCost) return null;
+        return Array.from({length:10}, () => this.draw(rng));
+    }
+
     canUpgrade(hero) {
         return this.collection.has(hero) && hero.cost !== undefined &&
-            hero.points >= Crew.pointsPerUpgrade && this.balance >= hero.cost;
+            hero.points >= hero.requiredShards && this.balance >= hero.cost;
     }
 
     upgrade(hero) {
         if (!this.canUpgrade(hero)) return false;
         this.balance -= hero.cost;
-        hero.points -= Crew.pointsPerUpgrade;
+        hero.points -= hero.requiredShards;
         hero.grade++;
         return true;
     }

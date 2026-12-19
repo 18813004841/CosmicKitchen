@@ -17,11 +17,6 @@ async function save(name,art){
 }
 // Twelve square, aligned, transparent icon cells. Keep small transparent gutters.
 await save('CabinIcons',sharp('Tools/CabinSymbols.png').resize(768,576));
-const stars=Array.from({length:180},(_,i)=>{
- const x=(i*97)%512,y=(i*i*37+i*43)%512,r=i%9?1:3;
- return `<path d="M${x} ${y-r}l.65 ${r-.65} ${r-.65} .65 -${r-.65} .65 -.65 ${r-.65} -.65 -${r-.65} -${r-.65} -.65 ${r-.65} -.65Z" fill="white" opacity=".65"/>`;
-}).join('');
-await save('CabinDust',sharp(svg(512,512,stars)));
 const {layers}=await import('./Citrus.mjs');
 const liftTiles=[];
 // Silhouettes in the centre stool's 220 x 300 source cell. Cut out the spaces

@@ -466,9 +466,9 @@ namespace CosmicKitchen
             if(title>0)
             {
                 RecruitOpacity(title);
-                Text(0,mid-458+20*(1-title),720,80,points>0?"英雄点数 +"+points:"新英雄加入！",42,RecruitColors[q]);
+                Text(0,mid-458+20*(1-title),720,80,points>0?"英雄碎片 +"+points:"新英雄加入！",42,RecruitColors[q]);
                 Glint(163,mid-418,45);Glint(557,mid-418,45);
-                Text(0,mid+269,720,52,status??(points>0?"已转为该英雄专属点数":"已加入英雄库"),24,Cream);
+                Text(0,mid+269,720,52,status??(points>0?"已转为该英雄专属碎片":"已加入英雄库"),24,Cream);
                 RecruitOpacity(1);
             }
         }

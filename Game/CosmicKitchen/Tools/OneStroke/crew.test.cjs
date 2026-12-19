@@ -4,6 +4,24 @@ const Crew = require("./crew.js");
 const Shift = require("./shift.js");
 const rules = require("../../Assets/Configs/Resources/RestaurantConfig/Expedition.json");
 
+test("ten draws charge only a complete batch and award repeats within the batch", () => {
+    const crew = new Crew();
+    crew.balance=10*Crew.drawCost-1;
+    assert.equal(crew.drawTen(),null);
+    assert.equal(crew.balance,10*Crew.drawCost-1);
+    crew.balance++;
+    const cards=crew.drawTen(()=>.99);
+    assert.equal(cards.length,10);
+    assert.equal(crew.balance,0);
+    assert.equal(cards[0].duplicate,false);
+    assert.equal(cards[0].hero.points,9);
+    assert.ok(cards.slice(1).every(c=>c.duplicate));
+    for(const hero of crew.heroes) hero.grade=Crew.grades.length-1;
+    crew.balance=10*Crew.drawCost;
+    assert.equal(crew.drawTen(),null);
+    assert.equal(crew.balance,10*Crew.drawCost);
+});
+
 test("each new hero starts at ordinary, repeats give one personal point without promoting", () => {
     const crew = new Crew();
     assert.equal(crew.collection.size, 3);
@@ -61,8 +79,9 @@ test("each tier has its own cost, maxed heroes leave the pool and a full roster 
     crew.balance = 500000;
     for (const hero of crew.heroes) {
         if (!crew.collection.has(hero)) assert.equal(crew.draw(() => 0).hero, hero);
-        hero.points = 50;
+        hero.points = 410;
         for (const cost of rules.dayUpgradeCoins) {
+            assert.equal(hero.requiredShards, [10,30,90,270][hero.grade]);
             const before = crew.balance;
             assert.equal(crew.upgrade(hero), true);
             assert.equal(crew.balance, before - cost);

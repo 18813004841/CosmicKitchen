@@ -32,11 +32,12 @@
   <div class="room" aria-hidden="true"></div>
   <header>
     <div id="calendar" class="meter"><i class="guests sun"></i><span></span></div>
-    <div id="clockBox" class="meter"><i class="assistants watch"></i><b id="time">02:00</b></div>
+    <div id="clockBox" class="meter"><i class="assistants watch"></i><b id="time">03:00</b></div>
     <div id="wallet" class="meter"><i class="sprite coin"></i><b></b></div>
     <button id="pause" aria-label="暂停营业"><i></i><i></i></button>
   </header>
   <section id="service" aria-label="一笔开席" hidden>
+    <div id="royal" hidden><i></i><strong>贵 族 光 临</strong><small>金币 ×2　·　其他顾客耐心冻结</small></div>
     <div id="line" aria-label="等候顾客"></div>
     <button id="thief" class="equipment" hidden aria-label="赶走小偷"></button>
     <div id="cash" hidden aria-label="横扫台面金币收款"></div>
@@ -66,11 +67,12 @@
       </div>
     </section>
     <section id="counter" hidden aria-label="出餐台">
+        <div id="pourZoom" class="equipment" aria-hidden="true" hidden><i></i><b></b></div>
       <button data-task="pack" class="equipment" aria-label="长按打包"><div class="packing"></div></button>
       <button data-task="pour" class="equipment" aria-label="长按接饮料"></button>
       <button id="tray" class="equipment" aria-label="送出薯条"></button>
       <button id="fryer" class="equipment" aria-label="取出薯条"><i class="equipment"></i></button>
-      <button id="potato" class="equipment" aria-label="切土豆"><i id="flying" class="equipment" hidden></i><i id="slash" class="equipment" hidden></i></button>
+      <button id="potato" class="equipment" aria-label="长按切土豆"><i id="flying" class="equipment" hidden></i><i id="slash" class="equipment" hidden></i></button>
     </section>
     <div id="powers"></div>
   </section>
@@ -78,14 +80,16 @@
     <div class="starlight" aria-hidden="true">
       <i></i><i></i><i></i><i></i><i></i>
     </div>
+
     <div id="onDuty" aria-hidden="true"></div>
     <nav aria-label="夜间管理">
       <button id="start" aria-label="开门营业"><i class="glint"></i></button>
+      <button id="stations" aria-label="厨房设备"></button>
       <button id="menu" aria-label="菜单"></button>
       <button id="staff" aria-label="排班 · 上阵助手"></button>
       <button id="recruit" aria-label="招募助手"></button>
       <button id="dorm" aria-label="员工宿舍"></button>
-      <button id="report" aria-label="营业账本"></button>
+      <button id="report" aria-label="营业账本"><span id="ledgerBalance"><i class="sprite coin"></i><b></b></span></button>
     </nav>
   </section>
   <div id="overlay" hidden><section role="dialog" aria-modal="true" aria-labelledby="panelTitle" class="dialog"></section></div>
@@ -93,6 +97,7 @@
 </main>
 <script src="shift.js"></script>
 <script src="crew.js"></script>
+<script src="catalog.js"></script>
 <script src="kitchen.js"></script>
 </body>
 </html>

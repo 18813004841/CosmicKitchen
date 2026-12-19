@@ -64,7 +64,7 @@ namespace CosmicKitchen
             speaker=gameObject.AddComponent<AudioSource>();
             speaker.playOnAwake=false;
             speaker.mute=PlayerPrefs.GetInt("ck.silent",0)==1;
-            sounds=new[]{Chime("Tap",660),Chime("Cook",392,523),Chime("Coin",1046,1318),Chime("Recipe",523,659,784,1046),ShutterClip(),Chime("Patience",988,740,988),Chime("Soothe",659,988,1318)};
+            sounds=new[]{Chime("Tap",660),Chime("Cook",392,523),Chime("Coin",1046,1318),Chime("Recipe",523,659,784,1046),ShutterClip(),Chime("Patience",988,740,988),Chime("Soothe",659,988,1318),Chime("CoinDrop",2093,2637,3136)};
             kitchenMusic=LoadMusic("PicnicOrbit");
             battleMusic=LoadMusic("BlackSignal");
             dayMusic=LoadMusic("BounceBean-Full-Loop");
