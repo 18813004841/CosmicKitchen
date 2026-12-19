@@ -1,4 +1,3 @@
-#if !ORBIT_DESKTOP
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -194,18 +193,16 @@ namespace CosmicKitchen
             }
             void CheckKitchen(bool lobby)
             {
-                Check(restaurant.gameObject.activeInHierarchy && currentFloor == groundFloor &&
-                    groundFloor.gameObject.activeInHierarchy && focus == 1 && groundFloor.kitchen, "Original first floor");
-                Check(!groundFloor.overview.enabled && !groundFloor.door.enabled &&
-                    !groundFloor.doorOpen.enabled && !roof.enabled && floors[1] == null, "No overview or upper floors");
+                Check(restaurant.gameObject.activeInHierarchy && groundFloor.gameObject.activeInHierarchy, "Original first floor");
+
                 var expected = Texture($"Suite{game.floorStyles[0]}DayKitchen");
-                Check(!night && (service == null) == lobby && groundFloor.detailWall.sprite.texture == expected &&
+                Check((service == null) == lobby && groundFloor.detailWall.sprite.texture == expected &&
                     groundFloor.lip.sprite.texture == expected && groundFloor.rim.sprite.texture == expected,
                     "Daylight during service and in the lobby");
                 Check(lobbyObjects.activeInHierarchy == lobby, "Lobby props hidden during service");
                 Check(sky.enabled && sky.gameObject.activeInHierarchy &&
                     groundFloor.tables.Length == 3 && Array.TrueForAll(groundFloor.tables,
-                        table => table.chair.enabled && table.chair.sprite == RoomSprites(game.floorStyles[0], true)[3]),
+                        table => table.chair.enabled && table.chair.sprite == RoomSprites(game.floorStyles[0])[3]),
                     "Live sky, furniture and stools");
             }
 
@@ -315,13 +312,16 @@ namespace CosmicKitchen
             Check(waiting.remaining < patience && questionTime <= 0, "Waiting customer and feedback timers");
 
             yield return "OrderList";
-            void TapStation(float cx)
+            void TapStation(float cx, float hold=0)
             {
                 float x=360+(cx-300)*CounterScale, y=CounterTop+58*CounterScale;
                 Check(ServicePointerDown(x,y),"Tap equipment");
+                if(hold>0)service.AdvanceFryer(hold);
                 ServicePointerUp(x,y);
             }
             TapStation(550);
+            Check(service.FryTime<0, "Releasing early cancels slicing");
+            TapStation(550,service.SliceTime);
             service.AdvanceFryer(service.ReadyTime);
             TapStation(445);
             Check(service.Fries==1 && service.FryerPortions==2,"One tap takes one of three portions");
@@ -757,8 +757,8 @@ namespace CosmicKitchen
             Debug.Log("DAY SKILLS PASS 8 helpers, crew selection, automatic assist, shortcut and passive team");
             TapProp(menuBoard);
             yield return "Shop";
-            Check(nightPage == NightPage.Shop && shopDishes[0] == 4 && game.DayDishCost(4) == 1280 &&
-                game.DayDishPrice(4) == 50, "First purchasable recipe");
+            Check(nightPage == NightPage.Shop && shopDishes[0] == 4 && game.DayDishCost(4) == 1200 &&
+                game.DayDishPrice(4) == 60, "First purchasable recipe");
             int beforeShop = game.coins;
             TapDayButton(556, shopTop + 305);
             Check(game.OwnsDayDish(4) && game.coins == beforeShop - game.DayDishCost(4) &&
@@ -811,7 +811,7 @@ namespace CosmicKitchen
             CloseReport();
             Debug.Log("DAY SHOP PASS penalties, saved ledger, shop, purchase, menu and five-ingredient service");
             int original = game.floorStyles[0];
-            for (int style = 1; style < Diner.Styles.Length; style++)
+            for (int style = 1; style < Diner.StyleCount; style++)
             {
                 game.floorStyles[0] = style;
                 yield return "NightStyle" + style;
@@ -823,7 +823,7 @@ namespace CosmicKitchen
                 CloseReport();
             }
             game.floorStyles[0] = original;
-            Debug.Log("DAY KITCHEN PASS " + Diner.Styles.Length + " original room styles in daylight");
+            Debug.Log("DAY KITCHEN PASS " + Diner.StyleCount + " original room styles in daylight");
 
             // Check both optional income rows against the two real tickets and the wallet.
             Check(game.EquipHelper(Hero("Yan"), 0) && game.EquipHelper(Hero("Jinjin"), 2),
@@ -874,4 +874,3 @@ namespace CosmicKitchen
         }
     }
 }
-#endif

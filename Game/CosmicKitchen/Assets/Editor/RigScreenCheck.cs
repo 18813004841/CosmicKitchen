@@ -22,22 +22,15 @@ public static class RigScreenCheck
         {
             var game=scene.GetRootGameObjects().Select(g=>g.GetComponent<RestaurantMainScene>()).Single(g=>g);
             if(!game.mainCamera.orthographic||game.mainCamera.cullingMask==0||!game.restaurant||
-               !game.elevatorManager||!game.staffManager.firstChef||game.panels.Length!=6||!game.panels[5]||
-               game.panels[0].navigation.Length!=4||game.panels[0].navigation.Any(b=>!b))
-                throw new Exception("Scene references incomplete");
-            foreach(var floor in new[]{game.groundFloor,game.diningPrefab})
-            {
-                if(!floor.door||!floor.overview||!floor.detailWall||floor.tables.Length!=(floor.kitchen?3:4))
-                    throw new Exception("Invalid floor layout");
-                foreach(var t in floor.tables)
-                    if(!t.seat||!t.chair||!t.servicePoint||(!floor.kitchen&&!t.desk))throw new Exception("Broken table "+t.name);
-            }
+               !game.servicePanel || !game.groundFloor || !game.groundFloor.detailWall ||
+               game.groundFloor.tables.Length!=3 || game.groundFloor.tables.Any(t=>!t || !t.chair))
+                throw new Exception("Kitchen references incomplete");
             var cast=JsonUtility.FromJson<RestaurantMainScene.Cast>(Resources.Load<TextAsset>("KitchenRigs/Cast").text);
             int count=0,poses=0;
             for(int i=0;i<cast.rigs.Length;i++)
             {
                 var rig=cast.rigs[i];
-                var actor=Object.Instantiate(game.staffManager.prefabs[i]);
+                var actor=Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/KitchenRigs/"+rig.id+"/"+rig.id+".prefab").GetComponent<RestaurantActor>());
                 try
                 {
                     var player=actor.GetComponent<Animation>();
@@ -85,4 +78,3 @@ public static class RigScreenCheck
         finally { if(close)EditorSceneManager.CloseScene(scene,true); }
     }
 }
-

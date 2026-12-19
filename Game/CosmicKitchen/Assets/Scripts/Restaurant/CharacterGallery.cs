@@ -43,7 +43,6 @@ namespace CosmicKitchen
                 return copy;
             }
             public RestaurantPanel reveal;
-            public Fighter fighter;
         }
         sealed class Section
         {
@@ -108,13 +107,6 @@ namespace CosmicKitchen
                     reveal.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
                     section.tiles.Add(new Exhibit{label="招募翻牌",reveal=reveal});
                 }
-                var fighter=hero.Stats();
-                fighter.boss=unit.boss;
-                if(unit.monster){
-                    var job=game.rules.jobs[unit.role];
-                    fighter.hp=job.mobLife;fighter.attack=job.mobAttack;fighter.armor=job.mobArmor;
-                }
-                section.tiles.Add(new Exhibit{label="战斗卡",fighter=fighter});
                 if(unit.monster){
                     section.tiles.Add(new Exhibit{label="体型",portrait=true});
                     continue;
@@ -468,10 +460,6 @@ namespace CosmicKitchen
                 ui=panel;
                 return;
             }
-            if(tile.fighter!=null){
-                UnitCard(tile.fighter,x,y+105,112,section.unit.boss,true);
-                return;
-            }
             string clip=tile.clip;
             float phase=elapsed/tile.duration%1;
             if(tile.walk.HasValue){
@@ -495,4 +483,3 @@ namespace CosmicKitchen
         }
     }
 }
-

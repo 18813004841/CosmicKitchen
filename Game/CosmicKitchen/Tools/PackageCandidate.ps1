@@ -1,17 +1,15 @@
 param(
     [string]$Editor='D:/WorkSpace/GAPEN/Tools/Tuanjie/1.11.1/Editor',
-    [string]$BuildToolsVersion='34.0.0',
-    [ValidateSet("Release","Dungeon")][string]$Channel="Release"
+    [string]$BuildToolsVersion='34.0.0'
 )
 $ErrorActionPreference='Stop'
 $src=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $root=[IO.Path]::GetFullPath((Join-Path $src '../../Builds/Optimization'))
-$release=Join-Path $root $Channel
-$proof=Join-Path $root $(if($Channel -eq 'Release'){'Evidence'}else{'DungeonEvidence'})
+$release=Join-Path $root 'Release'
+$proof=Join-Path $root 'Evidence'
 New-Item -ItemType Directory -Force -Path $release,$proof | Out-Null
 $apk=Join-Path $root 'Android/Builds/Android/CosmicKitchen-arm64.apk'
 $win=Join-Path $root 'Windows/Builds/Orbit'
-$preview=Join-Path $root 'OrbitPreview'
 $tools=Join-Path $Editor "Data/PlaybackEngines/AndroidPlayer/SDK/build-tools/$BuildToolsVersion"
 $javaHome=$env:JAVA_HOME
 try {
@@ -38,15 +36,12 @@ foreach($platform in 'Android','Windows'){
         }
     }
 }
-if(!(Select-String -LiteralPath "$preview/PreviewCheck.txt" -Pattern '^PASS$') -or
-    !(Select-String -LiteralPath "$root/test.log" -Pattern '^PASS$')){throw 'Run TestOrbit and BuildOrbitPreview before packaging'}
+& (Join-Path $src 'Tools/TestOrbit.ps1') -Editor $Editor | Set-Content "$root/test.log"
 $log=Join-Path $root 'Windows/smokeGraphics.log'
-$player=Start-Process -FilePath (Join-Path $win 'CosmicKitchen.exe') -WindowStyle Hidden -ArgumentList @('-batchmode','-starSmoke','-logFile',('"{0}"' -f $log)) -PassThru
-if(!$player.WaitForExit(90000) -or $player.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'STAR SMOKE PASS')){throw 'Windows smoke test failed'}
+$player=Start-Process -FilePath (Join-Path $win 'CosmicKitchen.exe') -WindowStyle Hidden -ArgumentList @('-batchmode','-daySmoke','-logFile',('"{0}"' -f $log)) -PassThru
+if(!$player.WaitForExit(90000) -or $player.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'DAY SMOKE PASS')){throw 'Windows smoke test failed'}
 Copy-Item -LiteralPath $apk -Destination $release
-Copy-Item -LiteralPath "$preview/CosmicKitchen.exe" -Destination "$release/CosmicKitchen-Preview.exe"
-Copy-Item -LiteralPath "$preview/PreviewCheck.txt","$preview/StarCombat.txt","$root/test.log",$log -Destination $proof
-Copy-Item -Path "$src/Library/OrbitEvidence/*.csv" -Destination $proof
+Copy-Item -LiteralPath "$root/test.log",$log -Destination $proof
 Compress-Archive -Path "$win/*" -DestinationPath "$release/CosmicKitchen-Windows.zip" -Force
 $bundle=[IO.Compression.ZipFile]::OpenRead("$release/CosmicKitchen-Windows.zip")
 try{

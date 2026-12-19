@@ -37,9 +37,9 @@
 2. 编辑 Assets/KitchenRigs/角色名/source.json 或同目录透明 PNG。示例角色名为 ChefLuma、GuestYan、WaiterBobo、BarJinjin。骨骼采用向上为正的坐标，单位为角色设计像素。
 3. 执行 `node Tools/KitchenRig.mjs ChefLuma` 可生成单独的 HTML 预览。网页不显示游戏按订单附加的菜品。
 4. 执行 `node Tools/RestaurantRigs.mjs --pack`，从全部角色源文件转换 model.rig.json 并重建 Assets/Art/Resources/KitchenRigs 下的 Cast.json 和附件图集。该图集由独立预览和编辑器校验使用。
-5. 在团结编辑器通过 Tools > Cosmic Kitchen > Build Kitchen Rigs 重建 .anim 和角色 Prefab。该步骤会覆盖生成文件，对动作的长期修改请保存在源文件。已有的楼层、餐桌和面板可直接编辑，不用重新创建场景。
+5. 在团结编辑器通过 Tools > Cosmic Kitchen > Build Kitchen Rigs 重建 .anim 和角色 Prefab。该步骤会覆盖生成文件，对动作的长期修改请保存在源文件。已有的厨房、吧凳和面板可直接编辑，不用重新创建场景。
 6. 运行 Tools > Cosmic Kitchen > Validate restaurant hierarchy，检查场景引用及 118 段原生动画与源关键帧的偏差。
-7. 执行 `node Tools/CheckRestaurantRigs.mjs` 验证全部动作，然后运行 `./Tools/BuildOrbitPreview.ps1` 和 `./Tools/TestOrbit.ps1`。
+7. 执行 `node Tools/CheckRestaurantRigs.mjs` 验证全部动作，然后运行 `./Tools/TestOrbit.ps1`。
 
 **不带 --pack 会重新拆件并覆盖这 18 套角色源文件。** 只有修改 Tools/RestaurantRigs.mjs 中的原画定位、道具形状或动作生成函数时才需要执行完整生成。手动调整过的源文件请先保留副本。
 

@@ -85,13 +85,12 @@ namespace CosmicKitchen
         const int DaySlots = 3;
         [NonSerialized] Employee[] team;
 
-        public static Diner NewDayGame() => new Diner { viewFloor = 1, coins = 0, dayMode = true };
+        public static Diner NewDayGame() => new Diner { coins = 0 };
 
         public Employee[] BindDayCrew()
         {
             // Loading a lineup never grants or assigns a missing helper.
-            dayMode = true;
-            // Freeze the old automatic grade once. Expedition points stay with that mode.
+            // Convert legacy ranks once, without awarding extra shards.
             foreach (var hero in roster)
             {
                 if (hero.dayLevel != 0 || hero.spec == null || hero.spec.monster) continue;
@@ -144,7 +143,7 @@ namespace CosmicKitchen
         public bool CanUpgradeDayHero(Employee hero)
         {
             int cost = DayUpgradeCost(hero);
-            return dayMode && cost > 0 && roster.Contains(hero) && hero.dayPoints >= RequiredShards(hero) && coins >= cost;
+            return cost > 0 && roster.Contains(hero) && hero.dayPoints >= RequiredShards(hero) && coins >= cost;
         }
 
         public bool UpgradeDayHero(Employee hero)
@@ -208,8 +207,6 @@ namespace CosmicKitchen
             return dishes[index].dayUnlockPrice;
         }
 
-        // Day service uses the existing recipe ownership flags. The older
-        // expedition mode's level and exploration requirements do not run here.
         public bool BuyDayDish(int index)
         {
             if (index < 0 || index >= dishes.Length || menu == null || index >= menu.Length ||

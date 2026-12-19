@@ -3,7 +3,6 @@ using System.IO;
 
 namespace CosmicKitchen
 {
-    // Both runtimes keep their own serializer and save location.
     public static class ProgressFile
     {
         public static Diner Load(string path, Func<string,Diner> decode, Action<string> report)
@@ -16,8 +15,7 @@ namespace CosmicKitchen
                 try
                 {
                     candidate=decode(data);
-                    if(candidate?.lift==null || candidate.menu==null || candidate.stock==null ||
-                        candidate.level<1 || candidate.staff==null || candidate.guests==null)
+                    if(candidate?.menu==null || candidate.level<1 || candidate.roster==null)
                         throw new InvalidDataException("Incomplete restaurant save");
                 }
                 catch(Exception error)
@@ -28,7 +26,7 @@ namespace CosmicKitchen
                     File.Move(source,damaged);
                     continue;
                 }
-                if(!data.Contains("\"upstairsSales\"") && !File.Exists(path+".before-upgrade"))
+                if(data.Contains("\"lift\"") && !File.Exists(path+".before-upgrade"))
                     File.Copy(source,path+".before-upgrade");
                 return candidate;
             }

@@ -8,52 +8,6 @@ namespace CosmicKitchen
     // Reuse retained UGUI widgets, including their UnityEvent bindings.
     public sealed class RestaurantPanel : MonoBehaviour
     {
-        public Button[] navigation;
-        Text modeLabel;
-        RawImage modeIcon;
-        RectTransform controls;
-        public void BindNavigation(Font font,params Action[] actions)
-        {
-            if(navigation.Length!=actions.Length)throw new InvalidOperationException("Missing HUD buttons");
-            controls=(RectTransform)navigation[0].transform.parent;
-            for(int i=0;i<navigation.Length;i++)
-            {
-                var button=navigation[i];
-                var handler=actions[i];
-                button.onClick.AddListener(()=>handler());
-                var label=button.GetComponentInChildren<Text>();
-                label.font=font;
-                label.fontSize=23;
-                label.color=new Color32(16,35,62,255);
-                label.rectTransform.anchoredPosition=new Vector2(0,12);
-                label.rectTransform.sizeDelta=new Vector2(180,36);
-                var icon=button.GetComponentInChildren<RawImage>();
-                icon.texture=Resources.Load<Texture2D>("CabinIcons");
-                icon.uvRect=new Rect(i*.25f,2/3f,.25f,1/3f);
-                icon.rectTransform.anchoredPosition=new Vector2(59,43);
-                icon.rectTransform.sizeDelta=new Vector2(62,62);
-                var rect=(RectTransform)button.transform;
-                rect.anchoredPosition=new Vector2(180*i,0);
-                rect.sizeDelta=new Vector2(180,112);
-                foreach(var image in button.GetComponentsInChildren<Image>())
-                {
-                    if(image!=button.targetGraphic){image.enabled=false;continue;}
-                    image.color=Color.clear;
-                    image.rectTransform.sizeDelta=rect.sizeDelta;
-                }
-                button.targetGraphic=icon;
-                if(i==0)
-                {
-                    modeLabel=label;
-                    modeIcon=icon;
-                }
-            }
-        }
-        public void ShowNavigation(bool overview)
-        {
-            modeLabel.text=overview?"单层":"总览";
-            modeIcon.uvRect=new Rect(overview?.5f:0,overview?1/3f:2/3f,.25f,1/3f);
-        }
         sealed class Pool<T> where T:Graphic
         {
             readonly List<T> list=new List<T>();
@@ -158,7 +112,7 @@ namespace CosmicKitchen
             boxes.Finish();labels.Finish();images.Finish();portraits.Finish();hits.Finish();
             for(int i=index;i<actions.Count;i++)actions[i]=null;
             index=order=0;
-            if(controls && controls.GetSiblingIndex()!=transform.childCount-1)controls.SetAsLastSibling();
+
         }
     }
 }

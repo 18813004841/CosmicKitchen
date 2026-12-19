@@ -1,10 +1,6 @@
 using System;
 using System.Collections.Generic;
-#if ORBIT_DESKTOP
-using Color = System.Drawing.Color;
-#else
 using UnityEngine;
-#endif
 
 namespace CosmicKitchen
 {

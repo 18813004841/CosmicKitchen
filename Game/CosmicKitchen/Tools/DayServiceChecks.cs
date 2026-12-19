@@ -368,7 +368,7 @@ static class DayServiceChecks
         foreach (int index in extras)
         {
             var dish = game.dishes[index];
-            int catalogPrice = dish.unlockPrice;
+            int catalogPrice = dish.dayUnlockPrice;
             int cost = game.DayDishCost(index);
             int price = game.DayDishPrice(index);
             Check(price>previousPrice && cost>previousCost,"increasing dish prices for "+dish.id);
@@ -386,7 +386,7 @@ static class DayServiceChecks
                 game.lastDayDish == previous, "insufficient funds for " + dish.id);
             game.coins = cost;
             Check(game.BuyDayDish(index) && game.coins == 0 && game.menu[index] &&
-                game.OwnsDayDish(index) && game.lastDayDish == dish.id && dish.unlockPrice == catalogPrice,
+                game.OwnsDayDish(index) && game.lastDayDish == dish.id && dish.dayUnlockPrice == catalogPrice,
                 "pay exact day price without changing the original catalog for " + dish.id);
             game.coins = cost;
             Check(!game.BuyDayDish(index) && game.coins == cost, "no repeat purchase for " + dish.id);
@@ -413,7 +413,7 @@ static class DayServiceChecks
         }
 
         var saved = Reload(game);
-        Check(saved.level == 1 && saved.victories.Count == 0 && saved.coins == game.coins &&
+        Check(saved.level == 1 && saved.coins == game.coins &&
             saved.DayMenu().SequenceEqual(owned) && saved.lastDayDish == game.lastDayDish,
             "all shop purchases and featured order survive reload without old progression");
         var opening = Shift(saved, 17, new DaySkill(DaySkillKind.Promote, 25));
@@ -796,7 +796,7 @@ static class DayServiceChecks
         var game = NewGame(source);
         Check(game.DrawPrice == 500, "day mode sets the recruitment price before the first draw");
         var team = game.BindDayCrew();
-        Check(game.coins == 0 && game.viewFloor == 1 && game.DrawPrice == 500 && game.roster.Count == 0 &&
+        Check(game.coins == 0 && game.DrawPrice == 500 && game.roster.Count == 0 &&
             team.Length == 3 && team.All(h => h == null) && game.dayCrew.All(id => id == string.Empty),
             "new day-service restaurant has no coins and three empty slots");
         game = Reload(game);
@@ -909,10 +909,9 @@ static class DayServiceChecks
         var game = new Diner();
         game.Bind(source.dishes, source.foods);
         game.Configure(source.rules);
-        game.coins = 80;
-        Check(game.DrawPrice == 80 && game.Draw(new Random(23)) != null && game.coins == 0,
-            "original expedition keeps its 80-coin price");
-        var old = game.roster.Single();
+        var old = new Employee { id = game.rules.units.First(u => !u.monster && u.quality == 0).id };
+        game.roster.Add(old);
+        game.Configure(source.rules);
         int quality = old.spec.quality;
         old.rank = 1;
         old.points = game.rules.points[quality];
