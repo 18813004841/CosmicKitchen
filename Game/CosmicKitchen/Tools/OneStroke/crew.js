@@ -2,6 +2,24 @@ class Crew {
     static grades = ["普通", "高级", "SR", "SSR", "SSSR"];
     static costs = [3000, 6000, 12000, 24000];
     static drawCost = 500;
+    static autoServeCost = 10000;
+    autoServe=false;
+    static vacuumPrices=[10000,15000,30000,60000,120000];
+    vacuumLevel=0;
+    upgradeVacuum() {
+        const cost=Crew.vacuumPrices[this.vacuumLevel];
+        if(!cost || this.balance<cost) return false;
+        this.balance-=cost;
+        this.vacuumLevel++;
+        return true;
+    }
+
+    buyAutoServe() {
+        if(this.autoServe || this.balance<Crew.autoServeCost) return false;
+        this.balance-=Crew.autoServeCost;
+        this.autoServe=true;
+        return true;
+    }
 
     heroes = [
         { name:"波波", skill:"安抚", base:50, step:10 },

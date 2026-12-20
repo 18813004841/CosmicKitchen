@@ -56,7 +56,7 @@ const food = code => foods[code] ? item(...foods[code]) : illustrated(...pantryA
 const dish = id => recipes[id].art ? illustrated(recipes[id].name,recipes[id].art) : item(id+8, recipes[id].name);
 const coin = '<i class="sprite coin"></i>';
 // Portraits in DayGuests.png, read left to right.
-const guestNames = ["露玛", "波波", "阿焰", "顾姨", "金金"];
+const guestNames = ["音桃", "星芙", "暮暮", "绯萝", "咔哒"];
 const staff = [
     ["#aefadc","#19b699"], ["#ffe189","#ed7143"], ["#f4c2ff","#8859cc"],
     ["#b1e8ff","#345bab"], ["#b6faf3","#338cae"]
@@ -65,7 +65,21 @@ const crew = new Crew();
 const { team, collection } = crew;
 // Optional late-game preview for the standalone build. No save data is changed.
 const previewDay = Number(new URLSearchParams(location.search).get("day"));
-let day = [2,3,4,5,7,12,15].includes(previewDay) ? previewDay - 1 : 0, shift = null, paused = false, lastTime, frameId;
+const preview = [1,2,3,4,5,7,10,11,12,15].includes(previewDay);
+const progressKey = "cosmic-kitchen.tutorial.v1";
+let checkpoint;
+try { if (!preview) checkpoint = JSON.parse(localStorage.getItem(progressKey)); }
+catch { /* Private browsing may only allow in-memory progress. */ }
+const progress = new Shift.Progress(preview ? previewDay-1 : checkpoint?.completed ?? 0);
+let lastReport = checkpoint?.report;
+let pendingCounterUnlock = checkpoint?.pendingCounterUnlock ?? false;
+function saveCheckpoint() {
+    if (preview) return;
+    try { localStorage.setItem(progressKey, JSON.stringify({completed:progress.completed, report:lastReport, pendingCounterUnlock})); }
+    catch { console.warn("无法保存营业进度"); }
+}
+if (lastReport) crew.balance = lastReport.balance;
+let day = progress.completed, shift = null, paused = false, lastTime, frameId;
 let board, gridSize, pitch, selection, hint, stroke, drag;
 const current = () => shift?.queue[0];
 
@@ -130,14 +144,19 @@ function ability(hero) {
     if (hero.skill === "安抚") return `耐心耗尽时恢复 ${hero.value}%，每位顾客限一次`;
     return `帮炒一道菜，冷却 ${hero.value} 秒`;
 }
-function card(hero, drawn = false) {
-    const tag = drawn ? "div" : "button";
-    const grade = drawn ? 0 : hero.grade;
+function revealCard(hero) {
+    return `<div class="recruitFlip">
+        <div class="hireBack"></div><div class="hireEdge"></div>
+        <div class="hireFront"><div class="hireArt face${hero.face}"></div><strong>${hero.name}</strong></div>
+        <i>✦</i><i>✦</i><i>✦</i></div>`;
+}
+function card(hero) {
+    const grade=hero.grade;
     const trim = ["#c5e6ff", "#69ffdf", "#e2c3ff", "#ffdc66", "#ffc3f5"][grade];
-    return `<${tag} class="card" style="${palette(staff[hero.face])};--trim:${trim}">
+    return `<button class="card" style="${palette(staff[hero.face])};--trim:${trim}">
         <em class="grade">${Crew.grades[grade]}</em>${avatar(hero.face, true)}
-        <span class="details"><strong>${hero.name} · ${hero.skill}</strong><small>${power(hero, drawn ? hero.base : hero.value)}</small></span>
-    </${tag}>`;
+        <span class="details"><strong>${hero.name} · ${hero.skill}</strong><small>${power(hero)}</small></span>
+    </button>`;
 }
 
 let featuredDish=null;
@@ -260,7 +279,31 @@ function staffPicker(slot, resident = null, back = showCrew) {
 function drawTen() {
     const cards=crew.drawTen();
     if(!cards) return;
-    const added=cards.filter(c=>!c.duplicate).length;
+    const fresh=cards.filter(c=>!c.duplicate);
+    function reveal(index) {
+        if(index>=fresh.length) return showBatch(cards,fresh.length);
+        const hero=fresh[index].hero;
+        const last=index===fresh.length-1;
+        const skip=()=>advance(fresh.length);
+        showDialog(`<h2>新伙伴加入！<small>${index+1} / ${fresh.length}</small></h2>${revealCard(hero)}
+            <p>${ability(hero)}</p>
+            <button class="goldButton" id="nextPartner">${last?"查看汇总":"下一位"}</button>
+            <button class="quiet" id="skipPartners">跳过动画</button>`,skip);
+        const next=$("#nextPartner");
+        const timer=setTimeout(()=>advance(index+1),1550);
+        function advance(to) {
+            if(!next.isConnected) return;
+            clearTimeout(timer);
+            reveal(to);
+        }
+        next.onclick=()=>advance(index+1);
+        $("#skipPartners").onclick=skip;
+        chime([523,784,1046]);
+    }
+    reveal(0);
+}
+
+function showBatch(cards,added) {
     chime([523,659,784,1046]);
     showDialog(`<h2>十连招募</h2>${funds()}
         <div class="batch">${cards.map(({hero,duplicate},i)=>`<div style="--i:${i}">
@@ -296,7 +339,7 @@ function recruitPanel() {
         if (!result) return;
         const { hero, duplicate } = result;
         const slot = team.findIndex(h => h.skill === hero.skill);
-        showDialog(`<h2>${duplicate ? "英雄碎片 +1" : "招募成功"}</h2>${card(hero,true)}
+        showDialog(`<h2>${duplicate ? "英雄碎片 +1" : "新伙伴加入！"}</h2>${revealCard(hero)}
             <p>${duplicate ? `${hero.name} · ${Crew.grades[hero.grade]}　英雄碎片 ${hero.points}/${hero.requiredShards}` : ability(hero)}</p>
             <button class="goldButton">${duplicate ? (crew.canUpgrade(hero) ? "去升级" : "查看升级") : "立即上阵"}</button>
             <button class="quiet">返回招募</button>`);
@@ -314,15 +357,35 @@ const levels=[0,0,0,0], stationPrices=[1200,3600,10800,32400,97200];
 function stationPanel() {
     const names=["切条台","油炸锅","饮料机","打包台"];
     const time=(i,n)=>Number(Shift.secondsFor(i,n).toFixed(2))+"秒";
+    const owned=crew.autoServe, price=Crew.autoServeCost;
+    const lv=crew.vacuumLevel, cost=Crew.vacuumPrices[lv];
+    const vacuum=`<div class="vacuumRow"><i class="coinVacuum"></i>
+        <section><strong>自动收币机 Lv.${lv}</strong><span>巡逻并自动吸取钱币</span><b style="--level:${lv}"></b></section>
+        <button ${!cost || crew.balance<cost?"disabled":""}>${!cost?"已满级":(lv?"升级":"购买")+"<br>"+cost.toLocaleString()+" 金币"}</button>
+        <small>${!cost?"已解锁拖尾":crew.balance<cost?"还差 "+(cost-crew.balance).toLocaleString():lv?"提升收币速度":"永久生效"}</small></div>`;
+    const permit=`<div class="dispatch"><i class="equipment"></i>
+        <section><strong>自动出餐</strong><span>按订单自动送出<br>备好的薯条和饮料</span></section>
+        <button ${owned || crew.balance<price?"disabled":""}>${owned?"已拥有":"购买<br>"+price.toLocaleString()+" 金币"}</button>
+        <small>${!owned && crew.balance<price?"还差 "+(price-crew.balance).toLocaleString():"永久生效"}</small></div>`;
     showDialog('<h2>厨房设备</h2>'+funds()+'<div class="workshop">'+levels.map((level,i)=>{
         const max=level>=5, cost=stationPrices[level], buy=!max && crew.balance>=cost;
+        const perk=i===0?(level>=5?"每锅 5 包":level>=3?"每锅 4 包 · 5级 5包":"3级 4包 · 5级 5包"):
+            (level>=3?"已开启 · ":"3级 · ")+["","自动装盘","点击接饮料","自动打包"][i];
         return '<div><i class="equipment"></i><section><strong>'+names[i]+'　Lv.'+level+'</strong><span>'+
-            time(i,level)+(max?'':' → '+time(i,level+1))+'</span><b style="--level:'+level+'"></b></section>'+
+            time(i,level)+(max?'':' → '+time(i,level+1))+'</span><b style="--level:'+level+'"></b><em>'+perk+'</em></section>'+
             '<button '+(buy?'':'disabled')+'>'+(max?'已满级':'升级<br>'+cost.toLocaleString()+' 金币')+'</button><small>'+(max?'已提速至上限':buy?'节省 '+time(i,9):'还差 '+(cost-crew.balance).toLocaleString())+'</small></div>';
-    }).join("")+'</div><small>每级缩短基础用时的 10%</small>');
+    }).join("")+permit+vacuum+'</div>');
     document.querySelectorAll(".workshop button").forEach((button,i)=>{
-        tile(button.parentNode.firstElementChild,[22,25,15,26][i]);
+        if(i===5) {
+            button.onclick=()=>{ if(crew.upgradeVacuum()) { stationPanel(); chime([523,784,1046]); } };
+            return;
+        }
+        tile(button.parentNode.firstElementChild,[22,25,15,26,23][i]);
         button.onclick=()=>{
+            if(i===4) {
+                if(crew.buyAutoServe()) { stationPanel(); chime([523,784,1046]); }
+                return;
+            }
             const cost=stationPrices[levels[i]];
             if(levels[i]>=5 || crew.balance<cost) return;
             crew.balance-=cost;
@@ -340,18 +403,27 @@ $("#recruit").onclick = recruitPanel;
 $("#report").onclick = showSettlement;
 
 function showSettlement() {
-    if (!shift?.ended) return showDialog("<h2>营业账本</h2><p>完成首日营业后，可在这里查看收支。</p>");
-    const { served, lost, earned, penalty, netEarned } = shift;
+    const report = $("#service").hidden ? lastReport : shift;
+    if (!report) return showDialog("<h2>营业账本</h2><p>完成首次营业后，可在这里查看收支。</p>");
+    const { served, lost, earned, penalty, netEarned, promo, promoter, promotionEarned } = report;
     const amount = value => value.toLocaleString("zh-CN", { signDisplay:"exceptZero" });
     function returnToDiner() {
-        if (!$("#service").hidden) night();
+        if (!$("#service").hidden && progress.confirm(shift)) {
+            lastReport = {served,lost,earned,penalty,netEarned,promo,promoter,promotionEarned,balance:crew.balance};
+            const feature = progress.newFeature;
+            pendingCounterUnlock = feature === "fries" || feature === "drinks";
+            saveCheckpoint();
+            night();
+            closeDialog();
+            if (!pendingCounterUnlock && feature) playUnlock(feature);
+            return;
+        }
         closeDialog();
     }
     showDialog(`<div class="settlement">
         <div class="mascot" aria-hidden="true">${avatar(0)}</div>
         <h2>营业结算</h2>
         <div class="profit ${netEarned < 0 ? "loss" : ""}">
-            第 ${day} 天 ·
             <strong>${netEarned < 0 ? "今日亏损" : "今日盈利"}</strong>
             <b>${coin}${amount(netEarned)}</b>
         </div>
@@ -361,7 +433,7 @@ function showSettlement() {
         </div>
         <div class="ledger">
             <div>营业收入<b>${coin}${amount(earned)}</b></div>
-            ${shift.promo ? `<div class="promo"><i class="bust">${staffSprite(shift.promoter.face)}</i><span>${shift.promoter.name} · 宣传 +${shift.promo}%<small>已计入营业收入</small></span><b>${coin}${amount(shift.promotionEarned)}</b></div>` : ""}
+            ${promo ? `<div class="promo"><i class="bust">${staffSprite(promoter.face)}</i><span>${promoter.name} · 宣传 +${promo}%<small>已计入营业收入</small></span><b>${coin}${amount(promotionEarned)}</b></div>` : ""}
             <div>超时惩罚<b class="${penalty ? "loss" : ""}">${coin}${amount(-penalty)}</b></div>
             <div>当前余额<b>${coin}${crew.balance.toLocaleString("zh-CN")}</b></div>
         </div>
@@ -414,7 +486,66 @@ function staffSprite(face, slot = 0, headOnly = false) {
 function showOnDuty() {
     $("#onDuty").innerHTML = team.map(({face}, slot) => staffSprite(face,slot)).join("");
 }
+const unlocks = {
+    fries: ["薯条制作","#tray","#fryer","#potato"],
+    drinks: ["饮料机",'[data-task="pour"]'],
+    crew: ["招募、排班与宿舍","#recruit","#staff","#dorm"],
+    menu: ["菜单","#menu"],
+    equipment: ["厨房设备","#stations"]
+};
+
+async function playUnlock(feature) {
+    const [title,...selectors] = unlocks[feature];
+    const targets = selectors.map($);
+    const layer = $("#service").hidden ? $("#lobby") : counter;
+    const shade = document.createElement("div");
+    shade.className = "unlockShade";
+    const label = document.createElement("strong");
+    label.className = "unlockTitle";
+    label.textContent = "已解锁  " + title;
+    const stage = kitchen.getBoundingClientRect();
+    const unit = stage.width / 720;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    kitchen.inert = true;
+    layer.append(shade);
+    kitchen.append(label);
+    chime([523,659,784,1046]);
+    try {
+        const flights = targets.map((el,i)=>{
+            const rect = el.getBoundingClientRect();
+            const x = (stage.left+stage.width/2-rect.left-rect.width/2)/unit;
+            const y = (stage.top+stage.height/2-rect.top-rect.height/2)/unit;
+            const lane = (i-(targets.length-1)/2)*170;
+            const zoom = (targets.length===1 ? 228 : 156)*unit/Math.max(rect.width,rect.height);
+            const pose = (dx,dy,k)=>"translate("+dx+"px,"+dy+"px) scale("+k+")";
+            const focus = pose(x+lane,y,zoom);
+            const glow = "drop-shadow(0 0 14px #ffdc61)";
+            el.style.zIndex = 9;
+            const frames = reduced ? [{opacity:0},{opacity:1}] : [
+                {transform:pose(x,y,.02),opacity:0,offset:0},
+                {transform:focus,opacity:1,filter:glow,offset:.2},
+                {transform:focus,filter:glow,offset:.39},
+                {transform:pose((x+lane)/2,y/2-62,(zoom+1)/2),offset:.61},
+                {transform:pose(0,0,1),filter:glow,offset:.84},
+                {transform:pose(0,0,1.1),offset:.92},
+                {transform:pose(0,0,1),offset:1}
+            ];
+            return el.animate(frames,{duration:reduced?650:1220,delay:i*100,fill:"backwards"}).finished;
+        });
+        await Promise.allSettled(flights);
+    } finally {
+        for (const el of targets) el.style.zIndex = "";
+        shade.remove();
+        label.remove();
+        kitchen.inert = false;
+    }
+}
+
 function night() {
+    $("#menu").hidden = !progress.menu;
+    $("#stations").hidden = !progress.equipment;
+    for (const id of ["#staff","#recruit","#dorm","#onDuty"]) $(id).hidden = !progress.crew;
+    $("#start").classList.toggle("prompt", progress.completed === 1);
     refreshLedger();
     syncDayMusic();
     kitchen.className = "night";
@@ -500,28 +631,32 @@ function updateCasts() {
     }
 }
 
-function newDay() {
+async function newDay() {
     if (!$("#overlay").hidden || (shift && !shift.ended)) return;
     if (window.AudioContext) {
         cues ??= new AudioContext();
         cues.resume().catch(() => {});
     }
-    shift = new Shift({ day:day+1, levels, recipes, crew:team, balance:crew.balance });
+    day = progress.completed + 1;
+    const activeTeam = progress.crew ? team : [];
+    shift = new Shift({ day, levels, autoServe:crew.autoServe, vacuumLevel:crew.vacuumLevel, recipes, crew:activeTeam, balance:crew.balance });
     if(featuredDish!=null) {
         shift.queue[0]=shift.guest(0,[featuredDish,1],36);
-        shift.queue[0].drink=shift.queue[0].fries=true;
+        shift.queue[0].drink=progress.drinks;
+        shift.queue[0].fries=true;
         featuredDish=null;
     }
-    shift.promoter = team.find(h => h.skill === "宣传");
-    day++;
+    shift.promoter = activeTeam.find(h => h.skill === "宣传");
+    $('[data-task="pour"]').hidden = !progress.drinks;
+    for (const id of ["#tray","#fryer","#potato"]) $(id).hidden = !progress.fries;
     paused = false;
     syncDayMusic();
     kitchen.className = "day";
     $("#message").classList.remove("show");
     $("#service").hidden = false;
     $("#lobby").hidden = true;
-    $("#calendar span").textContent = `第 ${day} 天`;
-    $("#powers").innerHTML = team.map(h => `<button class="power" data-skill="${h.skill}">
+    $("#calendar span").textContent = "营业中";
+    $("#powers").innerHTML = activeTeam.map(h => `<button class="power" data-skill="${h.skill}">
         <div class="avatar" style="${palette(staff[h.face])}">${staffSprite(h.face,0,true)}</div><span>${h.skill}<small>${power(h)}</small></span></button>`).join("");
     [...$("#powers").children].forEach((el, i) => {
         const hero = team[i];
@@ -532,10 +667,18 @@ function newDay() {
             if (!casts.some(c => c.slot >= 0)) cast(current(), current().done.indexOf(false));
         };
     });
-    changeGuest(day === 1);
-    if (day === 1) notify("按住土豆切条，炸好点锅装盘");
-    if (day >= 3) notify("点顾客换桌 · 双菜 +25%");
+    changeGuest();
+    resetGuide();
+    $('[data-task="pack"]').setAttribute("aria-label",shift.autoPack?"自动打包":"长按打包");
+    $('[data-task="pour"]').setAttribute("aria-label",shift.tapPour?"点击接饮料":"长按接饮料");
+
     refreshQueue();
+    if (pendingCounterUnlock && ["fries","drinks"].includes(progress.newFeature)) {
+        pendingCounterUnlock = false;
+        saveCheckpoint();
+        await playUnlock(progress.newFeature);
+        lastGuideInput = performance.now();
+    }
     updateClock();
     lastTime = performance.now();
     frameId = requestAnimationFrame(frame);
@@ -563,6 +706,7 @@ function scatterPoint(bill) {
 function renderCash() {
     if(cashOwner !== shift) {
         $("#thief").hidden=true;
+        $("#vacuum").hidden=!shift.vacuum;
         cashOwner = shift;
         cashPoints.length = 0;
         cash.replaceChildren();
@@ -577,12 +721,71 @@ function renderCash() {
         el.className="loose money"+Math.min(100,value)+(value>100?" bundle":"");
         el.textContent=value;
         el.setAttribute("aria-label",value+" 元");
-        el.style.cssText="left:"+p.x+"px;top:"+(8+Math.random()*55)+"px;--dx:"+(155-p.x)+"px;--dy:-95px;--delay:"+Math.min(batch++*32,240)+"ms;--tilt:"+(Math.random()*20-10)+"deg";
+        p.y=Math.random()*55-26;
+        el.style.cssText="left:"+p.x+"px;top:"+(34+p.y)+"px;--dx:"+(155-p.x)+"px;--dy:-95px;--delay:"+Math.min(batch++*32,240)+"ms;--tilt:"+(Math.random()*20-10)+"deg";
         cash.append(el);
-        cashPoints.push({...p,el,landed:shift.seconds-.62-Math.min((batch-1)*.032,.24)});
+        cashPoints.push({...p,el,showHandAt:performance.now()+620+Math.min((batch-1)*32,240),landed:shift.seconds-.62-Math.min((batch-1)*.032,.24)});
     }
 }
 
+function collectDrop(i) {
+    if(!shift.cash[i]) return;
+    const el=cashPoints[i].el;
+    flyToWallet(el);
+    el.hidden=true;
+    chime([660+90*(i%5)]);
+    handle(shift.pickCoin(i));
+}
+function renderVacuumTrail(v, oldX) {
+    const layer=$("#vacuumTrail");
+    layer.hidden=!v || v.level!==5 || shift.ended;
+    if(layer.hidden) return;
+    const trail=v.trail??=[], now=Shift.durationSeconds-shift.seconds;
+    while(trail.length && now-trail[0].time>=.34) trail.shift();
+    if(v.x!==oldX && (!trail.length || now-trail[trail.length-1].time>=.025))
+        trail.push({x:v.x+(v.left?29:-29),y:v.y,time:now});
+    const ctx=layer.getContext("2d");
+    ctx.clearRect(0,0,720,100);
+    for(const [n,p] of trail.entries()) {
+        const fade=1-(now-p.time)/.34;
+        function dot(dy,r,color) {
+            ctx.beginPath();
+            ctx.arc(p.x,p.y+50+dy,r*fade,0,Math.PI*2);
+            ctx.fillStyle=color;
+            ctx.fill();
+        }
+        ctx.globalAlpha=fade;
+        dot(0,10,"#19efff57");
+        dot(0,5,"#c7ffffed");
+        if(n%3===0) dot(-10,3,"#ffd450");
+    }
+}
+function updateVacuum(dt) {
+    const v=shift.vacuum, el=$("#vacuum");
+    el.hidden=!v || shift.ended;
+    if(el.hidden) { $("#vacuumTrail").hidden=true; return; }
+    const oldX=v.x, i=shift.moveVacuum(dt,cashPoints);
+    renderVacuumTrail(v,oldX);
+    if(i>=0) collectDrop(i);
+    const age=shift.pickupDelay-v.suction;
+    const pulse=v.suction>0?Math.max(0,1-age/.2):0, pop=pulse*Math.cos(age*28);
+    el.style.transform="translate("+(v.x-40)+"px,"+(v.y-38+1.3*Math.sin(shift.seconds*16))+"px) scale("+
+        (v.left?-1:1)*(1+pop*.075)+","+(1-pop*.086)+")";
+    el.classList.toggle("sucking",pulse>0);
+    if(pulse>0) el.style.setProperty("--pulse",pulse);
+    if(v.target<0) {
+        if(el.childElementCount) el.replaceChildren();
+        return;
+    }
+    if(!el.childElementCount) el.innerHTML="<i></i><i></i><i></i>";
+    for(let n=-1;n<=1;n++) {
+        const t=(1+(Shift.durationSeconds-shift.seconds)*4+n*.35)%1;
+        const style=el.children[n+1].style;
+        style.width=(6+7*t)+"px";
+        style.opacity=Math.sin(t*Math.PI);
+        style.transform="translate("+(51-26.5*t)+"px,"+n*(11-8*t)+"px)";
+    }
+}
 const intruder = $("#thief");
 intruder.onpointerdown = e => {
     if (!e.isPrimary || e.button!==0 || paused || !shift?.dismissThief()) return;
@@ -615,6 +818,35 @@ function tile(el, index) {
     el.style.backgroundPosition = (index%8*100/7)+"% "+(Math.floor(index/8)*100/3)+"%";
 }
 
+function renderPotatoShower(elapsed) {
+    const layer=$("#potatoShower");
+    layer.hidden=elapsed<0 || elapsed>=.94;
+    if(layer.hidden) return;
+    if(!layer.childElementCount) layer.innerHTML="<i></i><b></b>".repeat(16);
+    for(let i=0;i<16;i++) {
+        const stick=layer.children[2*i], splash=layer.children[2*i+1];
+        const local=elapsed-i*.0115, flight=.39+.025*(i%4);
+        const u=Math.min(1,Math.max(0,local/flight)), impact=local-flight;
+        const endX=410+i*23%66, endY=39+i*7%13;
+        const x=(535+i%5*10)*(1-u)+endX*u+(i*29%55-27)*4*u*(1-u);
+        const y=(-60+i*19%34)*(1-u*u)+endY*u*u-(26+i*17%36)*4*u*(1-u);
+        const sink=Math.min(1,Math.max(0,impact/.20));
+        stick.hidden=sink>=1;
+        if(!stick.hidden) {
+            const angle=(-16+i*11%33)*(1-u)+(i%2?-1:1)*(240+i*19%56)*u;
+            stick.style.opacity=1-sink;
+            stick.style.height=(32+i*7%16)+"px";
+            stick.style.transform="translate("+x+"px,"+(y+sink*6)+"px) translate(-50%,-50%) rotate("+angle+"deg) scale("+(1-sink/3)+","+(1-sink)+")";
+        }
+        splash.hidden=impact<0 || impact>=.29;
+        if(!splash.hidden) {
+            const v=impact/.29;
+            const sx=endX+(i%2?-1:1)*v*17, sy=endY-(13+i*11%24)*4*v*(1-v);
+            splash.style.transform="translate("+sx+"px,"+sy+"px) scale("+(1-v)+")";
+        }
+    }
+}
+
 function renderFryer() {
     const t=shift.fryTime, ready=t>=shift.readyTime, frying=t>=shift.cutTime && !ready;
     const potato=$("#potato"), fryer=$("#fryer"), tray=$("#tray");
@@ -628,17 +860,18 @@ function renderFryer() {
     fryer.classList.toggle("cooking",frying);
     fryer.style.setProperty("--cook",(t-shift.cutTime)/(shift.readyTime-shift.cutTime));
     potato.classList.toggle("lit",t<0 && !shift.fries && current().fries && !current().gotFries);
-    const cut=t>=0 && t<shift.cutTime, flying=$("#flying"), slash=$("#slash");
+    renderPotatoShower(t-shift.sliceTime);
+    const cut=t>=0 && t<shift.sliceTime, flying=$("#flying"), slash=$("#slash");
     potato.classList.toggle("busy",t>=0);
     flying.hidden=!cut;
     slash.hidden=true;
     if (cut) {
-        const phase=t<shift.sliceTime ? .68*t/shift.sliceTime : .68+.32*(t-shift.sliceTime)/.64, p=Math.max(0,(phase-.73)/.27);
-        const y=-120*Math.sin(Math.min(phase/.08,1)*Math.PI/2) + 115*p*p - 48*Math.sin(Math.PI*p);
+        const phase=.68*t/shift.sliceTime;
+        const y=-120*Math.sin(Math.min(phase/.08,1)*Math.PI/2);
         const strike=phase*8.5+.28, beat=strike%1;
-        tile(flying,t<shift.sliceTime?22:29);
-        flying.style.transform="translate("+(-116*p)+"px,"+y+"px) rotate("+(10*Math.sin(strike*6.28))+"deg) scale("+(t<shift.sliceTime?"1.16":"1.45,.54")+")";
-        if(t<shift.sliceTime && beat<.82) {
+        tile(flying,22);
+        flying.style.transform="translateY("+y+"px) rotate("+(10*Math.sin(strike*6.28))+"deg) scale(1.16)";
+        if(beat<.82) {
             tile(slash,Math.floor(strike)%2===0?27:28);
             slash.hidden=false;
             slash.style.opacity=Math.sin(beat/.82*Math.PI);
@@ -673,11 +906,12 @@ function renderCounter() {
     $("#friesOrder").classList.toggle("served",!!guest.gotFries);
     $("#drinkOrder").classList.toggle("served",!!shift.drinkServed);
     $("#hint").disabled=!!c;
+    $("#hint").hidden=progress.limit===1 && !c;
     if (c) {
-        let action = needsDrink ? (shift.filled ? "递饮料" : "接饮料") : "打包";
+        let action = needsDrink ? (shift.filled ? (shift.autoServe?"自动送餐":"递饮料") : shift.pouring?"接饮料中":shift.tapPour?"点击接饮料":"接饮料") : shift.autoPack?"自动打包":"打包";
         if (needFries) {
-            action = shift.fries ? "送薯条" : shift.fryTime < 0 ? "按住切条" :
-                shift.fryTime < shift.readyTime ? "制作中" : "取薯条";
+            action = shift.fries ? (shift.autoServe?"自动送餐":"送薯条") : shift.fryTime < 0 ? "按住切条" :
+                shift.fryTime < shift.readyTime ? "制作中" : shift.autoTray?"自动装盘":"取薯条";
         }
         $("#hint span").textContent = action;
     }
@@ -691,26 +925,26 @@ function renderCounter() {
     const pack=$('[data-task="pack"]'), pour=$('[data-task="pour"]');
     pack.disabled=!c || needFries || needsDrink;
     pour.disabled=shift.filled && (!guest.drink || shift.drinkServed);
-    pack.classList.toggle("holding",shift.task==="pack");
-    tile(pour,shift.filled?15:shift.task==="pour"?Math.max(1,Math.round(14*shift.progress)):0);
+    pack.classList.toggle("holding",shift.packing);
+    tile(pour,shift.filled?15:shift.pouring?Math.max(1,Math.round(14*shift.pourProgress)):0);
     const zoom=$("#pourZoom");
-    zoom.hidden=shift.task!=="pour";
+    zoom.hidden=!shift.pouring;
     if (!zoom.hidden) {
-        tile(zoom,Math.max(1,Math.round(14*shift.progress)));
-        zoom.style.setProperty("--fill",Math.round(100*shift.progress)+"%");
+        tile(zoom,Math.max(1,Math.round(14*shift.pourProgress)));
+        zoom.style.setProperty("--fill",Math.round(100*shift.pourProgress)+"%");
     }
-    if (shift.task==="pack") {
+    if (shift.packing) {
         const btn=pack;
         const phase=(a,b)=>{
-            const t=Math.min(1,Math.max(0,(shift.progress-a)/(b-a)));
+            const t=Math.min(1,Math.max(0,(shift.packProgress-a)/(b-a)));
             return t*t*(3-2*t);
         };
-        const p=Math.min(1,shift.progress/.56),frame=Math.round(p*31);
+        const p=Math.min(1,shift.packProgress/.56),frame=Math.round(p*31);
         btn.style.setProperty("--lift",phase(.53,.72));
         btn.style.setProperty("--bag",phase(.60,.76));
         btn.style.setProperty("--drop",phase(.735,.915));
         btn.style.setProperty("--cut",24*(1-phase(.90,.97))+"%");
-        btn.style.setProperty("--settle",Math.sin(Math.PI*Math.min(1,Math.max(0,(shift.progress-.895)/.095))));
+        btn.style.setProperty("--settle",Math.sin(Math.PI*Math.min(1,Math.max(0,(shift.packProgress-.895)/.095))));
         const fall=Math.min(1,Math.max(0,(p-.065)/.18));
         const tuck=Math.min(1,Math.max(0,(p-.635)/.19));
         btn.style.setProperty("--col",frame%8*100/7+"%");
@@ -748,10 +982,7 @@ function sweep(e,trail=hand) {
         const u=rect.left+rect.width/2,v=rect.top+rect.height/2;
         const t=Math.max(0,Math.min(1,((u-a)*dx+(v-b)*dy)/(dx*dx+dy*dy||1)));
         if(Math.hypot(u-a-dx*t,v-b-dy*t)>r.width/720*(p.width+11)) continue;
-        flyToWallet(p.el);
-        p.el.hidden=true;
-        chime([660+90*(i%5)]);
-        handle(shift.pickCoin(i));
+        collectDrop(i);
         if (shift.ended || cash.hidden) return;
     }
 }
@@ -776,6 +1007,11 @@ cash.onpointerdown=counter.onpointerdown=e=>{
         else notify("顾客没有点饮料");
         return;
     }
+    if(btn?.dataset.task==="pour" && shift.tapPour) {
+        if(shift.startPour()) { renderCounter(); chime([523]); }
+        return;
+    }
+    if(btn?.dataset.task==="pack" && shift.autoPack) return;
     hand={id:e.pointerId,btn,task:btn?.dataset.task};
     e.currentTarget.setPointerCapture(e.pointerId);
     if (btn) shift.hold(hand.task,0);
@@ -798,7 +1034,7 @@ cash.onpointercancel=cash.onlostpointercapture=counter.onpointercancel=counter.o
 window.addEventListener("blur",()=>{if(hand) releaseHand()});
 document.addEventListener("visibilitychange",()=>{if(document.hidden && hand) releaseHand()});
 
-function changeGuest(showHint = false) {
+function changeGuest() {
     ({size:gridSize, cells:board} = shift.dealBoard());
     pitch = 624 / gridSize;
     plates.style.setProperty("--size", gridSize);
@@ -806,7 +1042,8 @@ function changeGuest(showHint = false) {
     selection = current().done.indexOf(false);
     drag = null;
     stroke = [];
-    hint = showHint ? route(0) : null;
+    hint = demoRoute = null;
+    if (progress.showHand) resetGuide();
 }
 
 function refreshQueue() {
@@ -857,23 +1094,120 @@ function refreshQueue() {
     wallet(shift.balance);
 }
 
+let lastGuideInput = 0, demoRoute = null, swipeAnimation;
+const pointerDemo = document.createElement("i");
+pointerDemo.className = "tutorialHand";
+pointerDemo.setAttribute("aria-hidden","true");
+
+function resetGuide() {
+    lastGuideInput = performance.now();
+    counter.querySelector(".idlePulse")?.classList.remove("idlePulse");
+    swipeAnimation?.cancel();
+    swipeAnimation = null;
+    pointerDemo.remove();
+    $("#guide").hidden = true;
+    counter.querySelector(".guided")?.classList.remove("guided");
+    if (demoRoute) {
+        demoRoute = null;
+        if (!shift.ended && !shift.counter && current()) refreshBoard();
+    }
+}
+
+for (const event of ["pointerdown","pointerup","pointercancel"])
+    window.addEventListener(event,e=>{
+        if (e.isPrimary && shift && !shift.ended && !paused) resetGuide();
+    },true);
+
+function updateGuide() {
+    if (paused || drag || hand || sweepStart || shift.ended) return;
+    const idle = (performance.now()-lastGuideInput)/1000;
+    if (!progress.showHand) {
+        const target = progress.weakTarget(shift,idle);
+        for (const button of counter.querySelectorAll("button"))
+            button.classList.toggle("idlePulse", !!target && button.matches(target));
+        return;
+    }
+    const [text,target] = progress.guide(shift,idle);
+    const guide = $("#guide");
+    guide.hidden = !text;
+    guide.classList.toggle("opening", progress.limit===1);
+    if (text && guide.textContent !== text) guide.textContent = text;
+    for (const button of counter.querySelectorAll("button"))
+        button.classList.toggle("guided", !!target && button.matches(target));
+    if (!target) {
+        pointerDemo.remove();
+        return;
+    }
+    if (target === "#cash") {
+        const remaining = cashPoints.filter((p,i)=>shift.cash[i]);
+        const now = performance.now();
+        if (!remaining.length || remaining.some(p=>now < p.showHandAt)) {
+            pointerDemo.remove();
+            return;
+        }
+        // A horizontal swipe through the middle stays within every coin's pickup radius.
+        const xs = remaining.map(p=>p.x);
+        const start = Math.max(24, Math.min(...xs)-72);
+        const end = Math.min(696, Math.max(...xs)+72);
+        const span = start + ":" + end;
+        if (pointerDemo.parentNode === cash && pointerDemo.dataset.span === span) return;
+        swipeAnimation?.cancel();
+        pointerDemo.dataset.span = span;
+        pointerDemo.style.transform = "";
+        pointerDemo.style.left = "0px";
+        pointerDemo.style.top = "34px";
+        cash.append(pointerDemo);
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            pointerDemo.style.left = Math.min(...xs)+"px";
+            return;
+        }
+        const duration = Math.max(800, Math.min(1800, (end-start)*1000/360));
+        swipeAnimation = pointerDemo.animate([
+            {transform:"translateX("+start+"px)",opacity:1,easing:"ease-in-out"},
+            {transform:"translateX("+end+"px)",opacity:1,offset:duration/(duration+450)},
+            {transform:"translateX("+end+"px)",opacity:0,offset:(duration+120)/(duration+450)},
+            {transform:"translateX("+end+"px)",opacity:0}
+        ], {duration:duration+450,iterations:Infinity});
+        return;
+    }
+    pointerDemo.style.left = pointerDemo.style.top = "";
+    const host = $(target);
+    if (pointerDemo.parentNode === host) return;
+    swipeAnimation?.cancel();
+    pointerDemo.style.transform = "";
+    host.append(pointerDemo);
+    if (target === "#board") {
+        demoRoute = route(selection);
+        if (!demoRoute) { pointerDemo.remove(); return; }
+        refreshBoard();
+        const path = demoRoute.map(i => {
+            const [x,y] = center(i);
+            return {opacity:1,transform:"translate("+(x-312)+"px,"+(y-312)+"px)"};
+        });
+        pointerDemo.style.transform = path[0].transform;
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+            swipeAnimation = pointerDemo.animate([...path, {...path.at(-1),opacity:0}], {duration:2100,iterations:Infinity});
+    }
+}
+
 function updateClock() {
-    if (day >= 2 && !shift.ended) {
+    updateGuide();
+    if (day >= 2 && current() && !shift.ended) {
         $("#orderPrice").textContent = "+" + shift.quote(current());
     }
     const sec = Math.ceil(shift.seconds);
-    const time = `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
+    const time = progress.limit ? "不限时" : `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
     if ($("#time").textContent !== time) $("#time").textContent = time;
     $("#clockBox").classList.toggle("urgent", sec <= 10);
+    let warn = false;
     shift.queue.forEach((g,i) => {
         const el = $("#line").children[i];
         const track = el.querySelector(".track");
         const age = (g.healStart ?? Infinity) - shift.seconds;
         const shown = g.remaining * Math.max(0, Math.min(1, (age - .82) / .32));
         const ratio = shown / g.patience;
-        if (g.remaining <= g.patience * .25 && !g.warned) {
-            g.warned = true;
-            chime([988,740,988]);
+        if (Shift.updateWarning(g,shift.seconds)) {
+            warn = true;
             if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
                 el.querySelector(".guests").animate([0,-10,10,-8,8,-5,5,0].map(x => ({translate:x+"px"})), 680);
         }
@@ -881,7 +1215,9 @@ function updateClock() {
         track.firstElementChild.style.width = 100*ratio + "%";
         track.setAttribute("aria-valuenow", Math.round(100*ratio));
     });
+    if (warn) chime([988,740,988]);
     const assist = $('[data-skill="助攻"]');
+    if (!assist) return;
     assist.classList.toggle("ready", !shift.assistLeft);
     assist.querySelector("small").textContent = shift.assistLeft ? `冷却 ${Math.ceil(shift.assistLeft)}s` : "帮炒一道";
 }
@@ -939,6 +1275,7 @@ function wallet(amount) {
 }
 
 function finishDay() {
+    resetGuide();
     cash.hidden=true;
     cash.replaceChildren();
     drag=hand=null;
@@ -960,7 +1297,6 @@ function handle(events) {
     }
     for (const e of events) {
         if (e.type === "soothe" && shift.queue.includes(e.guest)) {
-            e.guest.warned = false;
             e.guest.healStart = shift.seconds;
         }
         if (e.type === "leave") notify(e.fee ? `顾客超时离开　−${e.fee} 金币` : "顾客超时离开");
@@ -972,16 +1308,38 @@ function handle(events) {
             if(!shift.counter) notify(`${recipes[e.guest.orders[e.slot]].name} 已做好`);
         }
     }
+    if (!current()) {
+        $("#line").replaceChildren();
+        $("#dishes").replaceChildren();
+        $("#orderTitle").textContent = progress.limit && shift.cash.some(Boolean) ? "收齐金币后结算" : "等待顾客入座…";
+        $("#completed").textContent = $("#orderPrice").textContent = "";
+        $("#hint").hidden = $("#friesOrder").hidden = $("#drinkOrder").hidden = true;
+        counter.hidden = true;
+        renderCash();
+        updateClock();
+        return;
+    }
     if (Number($(".front").dataset.id) !== current().id) changeGuest();
     refreshQueue();
-    for (const e of events)
+    for (const e of events) {
         if (e.type === "soothe" && shift.queue.includes(e.guest)) cast(e.guest);
+        if(e.type==="tray") fly('<i class="equipment friesIcon"></i>',$("#fryer"),$("#tray"));
+        if(e.type==="filled" || e.type==="tray" || e.type==="paid" && shift.autoPack) chime([523,784]);
+        if(e.type==="deliverDrink" || e.type==="deliverFries") {
+            const drink=e.type==="deliverDrink", index=shift.queue.indexOf(e.guest);
+            if(index<0) continue;
+            const target=index ? $("#line").children[index].querySelector(".guests") : $(drink?"#drinkOrder":"#friesOrder");
+            fly(drink?'<i class="sodaCup"></i>':'<i class="equipment friesIcon"></i>',
+                $(drink?'[data-task="pour"]':'#tray'),target);
+            chime([660,880]);
+        }
+    }
     updateClock();
 }
 
 // Count real elapsed time even after a throttled frame. Only an explicit pause stops the shift.
 function advance() {
-    if (!shift || paused || shift.ended) return false;
+    if (kitchen.inert || !shift || paused || shift.ended) return false;
     const now = performance.now();
     const dt=(now-lastTime)/1000;
     if(hand?.task) {
@@ -989,12 +1347,14 @@ function advance() {
         if(shift.hold(hand.task,Math.min(dt,shift.seconds),deliveries)) {
             hand=null;
             handle(deliveries);
+            if (shift.ended) return false;
             chime([523,784]);
         }
         renderCounter();
     }
     const cooking=shift.fryTime>=0 && shift.fryTime<shift.readyTime;
     handle(shift.tick(dt));
+    if(!shift.ended && (shift.pourLeft || shift.packLeft)) renderCounter();
     if (shift.coinLanding!=null && shift.seconds<=shift.coinLanding) {
         shift.coinLanding=null;
         chime([2093,2637,3136]);
@@ -1002,7 +1362,8 @@ function advance() {
     if (!$("#royal").hidden && (!current()?.noble || drag || current().announced-shift.seconds>=1.85))
         $("#royal").hidden=true;
     updateThief(dt);
-    if(cooking && !shift.ended) {
+    updateVacuum(dt);
+    if(cooking && current() && !shift.ended) {
         if(shift.fryTime>=shift.readyTime) { chime([784,988]); renderCounter(); }
         else renderFryer();
     }
@@ -1023,6 +1384,7 @@ function frame() {
 function pause() {
     if (!advance()) return;
     releaseHand();
+    resetGuide();
     paused = true;
     document.body.classList.add('paused');
     syncDayMusic();
@@ -1033,18 +1395,18 @@ function pause() {
         paused = false;
         document.body.classList.remove('paused');
         syncDayMusic();
-        lastTime = performance.now();
+        lastGuideInput = lastTime = performance.now();
         frameId = requestAnimationFrame(frame);
     }
     showDialog(`<h2>营业暂停</h2><div class="pauseSheet">
-        <div class="summary">第 ${day} 天　 已接待 ${shift.served} 位　 ${coin}${shift.earned}</div>
-        <section>${dish(0)}<div><strong>连线出餐</strong><p>横竖连接食材，滑回上一格可撤销<br>第 2 天起，一笔双菜 +25%，三菜 +60%</p></div></section>
-        <section><i class="equipment"></i><div><strong>提前备餐</strong><p>按住土豆切条，炸好点锅装盘，点盘送餐<br>长按接饮料，点按递送，配齐后长按打包</p></div></section>
-        <section>${coin}<div><strong>记得收款</strong><p>滑过钱币收款，点击小偷赶走它<br>超时扣单价的 ${Shift.penaltyPercent}%，打烊后散钱不计入</p></div></section>
-        <small>${day<3?"第 3 天起可以点顾客换桌，贵族订单金币翻倍":"贵族光临时优先服务，其他顾客暂停消耗耐心"}</small></div>
+        <div class="summary">已接待 ${shift.served} 位　 ${coin}${shift.earned}</div>
+        <section>${dish(0)}<div><strong>连线出餐</strong><p>横竖连接食材，滑回上一格可撤销<br>${progress.limit?"完成后长按打包按钮":"一笔双菜 +25%，三菜 +60%"}</p></div></section>
+        <section ${progress.fries?"":"hidden"}><i class="equipment"></i><div><strong>提前备餐</strong><p>按住切条，${shift.autoTray?"自动装盘":"点锅装盘"}，${shift.autoServe?"成品自动送餐":"点盘送餐"}<br>${progress.drinks ? (shift.tapPour?"点击接饮料":"长按接饮料")+(shift.autoServe?"，自动递送，":"，点按递送，") : ""}${shift.autoPack?"自动打包":"长按打包"}</p></div></section>
+        <section ${progress.limit?"hidden":""}>${coin}<div><strong>${progress.showHand?"记得收款":"小心小偷"}</strong><p>${progress.showHand?"滑过钱币收款，":""}点击小偷赶走它<br>超时扣单价的 ${Shift.penaltyPercent}%${progress.showHand?"，打烊后散钱不计入":""}</p></div></section>
+        <small>${progress.limit?"本次营业不限时，打包后横向滑动收取金币":"贵族光临时优先服务，其他顾客暂停消耗耐心"}</small></div>
         <div class="offers"><button class="goldButton" id="leaveDay">回到餐厅</button>
         <button class="goldButton" id="resumeDay">继续营业</button></div>
-        <small>回到餐厅将提前打烊，保留已收金币，下次开启新一天</small>`,resume);
+        <small>提前离开保留已收金币，本次营业不计入进度</small>`,resume);
     tile($(".pauseSheet .equipment"),23);
     $("#resumeDay").onclick=resume;
     $("#leaveDay").onclick=()=>{
@@ -1119,10 +1481,11 @@ function line(path, strokeColor, width) {
 }
 
 function refreshBoard() {
+    const pathHint = demoRoute || hint;
     [...$("#dishes").children].forEach((row, i) => {
         const active = i === selection;
         row.setAttribute("aria-pressed", active);
-        const keys = active && hint ? hint.map(cell => board[cell]) : [...recipe(i).parts];
+        const keys = active && pathHint ? pathHint.map(cell => board[cell]) : [...recipe(i).parts];
         row.querySelector(".parts").innerHTML = keys.map(key => {
             const used = active && stroke.some(cell => board[cell] === key);
             return `<span class="${used ? "used" : ""}">${food(key)}${used ? icon("tick") : ""}</span>`;
@@ -1133,17 +1496,17 @@ function refreshBoard() {
     const grid = Array.from({length:gridSize}, (_, i) =>
         line([i, i + gridSize * (gridSize - 1)],"#699690",4) +
         line([i * gridSize, (i + 1) * gridSize - 1],"#699690",4)).join("");
-    $("#trails").innerHTML = grid + line(hint,"#ed7712",27) + line(hint,"#ffda36",19) + line(hint,"#fffcc2",7)
+    $("#trails").innerHTML = grid + line(pathHint,"#ed7712",27) + line(pathHint,"#ffda36",19) + line(pathHint,"#fffcc2",7)
         + line(stroke,"#16aa92",25) + line(stroke,"#64ffc3",17) + line(stroke,"#dcffec",7);
 
     [...plates.children].forEach((el,i) => {
-        const picked = stroke.includes(i);
-        const guided = hint?.includes(i);
+        const picked = !demoRoute && stroke.includes(i);
+        const guided = pathHint?.includes(i);
         const touched = drag && stroke.at(-1)===i;
         el.className = "plate" + (picked ? " picked" : guided ? " guided" : "") + (touched ? " touch" : "");
         while (el.lastElementChild !== el.firstElementChild) el.lastElementChild.remove();
         if (picked || guided) {
-            const num = (picked ? stroke : hint).indexOf(i) + 1;
+            const num = (picked ? stroke : pathHint).indexOf(i) + 1;
             el.insertAdjacentHTML("beforeend", `<b>${num}</b>` + icon("shine","spark") + icon("shine","spark"));
         }
     });
@@ -1199,7 +1562,7 @@ function sample(x,y,first) {
     pick(index,first);
 }
 plates.onpointerdown = e => {
-    if (!e.isPrimary || e.button !== 0 || !advance() || !shift.seconds || shift.counter) return;
+    if (!e.isPrimary || e.button !== 0 || !advance() || !current() || !shift.seconds || shift.counter) return;
     const [x,y] = point(e);
     drag = {x,y,id:e.pointerId};
     plates.setPointerCapture(e.pointerId);
@@ -1216,8 +1579,14 @@ plates.onpointermove = e => {
     if (drag) Object.assign(drag,{x,y});
 };
 plates.onpointerup = plates.onpointercancel = plates.onlostpointercapture = e => {
-    if (e.pointerId === drag?.id) drag = null;
+    if (e.pointerId !== drag?.id) return;
+    drag = null;
+    if (progress.limit === 1 && !shift.counter && !shift.ended && current()) {
+        stroke = [];
+        hint = null;
+        refreshBoard();
+    }
 };
 
 night();
-if (day > 0) newDay();
+if (preview || !progress.completed) newDay();

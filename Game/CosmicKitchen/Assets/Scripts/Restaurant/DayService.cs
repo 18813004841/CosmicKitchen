@@ -15,6 +15,18 @@ namespace CosmicKitchen
         public int chainTip;
         internal double time;
         public float remaining => (float)time;
+        public const float WarningRatio = .25f;
+        public bool UpdateWarning(float secondsLeft)
+        {
+            if (remaining > patience * WarningRatio)
+            {
+                warningAt = -1;
+                return false;
+            }
+            if (warningAt >= 0 && warningAt - secondsLeft < 2f) return false;
+            warningAt = secondsLeft;
+            return true;
+        }
     }
 
     public sealed class DayService
@@ -29,6 +41,8 @@ namespace CosmicKitchen
         public int assists { get; private set; }
         public int streak { get; private set; }
         public readonly int day;
+        public readonly TutorialProgress Progression;
+        bool CanArrive => queue.Count < 3 && (!Progression.Guided || sequence < Progression.GuestLimit);
         public int chainEarned, drinkEarned;
         // A completed recipe ticket stays with its owner until packing completes.
         public event Action<DayService> OrderReady;
@@ -37,11 +51,12 @@ namespace CosmicKitchen
         public bool DrinkServed => queue.Count>0 && queue[0].gotDrink;
         public bool NobleActive => queue.Count>0 && queue[0].noble;
         bool nobleVisited;
-        public bool ServeDrink()
+        public bool ServeDrink() => ServeDrink(0);
+        bool ServeDrink(int index)
         {
-            if (Ended || !Filled || DrinkServed || queue.Count==0 || !queue[0].drink) return false;
+            if (Ended || !Filled || queue.Count<=index || !queue[index].drink || queue[index].gotDrink) return false;
             Filled = false;
-            queue[0].gotDrink = true;
+            queue[index].gotDrink = true;
             return true;
         }
         // Cash from the same order shares one breakdown, regardless of pickup order.
@@ -76,7 +91,65 @@ namespace CosmicKitchen
         public bool Collecting => PendingCash > 0;
         public int HoldingTask { get; private set; }
         public float Progress { get; private set; }
-        public const int TrayCapacity = 5, BatchSize = 3;
+        public const int TrayCapacity = 5;
+        public bool AutoTray => !Progression.Guided && game.StationLevel(1)>=3;
+        public bool TapPour => game.StationLevel(2)>=3;
+        public bool AutoPack => !Progression.Guided && game.StationLevel(3)>=3;
+        public bool Pouring => pourLeft>0 || HoldingTask==Pour;
+        public bool Packing => packLeft>0 || HoldingTask==Pack;
+        public float PourProgress => pourLeft>0 ? 1-(float)pourLeft/game.StationSeconds(2) : Progress;
+        public float PackProgress => packLeft>0 ? 1-(float)packLeft/game.StationSeconds(3) : Progress;
+        public event Action<int,bool> SideDelivered;
+        public event Action TrayLoaded;
+        double pourLeft, packLeft, trayDelay;
+
+        public bool StartPour()
+        {
+            if(!Progression.Drinks || Ended || !TapPour || Filled || Pouring) return false;
+            pourLeft=game.StationSeconds(2);
+            return true;
+        }
+
+        public bool AutoServe => !Progression.Guided && game.autoServe;
+        public bool CanPack => AtCounter && (!queue[0].drink || DrinkServed) &&
+            (!queue[0].fries || queue[0].gotFries);
+
+        // Distribute only finished stock. A noble locks the entire queue.
+        void Dispatch()
+        {
+            if(AutoServe)
+            {
+                for(int i=0;i<queue.Count && (Filled || Fries>0);i++)
+                {
+                    if(i>0 && NobleActive) break;
+                    if(ServeDrink(i)) SideDelivered?.Invoke(i,true);
+                    if(Fries>(trayDelay>0?1:0) && ServeFries(i)) SideDelivered?.Invoke(i,false);
+                }
+            }
+            if(AutoTray && trayDelay<=0 && TakeFries())
+            {
+                trayDelay=.38; // Reserve the portion until it lands on the tray.
+                TrayLoaded?.Invoke();
+            }
+            if(AutoPack && !Packing && CanPack) packLeft=game.StationSeconds(3);
+        }
+
+        double StationStep(double step)
+        {
+            if(pourLeft>0) step=Math.Min(step,pourLeft);
+            if(packLeft>0) step=Math.Min(step,packLeft);
+            if(trayDelay>0) step=Math.Min(step,trayDelay);
+            if(AutoTray && fryTime>=0 && fryTime<ReadyTime) step=Math.Min(step,ReadyTime-fryTime);
+            return step;
+        }
+
+        void AdvanceStations(double step)
+        {
+            trayDelay=Math.Max(0,trayDelay-step);
+            if(pourLeft>0 && (pourLeft-=step)<=1e-6) { pourLeft=0; Filled=true; }
+            if(packLeft>0 && (packLeft-=step)<=1e-6) { packLeft=0; FinishPacking(); }
+            Dispatch();
+        }
         public int FryerPortions { get; private set; }
         public float SliceTime => game.StationSeconds(0);
         public float CutTime => SliceTime + .64f;
@@ -89,6 +162,7 @@ namespace CosmicKitchen
         }
         public int Fries { get; private set; }
         double fryTime = -1;
+        public bool FryReady => fryTime + 1e-6 >= ReadyTime;
         public float FryTime => (float)fryTime;
         internal void AdvanceFryer(double dt)
         {
@@ -96,24 +170,25 @@ namespace CosmicKitchen
         }
         public bool StartFrying()
         {
-            if (Ended || fryTime >= 0) return false;
-            FryerPortions = BatchSize;
+            if (!Progression.Fries || Ended || fryTime >= 0) return false;
+            FryerPortions = game.FryBatchSize;
             fryTime = 0;
             return true;
         }
         public bool TakeFries()
         {
-            if (Ended || fryTime + 1e-6 < ReadyTime || Fries >= TrayCapacity) return false;
+            if (Ended || !FryReady || Fries >= TrayCapacity) return false;
             Fries++;
             FryerPortions--;
             if (FryerPortions == 0) fryTime = -1;
             return true;
         }
-        public bool ServeFries()
+        public bool ServeFries() => ServeFries(0);
+        bool ServeFries(int index)
         {
-            if (Ended || Fries == 0 || queue.Count == 0 || !queue[0].fries || queue[0].gotFries) return false;
+            if (Ended || Fries==0 || queue.Count<=index || !queue[index].fries || queue[index].gotFries) return false;
             Fries--;
-            queue[0].gotFries = true;
+            queue[index].gotFries = true;
             return true;
         }
 
@@ -124,8 +199,7 @@ namespace CosmicKitchen
 
         public bool Hold(int task, float dt)
         {
-            if (Ended || dt < 0 || (task == Pack ? !AtCounter : task != Pour || Filled)) return false;
-            if (task == Pack && ((queue[0].drink && !DrinkServed) || (queue[0].fries && !queue[0].gotFries))) return false;
+            if (Ended || dt<0 || (task==Pack ? AutoPack || !CanPack : !Progression.Drinks || task!=Pour || Filled || TapPour)) return false;
             if (HoldingTask != task) { CancelHold(); HoldingTask = task; }
             float duration = game.StationSeconds(task == Pack ? 3 : 2);
             Progress += dt / duration;
@@ -133,6 +207,12 @@ namespace CosmicKitchen
             CancelHold();
             if (task == Pour) { Filled = true; return true; }
 
+            FinishPacking();
+            return true;
+        }
+
+        void FinishPacking()
+        {
             int multiplier = NobleActive ? 2 : 1;
             var sale = new Sale { food=multiplier*queue[0].basePrice, promotion=multiplier*Math.Max(0,queue[0].price-queue[0].basePrice),
                 streak=multiplier*lockedStreak, chain=multiplier*queue[0].chainTip, drink=multiplier*DrinkTip(queue[0]) };
@@ -142,9 +222,13 @@ namespace CosmicKitchen
             if (streakBonus > 0) streak = Math.Min(streak + 1, 5);
             AtCounter = false;
             queue.RemoveAt(0);
+            if (Progression.Guided && served == Progression.GuestLimit)
+            {
+                if (!Collecting) Close(true);
+                return;
+            }
             if (!nobleVisited && day>=3 && served>=2 && seconds>=30) Arrive(true);
             else RefreshBoard();
-            return true;
         }
 
         // One visit per time window. A separate roll keeps ticket and board generation unchanged.
@@ -163,6 +247,53 @@ namespace CosmicKitchen
         }
 
         // Called after the service clock advances. Unlanded payments can't be taken.
+        public float VacuumX { get; private set; }=65;
+        public float VacuumY { get; private set; }
+        public bool VacuumLeft { get; private set; }
+        public float Suction { get; private set; }
+        const float VacuumSpeedScale=2f/3f;
+        public float PickupDelay => (127-17*game.VacuumLevel)/100f/VacuumSpeedScale;
+        public bool VacuumSeeking => vacuumTarget>=0;
+        int vacuumTarget=-1;
+        bool patrolLeft;
+        readonly Random vacuumRandom=new Random(Guid.NewGuid().GetHashCode());
+
+        // Only lock onto settled cash. A swipe or theft invalidates the lock.
+        public int MoveVacuum(float dt,Func<int,float> landedX,Func<int,float> offset)
+        {
+            int level=game.VacuumLevel;
+            if(level==0 || Ended || dt<=0) return -1;
+            Suction=Math.Max(0,Suction-dt);
+            if(Suction>0) return -1;
+            if(vacuumTarget>=0 && cash[vacuumTarget]==0) vacuumTarget=-1;
+            if(vacuumTarget<0 && Collecting)
+            {
+                int count=0;
+                for(int i=0;i<cash.Count;i++)
+                    if(cash[i]>0 && landedX(i)>=0 && vacuumRandom.Next(++count)==0) vacuumTarget=i;
+            }
+            bool hunting=vacuumTarget>=0;
+            float x=hunting?landedX(vacuumTarget):patrolLeft?65:655;
+            float y=hunting?offset(vacuumTarget):0;
+            float dx=x-VacuumX,dy=y-VacuumY;
+            if(Math.Abs(dx)>1) VacuumLeft=dx<0;
+            float distance=(float)Math.Sqrt(dx*dx+dy*dy);
+            float travel=dt*VacuumSpeedScale*(hunting?50+70*level:45+10*level);
+            float factor=distance<=travel?1:travel/distance;
+            VacuumX+=dx*factor;
+            VacuumY+=dy*factor;
+            if(!hunting)
+            {
+                if(distance<=travel) patrolLeft=!patrolLeft;
+                return -1;
+            }
+            if(distance>travel+25) return -1;
+            int picked=vacuumTarget;
+            vacuumTarget=-1;
+            Suction=PickupDelay;
+            return picked;
+        }
+
         public int MoveThief(float dt, Func<int,float> landedX)
         {
             if (Ended || dt <= 0) return 0;
@@ -220,12 +351,15 @@ namespace CosmicKitchen
             streakEarned += Sale.Take(ref sale.streak, ref value);
             chainEarned += Sale.Take(ref sale.chain, ref value);
             drinkEarned += Sale.Take(ref sale.drink, ref value);
+            if (Progression.Guided && served == Progression.GuestLimit && !Collecting) Close(true);
             return true;
         }
 
-        internal void Close()
+        public bool Completed { get; private set; }
+        internal void Close(bool completed = false)
         {
             if(ClosingGuests!=null) return;
+            Completed = completed;
             seconds = 0;
             ThiefVisible = false;
             Fries = FryerPortions = 0;
@@ -235,6 +369,7 @@ namespace CosmicKitchen
             PendingCash = 0;
             ClosingGuests = queue.ToArray();
             queue.Clear();
+            pourLeft=packLeft=trayDelay=0;
             AtCounter = Filled = false;
             CancelHold();
         }
@@ -275,7 +410,7 @@ namespace CosmicKitchen
         readonly int featured;
         readonly int[][] hints = new int[3][];
         readonly int[][] shortHints = new int[3][];
-        public const int DurationSeconds = 180;
+        public const int DurationSeconds = 150;
         double seconds = DurationSeconds, cooling, shortcutCooling, untilArrival;
         int sequence;
 
@@ -287,13 +422,18 @@ namespace CosmicKitchen
             }, random) { }
 
         public DayService(Diner game, int day, DaySkill[] skills, Random random)
+            : this(game, new TutorialProgress(day - 1), skills, random) { }
+
+        public DayService(Diner game, TutorialProgress progression, DaySkill[] skills, Random random)
         {
+            Progression = progression;
+            int day = progression.Shift;
             this.game = game;
             this.day = day;
             this.random = random;
             var visitor = new Random(Guid.NewGuid().GetHashCode());
-            visits = new float[visitor.Next(1,4)];
-            float span = (float)DurationSeconds / visits.Length;
+            visits = new float[progression.Guided ? 0 : visitor.Next(1,4)];
+            float span = (float)DurationSeconds / Math.Max(1, visits.Length);
             for (int i=0; i<visits.Length; i++)
                 visits[i] = span*i + 13 + (float)visitor.NextDouble()*(span-25);
             foreach (var skill in skills ?? Array.Empty<DaySkill>())
@@ -339,6 +479,7 @@ namespace CosmicKitchen
                     cells[i] = pantry["CTFLBEPN".IndexOf(opening[i])];
             }
             else Shuffle();
+            if (Progression.Guided) Arrive();
         }
 
         void Arrive(bool noble=false)
@@ -346,13 +487,14 @@ namespace CosmicKitchen
             var faces = new List<int> { 0, 1, 2, 3, 4 };
             foreach (var guest in queue) faces.Remove(guest.face);
             var options = new List<int>(menu);
-            var orders = new int[noble ? 3 : random.Next(1, 4)];
+            var orders = new int[Progression.Guided ? 1 : noble ? 3 : random.Next(1, 4)];
             long total = 0;
             for (int slot = 0; slot < orders.Length; slot++)
             {
                 int pick = sequence == 0 && slot == 0 && featured >= 0 ? featured : random.Next(options.Count);
                 if (slot==0 && !(sequence==0 && featured>=0) && options.Count>5 && random.Next(2)==0)
                     pick=random.Next(Math.Max(5,options.Count-5),options.Count);
+                if (Progression.Guided) pick = sequence;
                 orders[slot] = options[pick];
                 options.RemoveAt(pick);
                 total += game.DayDishPrice(orders[slot]);
@@ -372,8 +514,8 @@ namespace CosmicKitchen
                 price = (int)Math.Min(int.MaxValue, (total * (100L + bonus) + 50) / 100)
             });
             var added = queue[queue.Count - 1];
-            added.fries = noble || added.id == 1 || added.id % 3 == 0;
-            added.drink = noble || added.id == 1 || (added.id > 2 && (added.face + added.id + day) % 2 == 0);
+            added.fries = Progression.Guided ? added.id == 3 : noble || added.id == 1 || added.id % 3 == 0;
+            added.drink = Progression.Drinks && (noble || added.id == 1 || (added.id > 2 && (added.face + added.id + day) % 2 == 0));
             if (noble)
             {
                 queue.RemoveAt(queue.Count-1);
@@ -396,29 +538,30 @@ namespace CosmicKitchen
             if (seconds <= 0 || dt <= 0) return;
             // A charged helper can act as soon as the player has lifted their finger.
             AutoAssist(drawingGuestId);
+            Dispatch();
             double budget = dt;
             while (!Ended && budget > 0)
             {
-                double step = Math.Min(budget, seconds);
-                if (queue.Count < 3) step = Math.Min(step, untilArrival);
+                double step = StationStep(Math.Min(budget, seconds));
+                if (CanArrive) step = Math.Min(step, untilArrival);
                 if (queue.Count > 0 && cooling > 0) step = Math.Min(step, cooling > flightDuration + epsilon ? cooling - flightDuration : cooling);
-                foreach (var guest in queue) if (guest==queue[0] ? !AtCounter : !NobleActive) step = Math.Min(step, guest.time);
+                if (!Progression.Guided) foreach (var guest in queue) if (guest==queue[0] ? !AtCounter : !NobleActive) step = Math.Min(step, guest.time);
                 budget -= step;
                 AdvanceFryer(step);
-                seconds -= step;
+                if (!Progression.Guided) seconds -= step;
                 cooling = cooling <= step + epsilon ? 0 : cooling - step;
                 shortcutCooling = shortcutCooling <= step + epsilon ? 0 : shortcutCooling - step;
                 if (seconds <= epsilon)
                 {
-                    Close();
+                    Close(true);
                     return;
                 }
-                if (queue.Count < 3) untilArrival -= step;
+                if (CanArrive) untilArrival -= step;
                 int lostBefore = lost;
                 for (int i = queue.Count - 1; i >= 0; i--)
                 {
                     var guest = queue[i];
-                    if (i==0 ? AtCounter : NobleActive) continue;
+                    if (Progression.Guided || (i==0 ? AtCounter : NobleActive)) continue;
                     guest.time -= step;
                     if (guest.time > epsilon) continue;
                     if (soothe > 0 && !guest.soothed)
@@ -440,8 +583,9 @@ namespace CosmicKitchen
                 }
                 // Simultaneous departures all use the quote from before the streak broke.
                 if (lost != lostBefore) streak = 0;
-                if (queue.Count < 3 && untilArrival <= epsilon) Arrive();
+                if (CanArrive && untilArrival <= epsilon) Arrive();
                 AutoAssist(drawingGuestId);
+                AdvanceStations(step);
             }
         }
 

@@ -5,6 +5,48 @@ using UnityEngine.UI;
 
 namespace CosmicKitchen
 {
+    // Project a rounded card onto the overlay canvas. Narrow strips keep perspective
+    // correct near the edge, where a single quad would shear the illustration.
+    public sealed class RecruitSurface : RawImage
+    {
+        float yaw, sheen;
+        public void Pose(float degrees,float shine)
+        {
+            if(yaw==degrees && sheen==shine) return;
+            yaw=degrees;
+            sheen=shine;
+            SetVerticesDirty();
+        }
+
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();
+            Rect r=rectTransform.rect, uv=uvRect;
+            float radius=r.width*.075f;
+            float cos=Mathf.Cos(yaw*Mathf.Deg2Rad), sin=Mathf.Sin(yaw*Mathf.Deg2Rad);
+            for(int i=0;i<=48;i++)
+            {
+                float u=.5f-.5f*Mathf.Cos(Mathf.PI*i/48);
+                float x=(u-.5f)*r.width;
+                float k=1440/(1440+x*sin);
+                float dx=Mathf.Max(0,Mathf.Abs(x)-r.width*.5f+radius);
+                float inset=radius-Mathf.Sqrt(Mathf.Max(0,radius*radius-dx*dx));
+                Color tint=color;
+                if(sheen>=0) tint.a*=Mathf.Max(0,1-Mathf.Abs(u-sheen)/.16f);
+                for(int j=0;j<2;j++)
+                {
+                    float y=(j==0?-1:1)*(r.height*.5f-inset);
+                    mesh.AddVert(r.center+new Vector2(x*cos,y)*k,tint,
+                        new Vector2(uv.x+uv.width*u,uv.y+uv.height*(.5f+y/r.height)));
+                }
+                if(i==0) continue;
+                int v=i*2;
+                mesh.AddTriangle(v-2,v-1,v);
+                mesh.AddTriangle(v,v-1,v+1);
+            }
+        }
+    }
+
     // Reuse retained UGUI widgets, including their UnityEvent bindings.
     public sealed class RestaurantPanel : MonoBehaviour
     {
@@ -42,16 +84,54 @@ namespace CosmicKitchen
         readonly Pool<Image> boxes=new Pool<Image>();
         readonly Pool<Text> labels=new Pool<Text>();
         readonly Pool<RawImage> images=new Pool<RawImage>();
+        readonly Pool<RecruitSurface> cards=new Pool<RecruitSurface>();
+        public void CardLayer(Texture art,Rect uv,float cx,float cy,float w,float h,float yaw,float tilt,Color tint,float sheen=-1)
+        {
+            var card=cards.Take(transform,"RecruitCard",order++,cx,cy,w,h);
+            card.rectTransform.pivot=new Vector2(.5f,.5f);
+            card.rectTransform.localRotation=Quaternion.Euler(0,0,tilt);
+            card.texture=art;
+            card.uvRect=uv;
+            card.color=tint;
+            card.Pose(yaw,sheen);
+        }
         readonly Pool<DayPortrait> portraits=new Pool<DayPortrait>();
         readonly Pool<Image> hits=new Pool<Image>();
         readonly List<Action> actions=new List<Action>();
         int order,index;
         public float cardOpacity=1;
+        public bool Grayscale { get; set; }
+        Material grayMaterial;
+
+        Material PictureMaterial()
+        {
+            if(!Grayscale) return null;
+            if(!grayMaterial)
+                grayMaterial=new Material(Resources.Load<Shader>("KitchenGrayscale"));
+            return grayMaterial;
+        }
+
+        Color DisplayColor(Color c)
+        {
+            if(Grayscale)
+            {
+                float gray=c.grayscale;
+                c.r=c.g=c.b=gray;
+                c.a*=.82f;
+            }
+            c.a*=cardOpacity;
+            return c;
+        }
+
+        void OnDestroy()
+        {
+            if(grayMaterial) Destroy(grayMaterial);
+        }
         public void Box(float x,float y,float w,float h,Color c,float radius,Sprite rounded,float angle=0)
         {
             var item=boxes.Take(transform,"Shape",order++,x,y,w,h);
             item.rectTransform.localRotation=angle==0?Quaternion.identity:Quaternion.Euler(0,0,angle);
-            c.a*=cardOpacity;item.color=c;
+            item.color=DisplayColor(c);
             item.sprite=radius>0?rounded:null;
             item.type=radius>0?Image.Type.Sliced:Image.Type.Simple;
             if(radius>0)item.pixelsPerUnitMultiplier=32/radius;
@@ -67,10 +147,10 @@ namespace CosmicKitchen
             item.horizontalOverflow=HorizontalWrapMode.Overflow;
             item.verticalOverflow=VerticalWrapMode.Overflow;
             item.alignment=start?TextAnchor.MiddleLeft:TextAnchor.MiddleCenter;
-            c.a*=cardOpacity;item.color=c;
+            item.color=DisplayColor(c);
             item.text=value;
         }
-        public void Picture(Texture tex,Rect uv,float x,float y,float w,float h,bool shadow=false,bool clipToSafeArea=true,float angle=0)
+        public void Picture(Texture tex,Rect uv,float x,float y,float w,float h,bool shadow=false,bool clipToSafeArea=true,float angle=0,Color? tint=null)
         {
             var item=images.Take(transform,"Artwork",order++,x,y,w,h);
             item.rectTransform.localRotation=angle==0?Quaternion.identity:Quaternion.Euler(0,0,angle);
@@ -79,8 +159,9 @@ namespace CosmicKitchen
                 item.maskable=clipToSafeArea;
                 item.RecalculateClipping();
             }
-            var color=shadow?Color.black:Color.white;
-            color.a*=cardOpacity;item.color=color;
+            var color=tint??(shadow?Color.black:Color.white);
+            item.material=PictureMaterial();
+            item.color=DisplayColor(color);
             item.texture=tex;
             item.uvRect=uv;
         }
@@ -109,7 +190,7 @@ namespace CosmicKitchen
         }
         public void Finish()
         {
-            boxes.Finish();labels.Finish();images.Finish();portraits.Finish();hits.Finish();
+            boxes.Finish();labels.Finish();images.Finish();cards.Finish();portraits.Finish();hits.Finish();
             for(int i=index;i<actions.Count;i++)actions[i]=null;
             index=order=0;
 

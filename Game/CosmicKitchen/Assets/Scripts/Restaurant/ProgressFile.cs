@@ -15,7 +15,7 @@ namespace CosmicKitchen
                 try
                 {
                     candidate=decode(data);
-                    if(candidate?.menu==null || candidate.level<1 || candidate.roster==null)
+                    if(candidate?.menu==null || candidate.roster==null)
                         throw new InvalidDataException("Incomplete restaurant save");
                 }
                 catch(Exception error)

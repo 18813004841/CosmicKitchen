@@ -17,7 +17,7 @@ public static class OrbitBuild
         var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/CosmicKitchen.png");
         if (!icon) return;
         var current = PlayerSettings.GetIconsForTargetGroup(BuildTargetGroup.Unknown);
-        if (current.Length > 0 && current[0]) return;
+        if (current.Length > 0 && current[0] == icon) return;
         PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new[] { icon });
     }
 
@@ -38,7 +38,8 @@ public static class OrbitBuild
         restaurant.Bind(recipes.rows,foods.rows);
         restaurant.Configure(rules);
         restaurant.coins=100;
-        var shift=new DayService(restaurant,1,0,0,0,new System.Random(1));
+        // Use the first timed shift. Guided shifts override the featured recipe and timeout rules.
+        var shift=new DayService(restaurant,3,0,0,0,new System.Random(1));
         foreach(int index in shift.cells)Require(restaurant.foods[index].icon);
         shift.Tick(DayService.DurationSeconds);
         if(!shift.Ended || shift.queue.Count!=0 || shift.penalty<=0 ||
@@ -49,18 +50,17 @@ public static class OrbitBuild
             throw new Exception("Recipe purchase");
         var reopened=JsonUtility.FromJson<Diner>(JsonUtility.ToJson(restaurant));
         reopened.Bind(recipes.rows,foods.rows);
-        var sale=new DayService(reopened,2,0,0,0,new System.Random(1));
+        var sale=new DayService(reopened,3,0,0,0,new System.Random(1));
         sale.Tick(3);
         if(!reopened.OwnsDayDish(4) || sale.queue[0].orders[0]!=4 ||
             !sale.Submit(sale.queue[0].id,sale.Hint(0),0))
             throw new Exception("Purchased recipe after reload");
-        foreach(var unit in rules.units){
-            Require(RestaurantMainScene.Portrait(unit));
-            if(!string.IsNullOrEmpty(unit.card))Require(unit.card);
-        }
-        for(int i=0;i<rules.qualityNames.Length;i++)Require("Stars/Recruit"+i,7,10);
-        foreach(var name in new[]{"Back","Sky","Spark","Halo","Prism"})Require("Stars/Recruit"+name);
+        foreach(var unit in rules.units) Require(unit.card);
+        foreach(var name in new[]{"Back","Spark","Halo"})Require("Stars/Recruit"+name);
+        foreach(var name in new[]{"Luma","Fade","Frame","Ticket","Wok"})Require("Stars/Upgrade"+name);
+        foreach(var name in new[]{"DayGuests","CabinPlate","ButtonGlass","CitrusSoda","CoinVacuum","OrderPaw","OrderPending","PaperFold","TutorialHand"}) Require(name);
         Require("DinerLobby");
+        Require("JinjinLoading",9,16);
         Require("CrewClipboard");
         Require("CrewControls",1,1);
         foreach(var name in new[]{"Menu","Recruit","Schedule","Dorm","Open","Ledger","Stations"}) Require("Diner"+name);
@@ -70,11 +70,11 @@ public static class OrbitBuild
         Require("DinerStaffB",1,1);
         Require("MenuBoard",2,3);
         Require("FlightSky",1,1);
-        Require("CabinStools",1100,660);
-        for(int i=0;i<Diner.StyleCount;i++) { Require($"Suite{i}DayKitchen",720,1536); Require($"Suite{i}Furniture"); }
+        Require("CabinIcons",576,384);
+        Require("CabinStools",220,330);
+        Require("Suite0DayKitchen",720,1536);
         foreach(var dish in recipes.rows)Require(dish.icon);
         foreach(var food in foods.rows)Require(food.icon);
-        RigScreenCheck.Validate();
         Debug.Log("ORBIT VALIDATED");
     }
     [MenuItem("Tools/Cosmic Kitchen/Build Android")]

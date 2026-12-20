@@ -18,9 +18,11 @@ static class DinerCheck
         legacy.Configure(game.rules);
         legacy.BindDayCrew();
         Check(legacy.coins==37 && legacy.menu.Count(x=>x)==1 &&
-              legacy.roster.Select(h=>h.id).SequenceEqual(new[]{"Luma","Yan","Jinjin"}) &&
-              legacy.floorStyles.Length==1, "Legacy restaurant migration");
-        Console.WriteLine("PASS Legacy wallet, recipes, kitchen and crew");
+              legacy.roster.Select(h=>h.id).SequenceEqual(new[]{"Luma","Yan","Jinjin"}), "Legacy restaurant migration");
+        Check(game.rules.units.Length==8 && game.rules.units.All(u=>!string.IsNullOrEmpty(u.card)), "Current crew catalog");
+        var saved=json.Serialize(legacy);
+        Check(!saved.Contains("\"level\"") && !saved.Contains("\"floorStyles\""),"Retired save fields");
+        Console.WriteLine("PASS Legacy wallet, recipes and crew");
         DayServiceChecks.Run(game);
         Console.WriteLine("PASS");
     }

@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yodel Pop · 哟咿啵！</title>
+<style>
+*{box-sizing:border-box}body{background:#201930;color:#fff6df;font:16px system-ui;margin:0;display:grid;min-height:100svh;place-items:center}main{width:min(94vw,600px);padding:22px}header,section,label{display:flex;align-items:center;justify-content:space-between;gap:12px}header{letter-spacing:2px;font:bold 13px monospace}article{margin:22px 0;background:#ffabce;color:#271631;border-radius:28px;padding:25px;overflow:hidden;position:relative}h1{font:italic 1000 clamp(50px,11vw,80px)/.97 Arial;letter-spacing:-5px;margin:8px 0 18px}svg{position:absolute;width:42%;right:0;bottom:6%;transform-origin:50% 90%}b{font-size:22px}button{background:#433858;color:inherit;border:0;padding:11px 16px;border-radius:40px;font-weight:bold;cursor:pointer}button:hover{background:#66547f}#play{background:#c6ff68;color:#201930;min-width:92px;font-size:16px}input{flex:1;min-width:0;accent-color:#c6ff68;cursor:pointer}label{margin:20px 0}output,time{font:14px monospace;width:46px;text-align:right}footer{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}small{color:#c4badb}hr{border:0;border-top:1px solid #493e60;margin:24px 0}
+</style><main><header>COSMIC KITCHEN <span>128 BPM　/　02:00</span></header>
+<article><h1>YODEL<br>POP!</h1><b>哟咿啵！</b>
+<svg viewBox="0 0 220 220" fill="#281936"><g stroke="#281936" stroke-width="6" stroke-linejoin="round"><path fill="#c6ff68" d="M17 69Q84 80 75 8Q95 59 134 23Q119 71 195 49Q152 96 208 114Q155 122 190 178Q144 152 139 205Q115 162 62 200Q81 139 8 149Q57 110 17 69Z"/><ellipse cx="109" cy="114" rx="65" ry="62" fill="#ffcf50"/><path fill="none" d="M60 106l18-10-17-9m85-2-17 12 18 7"/></g><ellipse cx="105" cy="132" rx="22" ry="28"/><ellipse cx="105" cy="146" rx="15" ry="9" fill="#ff657a"/></svg></article>
+<section><button id="play">▶ 播放</button><input aria-label="进度" id="seek" type="range" min="0" max="119.99" step=".01" value="0"><time>00:00</time></section><hr>
+<label>约德尔<input type="range" max="125" value="100"><output>100%</output></label>
+<label>伴　奏<input type="range" max="125" value="100"><output>100%</output></label>
+<label>鼓　组<input type="range" max="125" value="100"><output>100%</output></label>
+<footer><button onclick="preset(100,100,100)">原曲</button><button onclick="preset(115,55,75)">突出人声</button><button onclick="preset(0,100,100)">纯伴奏</button><button onclick="jump(90)">最后合唱 ↗</button></footer><p><small id="status">自动循环 · 可离线播放</small></p></main>
+<script>
+const tracks=TRACK_DATA, sliders=[...document.querySelectorAll('label input')],play=document.querySelector('#play'),seek=document.querySelector('#seek'),face=document.querySelector('svg')
+let ctx, buffers, gains=[], sources=[], offset=0, start=0
+function preset(...levels){sliders.forEach((el,i)=>{el.value=levels[i];el.oninput()})}
+sliders.forEach((el,i)=>el.oninput=()=>{el.nextElementSibling.value=el.value+'%';gains[i]?.gain.setTargetAtTime(el.value/100,ctx.currentTime,.01)})
+function pos(){return sources.length?(offset+Math.max(0,ctx.currentTime-start))%120:offset}
+function halt(){offset=pos();sources.forEach(x=>x.stop());sources=[];play.textContent='▶ 播放'}
+function run(){start=ctx.currentTime+.03;sources=buffers.map((buf,i)=>{let x=ctx.createBufferSource();x.buffer=buf;x.loop=true;x.connect(gains[i]);x.start(start,offset);return x});play.textContent='Ⅱ 暂停'}
+function jump(t){let active=sources.length;halt();offset=t;if(active)run()}
+seek.oninput=()=>jump(+seek.value)
+play.onclick=async()=>{if(sources.length)return halt()
+play.disabled=true;play.textContent='载入中'
+try{
+ctx??=new AudioContext({sampleRate:48000});await ctx.resume()
+if(!buffers){
+buffers=await Promise.all(tracks.map(x=>ctx.decodeAudioData(Uint8Array.from(atob(x),c=>c.charCodeAt(0)).buffer)))
+let sh=ctx.createWaveShaper();sh.curve=Float32Array.from({length:8193},(_,i)=>.94*Math.tanh(1.85*(i/4096-1)));sh.connect(ctx.destination)
+gains=sliders.map(el=>{let g=ctx.createGain();g.gain.value=el.value/100;g.connect(sh);return g})}
+run()}catch(e){document.querySelector('#status').textContent='解码失败，请用新版 Chrome 或 Edge 打开';play.textContent='重试'}finally{play.disabled=false}}
+function frame(){let t=pos();seek.value=t;document.querySelector('time').textContent='0'+Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');let a=t*128/60;face.style.transform='rotate('+6*Math.sin(a*Math.PI)+'deg) scaleY('+(1-.12*Math.exp(-9*(a%1)))+')';requestAnimationFrame(frame)}frame()
+</script></html>

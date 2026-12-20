@@ -1,14 +1,81 @@
+class TutorialProgress {
+    constructor(completed = 0, unrestricted = false) {
+        this.completed = completed;
+        this.unrestricted = unrestricted;
+    }
+    get limit() { return this.unrestricted ? 0 : [1, 3][this.completed] ?? 0; }
+    get menu() { return this.unrestricted || this.completed >= 2; }
+    get crew() { return this.unrestricted || this.completed >= 4; }
+    get equipment() { return this.unrestricted || this.completed >= 10; }
+    get fries() { return this.unrestricted || this.completed >= 1; }
+    get drinks() { return this.unrestricted || this.completed >= 6; }
+    get newFeature() {
+        if (this.unrestricted || this.completed < 1) return;
+        const before = new TutorialProgress(this.completed-1);
+        return ["fries","menu","crew","drinks","equipment"].find(key=>this[key] && !before[key]);
+    }
+    get showHand() { return !this.unrestricted && this.completed < 3; }
+    weakTarget(s, idle) {
+        if (this.unrestricted || this.showHand || idle < 10 || s.ended || !s.counter || s.packing) return;
+        const g = s.queue[0];
+        if (g.drink && !g.gotDrink && !s.pouring && (!s.filled || !s.autoServe)) return '[data-task="pour"]';
+        if (g.fries && !g.gotFries) {
+            if (s.fries) return s.autoServe ? undefined : "#tray";
+            if (s.fryTime < 0) return "#potato";
+            if (s.fryTime >= s.readyTime && !s.autoTray) return "#fryer";
+            return;
+        }
+        if (s.canPack && !s.autoPack) return '[data-task="pack"]';
+    }
+    guide(s, idleSeconds = 0) {
+        if (!this.showHand || s.ended || (this.completed === 2 && idleSeconds < 3)) return [];
+        if (s.cash.some(Boolean)) return ["横向滑动，收取金币","#cash"];
+        if (!s.queue.length) return [];
+        const g = s.queue[0];
+        if (!s.counter || !g.fries || g.gotFries) {
+            if (this.limit === 3 && idleSeconds < 3) return [];
+            return s.counter ? ["长按打包按钮",'[data-task="pack"]'] : ["按数字顺序，一笔划过食材","#board"];
+        }
+        if (s.fries) return ["点击托盘送餐","#tray"];
+        if (s.fryTime < s.sliceTime) return ["长按土豆切条","#potato"];
+        return s.fryTime < s.readyTime ? ["薯条正在油炸…"] : ["点击炸锅出锅","#fryer"];
+    }
+    confirm(s) {
+        if (!s.completed || s.day !== this.completed + 1) return false;
+        this.completed++;
+        return true;
+    }
+}
+
 class Shift {
-    static durationSeconds = 180;
+    static Progress = TutorialProgress;
+    static durationSeconds = 150;
+    static updateWarning(guest, secondsLeft) {
+        if (guest.remaining > guest.patience * .25) {
+            guest.warningAt = null;
+            return false;
+        }
+        if (guest.warningAt != null && guest.warningAt - secondsLeft < 2) return false;
+        guest.warningAt = secondsLeft;
+        return true;
+    }
     static penaltyPercent = 20;
 
-    constructor({ day = 1, recipes, crew = [], levels = [0,0,0,0], balance = 300, rng = Math.random, visitorRoll = Math.random }) {
+    constructor({ day = 1, unrestricted = false, recipes, crew = [], levels = [0,0,0,0], autoServe = false, vacuumLevel = 0, balance = 300, rng = Math.random, visitorRoll = Math.random }) {
         this.recipes = recipes;
         this.rng = rng;
         this.balance = balance;
         this.seconds = Shift.durationSeconds;
         this.day = day;
+        this.progression = new TutorialProgress(day-1, unrestricted);
         this.nobleVisited = false;
+        this.autoServe=autoServe;
+        this.vacuum=vacuumLevel ? {level:vacuumLevel,x:65,y:0,left:false,patrolLeft:false,target:-1,suction:0} : null;
+        this.autoTray=levels[1]>=3;
+        this.tapPour=levels[2]>=3;
+        this.autoPack=levels[3]>=3;
+        this.batchSize=levels[0]>=5?5:levels[0]>=3?4:3;
+        this.pourLeft=this.packLeft=this.trayDelay=0;
         this.times = levels.map((level,i)=>Shift.secondsFor(i,level));
         const count = 1 + Math.floor(visitorRoll()*3), span = Shift.durationSeconds/count;
         this.visitTimes = Array.from({length:count}, (_,i)=>span*i+13+visitorRoll()*(span-25));
@@ -31,7 +98,10 @@ class Shift {
         this.promo = Math.max(0, ...values("宣传"));
         this.assistCooldown = Math.min(...values("助攻"));
         this.assistLeft = this.assistCooldown === Infinity ? Infinity : 0;
-        this.queue = [
+        if (this.progression.limit) {
+            this.visitTimes = [];
+            this.queue = Array.from({length:this.progression.limit}, (_,i)=>this.guest(i,[i],30));
+        } else this.queue = [
             this.guest(0, [0, 1], 26),
             this.guest(1, [2], 37),
             this.guest(2, [3, 4, 1], 49)
@@ -51,10 +121,10 @@ class Shift {
     }
 
     static capacity = 5;
-    static batchSize = 3;
+
     startFrying() {
-        if (this.ended || this.fryTime >= 0) return false;
-        this.fryerPortions = Shift.batchSize;
+        if (!this.progression.fries || this.ended || this.fryTime >= 0) return false;
+        this.fryerPortions = this.batchSize;
         this.fryTime = 0;
         return true;
     }
@@ -65,20 +135,46 @@ class Shift {
         if (!this.fryerPortions) this.fryTime = -1;
         return true;
     }
-    serveFries() {
-        const guest = this.queue[0];
+    serveFries(guest=this.queue[0]) {
         if (this.ended || !this.fries || !guest?.fries || guest.gotFries) return false;
         guest.gotFries = true;
         this.fries--;
         return true;
     }
 
-    serveDrink() {
-        const guest=this.queue[0];
-        if (this.ended || !this.filled || this.drinkServed || !guest?.drink) return false;
+    serveDrink(guest=this.queue[0]) {
+        if (this.ended || !this.filled || !guest?.drink || guest.gotDrink) return false;
         this.filled=false;
         guest.gotDrink=true;
         return true;
+    }
+
+    get pouring() { return this.pourLeft>0 || this.task==="pour"; }
+    get packing() { return this.packLeft>0 || this.task==="pack"; }
+    get pourProgress() { return this.pourLeft>0?1-this.pourLeft/this.times[2]:this.progress; }
+    get packProgress() { return this.packLeft>0?1-this.packLeft/this.times[3]:this.progress; }
+    get canPack() {
+        const guest=this.queue[0];
+        return !!this.counter && (!guest.drink || guest.gotDrink) && (!guest.fries || guest.gotFries);
+    }
+
+    startPour() {
+        if(!this.progression.drinks || this.ended || !this.tapPour || this.filled || this.pouring) return false;
+        this.pourLeft=this.times[2];
+        return true;
+    }
+
+    dispatch(events) {
+        if(this.autoServe) for(const guest of this.queue) {
+            if(this.serveDrink(guest)) events.push({type:"deliverDrink",guest});
+            if(this.fries>(this.trayDelay>0?1:0) && this.serveFries(guest)) events.push({type:"deliverFries",guest});
+            if(guest.noble || (!this.fries && !this.filled)) break;
+        }
+        if(this.autoTray && this.trayDelay<=0 && this.takeFries()) {
+            this.trayDelay=.38; // Reserve the portion until it lands on the tray.
+            events.push({type:"tray"});
+        }
+        if(this.autoPack && this.canPack && !this.packing) this.packLeft=this.times[3];
     }
 
     cancelHold() {
@@ -87,32 +183,33 @@ class Shift {
     }
 
     hold(task, dt, events = []) {
-        const c = this.counter, guest = this.queue[0];
-        if (this.ended || !Number.isFinite(dt) || dt < 0) return false;
-        if (task === "pour") {
-            if (this.filled) return false;
-        } else if (task !== "pack" || !c || (guest.drink && !this.drinkServed) ||
-                   (guest.fries && !guest.gotFries)) return false;
+        if (this.ended || !Number.isFinite(dt) || dt<0) return false;
+        if (task==="pour" ? !this.progression.drinks || this.filled || this.tapPour : task!=="pack" || this.autoPack || !this.canPack) return false;
         if (this.task !== task) { this.cancelHold(); this.task = task; }
         const duration = this.times[task === "pack" ? 3 : 2];
         this.progress += dt / duration;
         if (this.progress < .99999) return false;
         this.cancelHold();
-        if (task === "pour") {
-            this.filled = true;
-        } else {
-            const multiplier=guest.noble?2:1;
-            const sale={food:guest.basePrice*multiplier,promo:(guest.price-guest.basePrice)*multiplier};
-            for(const piece of Shift.change(c.price)) {
-                this.cash.push(piece);
-                this.sales.push(sale);
-            }
-            this.served++;
-            this.counter = null;
-            events.push({type:"paid",guest,payment:c.price});
-            this.replace(guest,true);
-        }
+        if(task==="pour") this.filled=true;
+        else this.finishPacking(events);
         return true;
+    }
+
+    finishPacking(events) {
+        const guest=this.queue[0], c=this.counter;
+        const multiplier=guest.noble?2:1;
+        const sale={food:guest.basePrice*multiplier,promo:(guest.price-guest.basePrice)*multiplier};
+        for(const piece of Shift.change(c.price)) {
+            this.cash.push(piece);
+            this.sales.push(sale);
+        }
+        this.served++;
+        this.counter = null;
+        events.push({type:"paid",guest,payment:c.price});
+        if (this.progression.limit) {
+            this.queue.shift();
+            if (!this.queue.length && !this.cash.some(Boolean)) this.close(events,true);
+        } else this.replace(guest,true);
     }
 
     static change(amount) {
@@ -132,6 +229,37 @@ class Shift {
         if (!this.thief || this.thief.fleeing || this.ended) return false;
         this.thief.fleeing = true;
         return true;
+    }
+
+    static vacuumSpeedScale=2/3;
+    get pickupDelay() { return (127-17*this.vacuum.level)/100/Shift.vacuumSpeedScale; }
+    moveVacuum(dt, points, roll=Math.random) {
+        const v=this.vacuum;
+        if(!v || this.ended || dt<=0) return -1;
+        v.suction=Math.max(0,v.suction-dt);
+        if(v.suction>0) return -1;
+        if(!this.cash[v.target]) v.target=-1;
+        if(v.target<0) {
+            let count=0;
+            for(let i=0;i<this.cash.length;i++)
+                if(this.cash[i] && this.seconds<=points[i]?.landed && roll()<1/++count) v.target=i;
+        }
+        const p=points[v.target];
+        const dx=(p?p.x:v.patrolLeft?65:655)-v.x, dy=(p?p.y:0)-v.y;
+        if(Math.abs(dx)>1) v.left=dx<0;
+        const distance=Math.hypot(dx,dy), travel=dt*Shift.vacuumSpeedScale*(p?50+70*v.level:45+10*v.level);
+        const factor=distance<=travel?1:travel/distance;
+        v.x+=dx*factor;
+        v.y+=dy*factor;
+        if(!p) {
+            if(distance<=travel) v.patrolLeft=!v.patrolLeft;
+            return -1;
+        }
+        if(distance>travel+25) return -1;
+        const picked=v.target;
+        v.target=-1;
+        v.suction=this.pickupDelay;
+        return picked;
     }
 
     moveThief(dt, landedX) {
@@ -180,14 +308,18 @@ class Shift {
         sale.food-=food;
         sale.promo-=promo;
         this.promotionEarned+=promo;
-        return [{type:"pickup",value,i}];
+        const events = [{type:"pickup",value,i}];
+        if (this.progression.limit && !this.queue.length && !this.cash.some(Boolean)) this.close(events,true);
+        return events;
     }
 
-    close(events = []) {
+    close(events = [], completed = false) {
         if (this.ended) return;
         this.seconds = 0;
         this.cash.length=this.sales.length=0;
         this.ended = true;
+        this.completed = completed;
+        this.pourLeft=this.packLeft=this.trayDelay=0;
         this.thief = null;
         this.fries = 0;
         this.fryerPortions = 0;
@@ -256,8 +388,8 @@ class Shift {
         patience += (vip ? -12 : regular ? 20 : 0);
         const total = (vip ? 3 : 1) * orders.reduce((sum, i) => sum + this.recipes[i].price, 0);
         return {
-            noble, fries: noble || this.nextId === 1 || this.nextId % 3 === 0, gotFries: false,
-            drink: noble || this.nextId === 1 || (this.nextId > 2 && (face + this.nextId + this.day) % 2 === 0),
+            noble, fries: this.progression.limit ? this.nextId === 3 : noble || this.nextId === 1 || this.nextId % 3 === 0, gotFries: false,
+            drink: this.progression.drinks && (noble || this.nextId === 1 || (this.nextId > 2 && (face + this.nextId + this.day) % 2 === 0)),
             id: this.nextId++, face, vip, regular, tip: 0, orders, done: orders.map(() => false),
             remaining: patience, patience, soothed: false,
             basePrice: total, price: Math.round(total * (100 + this.promo) / 100)
@@ -290,18 +422,21 @@ class Shift {
         const events = [];
         // Advance to one deadline at a time so new arrivals only wait from their arrival.
         const epsilon = 1e-8;
+        if(!this.ended && deltaSeconds>0) this.dispatch(events);
         while (!this.ended && this.seconds > 0 && deltaSeconds > 0) {
-            const waiting = this.queue.slice(this.counter?1:0,this.queue[0]?.noble?1:undefined);
-            const step = Math.min(deltaSeconds, this.seconds, Math.min(...waiting.map(g=>g.remaining)));
+            const waiting = this.progression.limit ? [] : this.queue.slice(this.counter?1:0,this.queue[0]?.noble?1:undefined);
+            const step = Math.min(deltaSeconds, this.seconds, ...waiting.map(g=>g.remaining),
+                this.packLeft||Infinity, this.pourLeft||Infinity, this.trayDelay||Infinity,
+                this.autoTray && this.fryTime>=0 && this.fryTime<this.readyTime ? this.readyTime-this.fryTime : Infinity);
             deltaSeconds -= step;
             if (this.fryTime >= 0) this.fryTime = Math.min(this.readyTime, this.fryTime + step);
-            this.seconds -= step;
+            if (!this.progression.limit) this.seconds -= step;
             this.assistLeft = this.assistLeft <= step + epsilon ? 0 : this.assistLeft - step;
             for (const guest of waiting) guest.remaining -= step;
 
             // Closing takes precedence over patience expiring on the same frame.
             if (this.seconds <= epsilon) {
-                this.close(events);
+                this.close(events,true);
                 break;
             }
             for (const guest of this.queue.filter(g => g.remaining <= epsilon)) {
@@ -319,6 +454,17 @@ class Shift {
                     events.push({ type: "leave", guest, fee });
                 }
             }
+            this.trayDelay=Math.max(0,this.trayDelay-step);
+            if(this.pourLeft>0 && (this.pourLeft-=step)<=epsilon) {
+                this.pourLeft=0;
+                this.filled=true;
+                events.push({type:"filled"});
+            }
+            if(this.packLeft>0 && (this.packLeft-=step)<=epsilon) {
+                this.packLeft=0;
+                this.finishPacking(events);
+            }
+            this.dispatch(events);
         }
         return events;
     }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "宇宙厨房美术资源优化"
+  short_description: "检查游戏美术素材并生成保留原图、通过画质校验的 WebGL 压缩副本"
+  default_prompt: "使用 $cosmic-kitchen-art 检查本次美术改动，生成 WebGL 资源并报告体积和画质。"

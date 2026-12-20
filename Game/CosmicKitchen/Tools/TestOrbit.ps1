@@ -10,9 +10,7 @@ try {
     New-Item -ItemType Directory -Force -Path Library | Out-Null
     & $dotnet $compiler -nologo -define:UNITY_EDITOR -target:library -out:Library/OrbitCheck.dll $refs Assets/Scripts/Restaurant/*.cs Assets/Scripts/Startup/*.cs Assets/Editor/*.cs
     if($LASTEXITCODE){throw 'Engine assembly compilation failed'}
-    & node Tools/CheckRestaurantRigs.mjs
-    if($LASTEXITCODE){throw 'Character rig checks failed'}
-    & $dotnet $compiler -nologo -optimize+ -r:System.Web.Extensions.dll -out:Library/DinerCheck.exe Assets/Scripts/Restaurant/ProgressFile.cs Assets/Scripts/Restaurant/Diner.cs Assets/Scripts/Restaurant/Expedition.cs Assets/Scripts/Restaurant/DayService.cs Assets/Scripts/Restaurant/DayCrew.cs Tools/DayServiceChecks.cs Tools/DinerCheck.cs
+    & $dotnet $compiler -nologo -optimize+ -r:System.Web.Extensions.dll -out:Library/DinerCheck.exe Assets/Scripts/Restaurant/ProgressFile.cs Assets/Scripts/Restaurant/Diner.cs Assets/Scripts/Restaurant/Expedition.cs Assets/Scripts/Restaurant/TutorialProgress.cs Assets/Scripts/Restaurant/DayService.cs Assets/Scripts/Restaurant/DayCrew.cs Tools/DayServiceChecks.cs Tools/DinerCheck.cs
     if($LASTEXITCODE){throw 'Tests did not compile'}
     & $dotnet Library/DinerCheck.exe
     if($LASTEXITCODE -ne 0){ throw 'Simulation failed' }

@@ -39,35 +39,6 @@ namespace CosmicKitchen
 
     public sealed partial class RestaurantMainScene
     {
-        // All in-world actors use the same 512px canvas and camera scale.
-        // Cast slots belong to the artwork. Identical suffixes across jobs can depict different people.
-        readonly struct HeroArt
-        {
-            public readonly string portrait;
-            public readonly bool hatBehindEyes;
-            public HeroArt(string asset,bool hatBehindEyes=false)
-            {
-                portrait="KitchenRigs/"+asset+"Idle";
-                this.hatBehindEyes=hatBehindEyes;
-            }
-        }
-        static readonly System.Collections.Generic.Dictionary<int,HeroArt> heroArt = new System.Collections.Generic.Dictionary<int,HeroArt> {
-            [0]=new HeroArt("ChefLuma"),
-            [1]=new HeroArt("ChefYan"),
-            [2]=new HeroArt("ChefJinjin"),
-            [3]=new HeroArt("WaiterYan"),
-            [4]=new HeroArt("WaiterBobo"),
-            [24]=new HeroArt("WaiterAuntGu"),
-            [25]=new HeroArt("WaiterJinjin"),
-            [26]=new HeroArt("WaiterLuma",hatBehindEyes:true)
-        };
-        public static string Portrait(int skin)=>heroArt.TryGetValue(skin,out var art)?art.portrait:"Stars/Unit"+skin;
-        public static string Portrait(UnitSpec unit)=>string.IsNullOrEmpty(unit.portrait)?Portrait(unit.skin):unit.portrait;
-        static readonly Color[] enamel = { Hex(0x164157), Hex(0x783c58), Hex(0x145343), Hex(0x2a5387), Hex(0x513771) };
-        static readonly Color[] porcelain = { Hex(0xfff4df), Hex(0xffefe9), Hex(0xf6f8df), Hex(0xeff9ff), Hex(0xf9f0ff) };
-        int ThemeId=>game.floorStyles[0];
-        Color Navy=>enamel[ThemeId];
-        Color Paper=>porcelain[ThemeId];
         static readonly Color Ink = Hex(0x10233e), Gold = Hex(0xffcf55),
             Pink = Hex(0xff8191), Mint = Hex(0x79ebcf), Cream = Hex(0xfff4db), Muted = Hex(0xc0d9e6);
         void Badge(float x, float y, float w, float h, Color color)
@@ -75,11 +46,11 @@ namespace CosmicKitchen
             Box(x,y+3,w,h,Tint(.03f,.07f,.15f,.31f),h*.48f);
             Box(x,y,w,h,color,h*.48f);
         }
-        enum Symbol { Diner, Hat, Book, Crate, Coin, Star, Dish, Rocket, Chest, Sun, Moon, Settings }
+        enum Symbol { Hat, Coin, Star, Dish, Rocket, Sun }
         void Icon(Symbol symbol,float cx,float cy,float side)
         {
             int i=(int)symbol;
-            Region("CabinIcons",cx-side/2,cy-side/2,side,side,(i%4)*.25f,(i/4)/3f,.25f,1/3f);
+            Region("CabinIcons",cx-side/2,cy-side/2,side,side,(i%3)/3f,(i/3)*.5f,1/3f,.5f);
         }
         void Button(float x,float y,float w,float h,string label,Color bg,Action action,int size=24,Symbol? icon=null)
         {
@@ -104,17 +75,5 @@ namespace CosmicKitchen
             Text(x+h*.85f,y,w-h,h,balance,fontSize,Gold);
         }
         float topInset;
-        RoomFrame DrawDetailRoom(float h,float start)
-        {
-            roomStyle=suites[game.floorStyles[0]];
-            var frame=new RoomFrame(h,start);
-            DetailSky(frame);
-            return frame;
-        }
-        BarLayout Kitchen=>new BarLayout(height);
-
-        // Split the painting at its cream lip so cooks stay behind the counter.
-        float CounterY => Kitchen.bar;
-
     }
 }

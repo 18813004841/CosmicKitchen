@@ -82,6 +82,7 @@ namespace CosmicKitchen
         [OptionalField] public int daysClosed, lastServed, lastLost, lastEarned, lastPenalty;
         [OptionalField] public int lastPromotionRate, lastPromotion, lastStreak;
         [OptionalField] public string lastDayDish;
+        [OptionalField] public bool pendingCounterUnlock;
         const int DaySlots = 3;
         [NonSerialized] Employee[] team;
 
@@ -93,7 +94,7 @@ namespace CosmicKitchen
             // Convert legacy ranks once, without awarding extra shards.
             foreach (var hero in roster)
             {
-                if (hero.dayLevel != 0 || hero.spec == null || hero.spec.monster) continue;
+                if (hero.dayLevel != 0 || hero.spec == null) continue;
                 int q = hero.spec.quality;
                 hero.dayLevel = Math.Min(rules.qualityNames.Length, 1 + q + hero.rank + hero.points / rules.points[q]);
             }
@@ -104,7 +105,7 @@ namespace CosmicKitchen
             {
                 string id = dayCrew[i];
                 var owned = string.IsNullOrEmpty(id) ? null :
-                    roster.Find(h => h.id == id && h.spec != null && !h.spec.monster);
+                    roster.Find(h => h.id == id && h.spec != null);
                 if (owned != null && Array.IndexOf(team, owned) < 0) team[i] = owned;
                 else dayCrew[i] = string.Empty;
             }
@@ -116,7 +117,7 @@ namespace CosmicKitchen
 
         public bool EquipHelper(Employee hero, int slot)
         {
-            if (team == null || slot < 0 || slot >= team.Length || hero?.spec == null || hero.spec.monster ||
+            if (team == null || slot < 0 || slot >= team.Length || hero?.spec == null ||
                 !roster.Contains(hero) || Array.Exists(team, member => member?.id == hero.id)) return false;
             team[slot] = hero;
             dayCrew[slot] = hero.id;
@@ -135,7 +136,7 @@ namespace CosmicKitchen
 
         public int DayUpgradeCost(Employee hero)
         {
-            if (hero?.spec == null || hero.spec.monster || hero.dayLevel < 1 || hero.dayLevel >= rules.qualityNames.Length)
+            if (hero?.spec == null || hero.dayLevel < 1 || hero.dayLevel >= rules.qualityNames.Length)
                 return 0;
             return rules.dayUpgradeCoins[hero.dayLevel - 1];
         }
@@ -233,6 +234,27 @@ namespace CosmicKitchen
             lastDayDish = string.Empty;
         }
         [OptionalField] public int[] kitchenLevels;
+        [OptionalField] public bool autoServe;
+        [OptionalField] public int vacuumRank;
+        static readonly int[] VacuumPrices={10000,15000,30000,60000,120000};
+        public int VacuumLevel => Math.Max(0,Math.Min(5,vacuumRank));
+        public int VacuumCost => VacuumLevel==5 ? 0 : VacuumPrices[VacuumLevel];
+        public bool UpgradeVacuum()
+        {
+            if(VacuumLevel==5 || coins<VacuumCost) return false;
+            coins-=VacuumCost;
+            vacuumRank=VacuumLevel+1;
+            return true;
+        }
+        public const int AutoServeCost=10000;
+        public bool BuyAutoServe()
+        {
+            if(autoServe || coins<AutoServeCost) return false;
+            coins-=AutoServeCost;
+            autoServe=true;
+            return true;
+        }
+        public int FryBatchSize => StationLevel(0)>=5 ? 5 : StationLevel(0)>=3 ? 4 : 3;
         public static readonly string[] StationNames = { "切条台", "油炸锅", "饮料机", "打包台" };
         public static readonly int[] StationTiles = { 22, 25, 15, 26 };
         static readonly float[] BaseSeconds = { 1.8f, 6f, 1.2f, 2f };

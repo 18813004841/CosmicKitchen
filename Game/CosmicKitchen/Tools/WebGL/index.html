@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#100b30">
+<title>宇宙厨房</title>
+<style>
+*{box-sizing:border-box}body{background:#090620;margin:0;display:grid;place-items:center;height:100vh;height:100dvh;color:#fff7dc;font:600 16px system-ui,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none}
+main{position:relative;width:min(100vw,69vh);width:min(100vw,69dvh);height:100%;overflow:hidden;background:#100b30}
+canvas,section{width:100%;height:100%;position:absolute;inset:0;display:block;outline:none}
+section{background:#100b30 url(cover.webp?v=jinjin1) center top/auto 100% no-repeat;max-width:56.28vh;max-width:56.28dvh;margin:auto;display:flex;justify-content:flex-end;align-items:center;flex-direction:column;padding:0 5% max(4vh,env(safe-area-inset-bottom));text-align:center}
+h1{position:absolute;top:4.5%;margin:0;font:1000 min(11vw,6.4vh)/1.2 system-ui,sans-serif;letter-spacing:.07em;color:#ffefab;-webkit-text-stroke:.025em #ffae40;text-shadow:0 .06em #923c18,0 .12em #401449,0 .16em .3em #06032b}
+p{margin:.55em 0 0;line-height:1.35;font-size:clamp(12px,2vh,18px);letter-spacing:.06em;color:#fff3cf;text-shadow:0 2px 4px #002b2b}
+#rail{width:82%;height:clamp(13px,2.2vh,21px);background:#052e31;border:2px solid #ffdb8d;box-shadow:0 2px 0 #995020,0 5px 10px #001e2099;border-radius:20px;padding:2px}
+#fill{background:linear-gradient(#fff7ae,#ffca3a 45%,#ff9325);border-radius:12px;height:100%;width:1%;transition:width .2s}
+section:has(button:not([hidden])){background-image:linear-gradient(transparent 50%,#100b30 82%),url(cover.webp?v=jinjin1);background-size:100% 100%,auto 100%}
+button{padding:12px 34px;border-radius:26px;border:2px solid #fff5ad;background:#ffca59;color:#5e2b18;font:inherit;margin-top:12px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<canvas id="game" tabindex="0" aria-label="宇宙厨房游戏"></canvas>
+<section id="loading"><h1>宇宙厨房</h1><div id="rail"><div id="fill"></div></div><p id="status" role="status">正在准备厨房…</p><button hidden id="retry">重新加载</button></section>
+</main>
+<script src="game.loader.js"></script>
+<script src="play.js"></script>
+</body>
+</html>
+
+

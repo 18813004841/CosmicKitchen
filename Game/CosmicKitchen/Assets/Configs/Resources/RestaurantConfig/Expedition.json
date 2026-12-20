@@ -20,397 +20,54 @@
     30,
     50
   ],
-  "jobs": [
-    {
-      "name": "战士"
-    },
-    {
-      "name": "射手"
-    },
-    {
-      "name": "法师"
-    }
-  ],
-  "rigScales": [
-    {
-      "rig": "GuestLuma",
-      "bodyScale": 0.92
-    },
-    {
-      "rig": "GuestYan",
-      "bodyScale": 0.97
-    },
-    {
-      "rig": "GuestJinjin",
-      "bodyScale": 1.11
-    },
-    {
-      "rig": "GuestBobo",
-      "bodyScale": 0.98
-    },
-    {
-      "rig": "GuestAuntGu",
-      "bodyScale": 0.87
-    },
-    {
-      "rig": "AnglerChef",
-      "bodyScale": 1.13
-    },
-    {
-      "rig": "Orbit",
-      "bodyScale": 0.72
-    }
-  ],
   "units": [
     {
       "id": "Luma",
-      "card": "Stars/RecruitLuma",
-      "intro": "露玛用指尖的火星点亮餐桌，偶尔也会顺手烤香棉花糖。",
       "name": "露玛",
-      "role": 2,
-      "quality": 2,
-      "skin": 0,
-      "bodyScale": 1.1,
-      "cook": 90,
-      "serve": 135,
-      "boss": false,
-      "monster": false
+      "card": "Stars/RecruitLuma",
+      "quality": 2
     },
     {
       "id": "Yan",
-      "card": "Stars/RecruitYan",
-      "intro": "阿焰最爱听食材下锅的脆响。火候一到，整间厨房都亮了。",
       "name": "阿焰",
-      "role": 0,
-      "quality": 2,
-      "skin": 1,
-      "bodyScale": 1,
-      "cook": 135,
-      "serve": 85,
-      "boss": false,
-      "monster": false
+      "card": "Stars/RecruitYan",
+      "quality": 2
     },
     {
       "id": "Jinjin",
-      "card": "Stars/RecruitJinjin",
-      "intro": "金金练准头的秘诀，是隔着厨房把葱花撒进每一碗汤里。",
       "name": "金金",
-      "role": 1,
-      "quality": 1,
-      "skin": 2,
-      "bodyScale": 1.16,
-      "cook": 115,
-      "serve": 95,
-      "boss": false,
-      "monster": false
+      "card": "Stars/RecruitJinjin",
+      "quality": 1
     },
     {
       "id": "Bobo",
-      "card": "Stars/RecruitBobo",
-      "intro": "波波喜欢弹着走路，托盘里的布丁总跟着一起摇摆。",
       "name": "波波",
-      "role": 0,
-      "quality": 0,
-      "skin": 3,
-      "bodyScale": 0.8,
-      "cook": 80,
-      "serve": 110,
-      "boss": false,
-      "monster": false
+      "card": "Stars/RecruitBobo",
+      "quality": 0
     },
     {
       "id": "AuntGu",
-      "card": "Stars/RecruitAuntGu",
-      "intro": "顾姨的汤锅从不熄火，晚归的旅人总能喝上一碗热汤。",
       "name": "顾姨",
-      "role": 2,
-      "quality": 0,
-      "skin": 4,
-      "bodyScale": 1.04,
-      "cook": 85,
-      "serve": 105,
-      "boss": false,
-      "monster": false
-    },
-    {
-      "id": "Gate1",
-      "portrait": "Stars/Unit18",
-      "name": "玄岩兽首领",
-      "role": 0,
-      "quality": 1,
-      "skin": 5,
-      "bodyScale": 1.17,
-      "cook": 120,
-      "serve": 95,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate2",
-      "portrait": "Stars/Unit22",
-      "name": "荆棘蜂首领",
-      "role": 2,
-      "quality": 1,
-      "skin": 6,
-      "bodyScale": 1.04,
-      "cook": 95,
-      "serve": 120,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate3",
-      "portrait": "Stars/Unit19",
-      "name": "飞鳍鱼首领",
-      "role": 1,
-      "quality": 2,
-      "skin": 7,
-      "bodyScale": 1.1,
-      "cook": 105,
-      "serve": 130,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate4",
-      "portrait": "Stars/Unit15",
-      "name": "铁壳蟹首领",
-      "role": 0,
-      "quality": 2,
-      "skin": 8,
-      "bodyScale": 1.18,
-      "cook": 130,
-      "serve": 105,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate5",
-      "portrait": "Stars/Unit20",
-      "name": "泡泡巫首领",
-      "role": 2,
-      "quality": 2,
-      "skin": 9,
-      "bodyScale": 1.12,
-      "cook": 105,
-      "serve": 130,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate6",
-      "portrait": "Stars/Unit21",
-      "name": "冰盔兽首领",
-      "role": 1,
-      "quality": 2,
-      "skin": 10,
-      "bodyScale": 1.21,
-      "cook": 115,
-      "serve": 140,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate7",
-      "portrait": "Stars/Unit18",
-      "name": "玄岩兽首领",
-      "role": 0,
-      "quality": 3,
-      "skin": 11,
-      "bodyScale": 1.26,
-      "cook": 140,
-      "serve": 115,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate8",
-      "portrait": "Stars/Unit17",
-      "name": "星雾灵首领",
-      "role": 2,
-      "quality": 3,
-      "skin": 12,
-      "bodyScale": 1.15,
-      "cook": 115,
-      "serve": 140,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate9",
-      "portrait": "Stars/Unit16",
-      "name": "蓝莓炮手首领",
-      "role": 1,
-      "quality": 3,
-      "skin": 13,
-      "bodyScale": 1.08,
-      "cook": 125,
-      "serve": 150,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Gate10",
-      "portrait": "Stars/Unit23",
-      "name": "小星云首领",
-      "role": 0,
-      "quality": 4,
-      "skin": 14,
-      "bodyScale": 1.2,
-      "cook": 150,
-      "serve": 125,
-      "boss": true,
-      "monster": true
-    },
-    {
-      "id": "Crab",
-      "name": "铁壳蟹",
-      "role": 0,
-      "quality": 0,
-      "skin": 15,
-      "bodyScale": 0.94,
-      "cook": 110,
-      "serve": 85,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Berry",
-      "name": "蓝莓炮手",
-      "role": 1,
-      "quality": 0,
-      "skin": 16,
-      "bodyScale": 0.74,
-      "cook": 85,
-      "serve": 110,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Mist",
-      "name": "星雾灵",
-      "role": 2,
-      "quality": 0,
-      "skin": 17,
-      "bodyScale": 0.86,
-      "cook": 85,
-      "serve": 110,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Rock",
-      "name": "玄岩兽",
-      "role": 0,
-      "quality": 0,
-      "skin": 18,
-      "bodyScale": 1.02,
-      "cook": 110,
-      "serve": 85,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Fin",
-      "name": "飞鳍鱼",
-      "role": 1,
-      "quality": 0,
-      "skin": 19,
-      "bodyScale": 0.83,
-      "cook": 85,
-      "serve": 110,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Bubble",
-      "name": "泡泡巫",
-      "role": 2,
-      "quality": 0,
-      "skin": 20,
-      "bodyScale": 0.91,
-      "cook": 85,
-      "serve": 110,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Ice",
-      "name": "冰盔兽",
-      "role": 0,
-      "quality": 0,
-      "skin": 21,
-      "bodyScale": 1.06,
-      "cook": 110,
-      "serve": 85,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Bee",
-      "name": "荆棘蜂",
-      "role": 1,
-      "quality": 0,
-      "skin": 22,
-      "bodyScale": 0.68,
-      "cook": 85,
-      "serve": 110,
-      "boss": false,
-      "monster": true
-    },
-    {
-      "id": "Nebula",
-      "name": "小星云",
-      "role": 2,
-      "quality": 0,
-      "skin": 23,
-      "bodyScale": 0.78,
-      "cook": 85,
-      "serve": 110,
-      "boss": false,
-      "monster": true
+      "card": "Stars/RecruitAuntGu",
+      "quality": 0
     },
     {
       "id": "Motuan",
-      "intro": "墨团喜欢用墨汁画画，每天的推荐菜单都出自它的手笔。",
       "name": "墨团",
-      "role": 2,
-      "quality": 0,
-      "skin": 24,
-      "bodyScale": 0.93,
-      "cook": 90,
-      "serve": 110,
-      "boss": false,
-      "monster": false,
-      "card": "Stars/RecruitMotuan"
+      "card": "Stars/RecruitMotuan",
+      "quality": 0
     },
     {
       "id": "Rongqiu",
-      "intro": "绒球蹦起来刚好够到柜顶，最拿手的是帮大家取果酱。",
       "name": "绒球",
-      "role": 0,
-      "quality": 1,
-      "skin": 25,
-      "bodyScale": 0.86,
-      "cook": 95,
-      "serve": 120,
-      "boss": false,
-      "monster": false,
-      "card": "Stars/RecruitRongqiu"
+      "card": "Stars/RecruitRongqiu",
+      "quality": 1
     },
     {
       "id": "Taoyu",
-      "intro": "桃羽每送完一桌餐，都会留下一根羽毛当作纪念。",
       "name": "桃羽",
-      "role": 1,
-      "quality": 0,
-      "skin": 26,
-      "bodyScale": 1.22,
-      "cook": 85,
-      "serve": 115,
-      "boss": false,
-      "monster": false,
-      "card": "Stars/RecruitTaoyu"
+      "card": "Stars/RecruitTaoyu",
+      "quality": 0
     }
   ]
 }

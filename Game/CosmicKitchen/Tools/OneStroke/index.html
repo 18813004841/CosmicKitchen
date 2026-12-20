@@ -32,7 +32,7 @@
   <div class="room" aria-hidden="true"></div>
   <header>
     <div id="calendar" class="meter"><i class="guests sun"></i><span></span></div>
-    <div id="clockBox" class="meter"><i class="assistants watch"></i><b id="time">03:00</b></div>
+    <div id="clockBox" class="meter"><i class="assistants watch"></i><b id="time">02:30</b></div>
     <div id="wallet" class="meter"><i class="sprite coin"></i><b></b></div>
     <button id="pause" aria-label="暂停营业"><i></i><i></i></button>
   </header>
@@ -40,6 +40,8 @@
     <div id="royal" hidden><i></i><strong>贵 族 光 临</strong><small>金币 ×2　·　其他顾客耐心冻结</small></div>
     <div id="line" aria-label="等候顾客"></div>
     <button id="thief" class="equipment" hidden aria-label="赶走小偷"></button>
+    <canvas id="vacuumTrail" width="720" height="100" aria-hidden="true" hidden></canvas>
+    <div id="vacuum" class="coinVacuum" hidden aria-hidden="true"></div>
     <div id="cash" hidden aria-label="横扫台面金币收款"></div>
     <section class="station">
       <section id="recipe" aria-labelledby="orderTitle">
@@ -66,6 +68,7 @@
         <i class="stud"></i><i class="stud"></i><i class="stud"></i><i class="stud"></i>
       </div>
     </section>
+    <div id="guide" role="status" hidden></div>
     <section id="counter" hidden aria-label="出餐台">
         <div id="pourZoom" class="equipment" aria-hidden="true" hidden><i></i><b></b></div>
       <button data-task="pack" class="equipment" aria-label="长按打包"><div class="packing"></div></button>
@@ -73,6 +76,7 @@
       <button id="tray" class="equipment" aria-label="送出薯条"></button>
       <button id="fryer" class="equipment" aria-label="取出薯条"><i class="equipment"></i></button>
       <button id="potato" class="equipment" aria-label="长按切土豆"><i id="flying" class="equipment" hidden></i><i id="slash" class="equipment" hidden></i></button>
+      <div id="potatoShower" aria-hidden="true" hidden></div>
     </section>
     <div id="powers"></div>
   </section>
@@ -83,7 +87,7 @@
 
     <div id="onDuty" aria-hidden="true"></div>
     <nav aria-label="夜间管理">
-      <button id="start" aria-label="开门营业"><i class="glint"></i></button>
+      <button id="start" aria-label="开门营业"><i class="glint"></i><i class="tutorialHand" aria-hidden="true"></i></button>
       <button id="stations" aria-label="厨房设备"></button>
       <button id="menu" aria-label="菜单"></button>
       <button id="staff" aria-label="排班 · 上阵助手"></button>

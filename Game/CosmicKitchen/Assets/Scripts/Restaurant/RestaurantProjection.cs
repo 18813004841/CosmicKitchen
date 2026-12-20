@@ -14,7 +14,6 @@ namespace CosmicKitchen
         RestaurantPanel ui;
         Sprite round,white;
         Texture2D mask, orderDivider;
-        readonly Dictionary<string,Sprite> dishes=new Dictionary<string,Sprite>();
         float viewportHeight;
         float BottomInset { get; set; }
 
@@ -22,6 +21,7 @@ namespace CosmicKitchen
         {
             mainCamera.backgroundColor=Ink;
             SetupShapes();
+            groundFloor.Setup(Texture("Suite0DayKitchen"), Texture("CabinStools"));
             InitSky();
             ui=servicePanel;
         }
@@ -46,9 +46,7 @@ namespace CosmicKitchen
         void OnDestroy()
         {
             StopFeedback();
-            foreach(var s in dishes.Values)Destroy(s);
-            ReleaseCrewFrames();
-            foreach(var set in roomArt.Values)foreach(var sprite in set)Destroy(sprite);
+            if(recruitRoom) Destroy(recruitRoom);
             if(skyMaterial)Destroy(skyMaterial);
             if(skyMesh)Destroy(skyMesh);
             if(sky)Destroy(sky.gameObject);
@@ -63,16 +61,6 @@ namespace CosmicKitchen
             if(!art.TryGetValue(name,out var tex))art[name]=tex=Resources.Load<Texture2D>(name);
             return tex;
         }
-        Sprite DishSprite(string name)
-        {
-            if(name==null)return null;
-            if(!dishes.TryGetValue(name,out var sprite))
-            {
-            var tex=Texture(name);
-            dishes[name]=sprite=Sprite.Create(tex,new Rect(0,0,tex.width,tex.height),Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
-            }
-            return sprite;
-        }
         void Box(float x,float y,float w,float h,Color c,float radius=0)
         {
             if(w>0&&h>0)ui.Box(x,y,w,h,c,radius,round);
@@ -82,7 +70,8 @@ namespace CosmicKitchen
         bool Holding(float x,float y,float w,float h)=>pressed&&!dragged&&new Rect(x,y,w,h).Contains(down);
         void HitBox(float x,float y,float w,float h,Action action)
         {
-            ui.Hit(x,y,w,h,()=>{if(!dragged){Sound(0);action();}});
+            if (Unlocking) return;
+            ui.Hit(x,y,w,h,()=>{if(!dragged && !Unlocking){Sound(0);action();}});
         }
         void Image(string name,float x,float y,float w,float h,bool shadow=false)
         {
@@ -96,7 +85,7 @@ namespace CosmicKitchen
 
         void LateUpdate()
         {
-            if(characterGallery||paused||scale<=0||game==null)return;
+            if(paused||scale<=0||game==null)return;
             // World y=0 is the safe top. Clear and draw the pixels above it too.
             float worldHeight=height+BottomInset;
             mainCamera.pixelRect=new Rect(left,0,720*scale,viewportHeight);
@@ -106,14 +95,12 @@ namespace CosmicKitchen
             safeRoot.localScale=new Vector3(scale,scale,1);
             safeRoot.sizeDelta=new Vector2(720,height);
             float fullHeight=worldHeight+BarLayout.FooterHeight;
-            groundFloor.SetStyle(game.floorStyles[0],this);
             groundFloor.Layout(fullHeight,-topInset);
-            DrawDetailRoom(fullHeight,-topInset);
-            RoomAmbience();
+            DetailSky(new RoomFrame(fullHeight,-topInset));
             if(lobbyObjects.activeSelf!=(service==null))lobbyObjects.SetActive(service==null);
             if(service==null) PlaceLobbyProps();
-            FinishStarStaff();
             DrawDayGame();
+            if (Unlocking && !servicePaused) DrawUnlock();
             if(saveError)Text(0,0,720,40,"存档失败，请检查可用空间",22,Pink);
             ui.Finish();
         }

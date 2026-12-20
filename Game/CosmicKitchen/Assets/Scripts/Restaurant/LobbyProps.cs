@@ -23,6 +23,85 @@ namespace CosmicKitchen
         readonly Dictionary<string, Sprite> lobbyPortraits = new Dictionary<string, Sprite>();
         readonly List<Sprite> lobbySprites = new List<Sprite>();
 
+        FeatureUnlock unlocking;
+        float unlockTime;
+        bool Unlocking => unlocking != FeatureUnlock.None;
+        int UnlockCount => unlocking == FeatureUnlock.Fries || unlocking == FeatureUnlock.Crew ? 3 : 1;
+        float UnlockDuration => 1.22f + (UnlockCount - 1) * .1f;
+        readonly Rect[] unlockTargets = new Rect[3];
+        readonly int[] unlockTiles = new int[3];
+        readonly Texture2D[] unlockArt = new Texture2D[3];
+
+        void StartUnlock(FeatureUnlock feature)
+        {
+            if (feature == FeatureUnlock.None) return;
+            unlocking = feature;
+            unlockTime = 0;
+            pressed = dragged = false;
+            finger = -1;
+            Sound(2);
+        }
+
+        int UnlockSlot(LobbyProp prop)
+        {
+            if (unlocking == FeatureUnlock.Menu && prop == menuBoard) return 0;
+            if (unlocking == FeatureUnlock.Equipment && prop == stations) return 0;
+            if (unlocking == FeatureUnlock.Crew)
+                return prop == recruitmentNotice ? 0 : prop == schedule ? 1 : prop == dormSign ? 2 : -1;
+            return -1;
+        }
+
+        void DrawUnlock()
+        {
+            if (service == null)
+            {
+                foreach (var prop in lobbyProps)
+                {
+                    int slot = UnlockSlot(prop);
+                    if (slot < 0) continue;
+                    unlockTargets[slot] = prop.artwork;
+                    unlockArt[slot] = prop.art.sprite.texture;
+                }
+            }
+            string title = unlocking switch
+            {
+                FeatureUnlock.Fries => "薯条制作",
+                FeatureUnlock.Drinks => "饮料机",
+                FeatureUnlock.Menu => "菜单",
+                FeatureUnlock.Crew => "招募、排班与宿舍",
+                _ => "厨房设备"
+            };
+            float mid = height * .5f;
+            float veil = Mathf.Clamp01(unlockTime / .15f) * (1 - Mathf.SmoothStep(0,1,(unlockTime-.48f)/.55f));
+            Box(0,0,720,height,Tint(.02f,.06f,.16f,.42f*veil));
+            if (unlockTime < .62f)
+            {
+                Badge(152,mid-185,416,58,deepSea);
+                Text(152,mid-187,416,58,"已解锁  " + title,28,butter);
+            }
+            for (int i=0; i<UnlockCount; i++)
+            {
+                float t = unlockTime - i*.1f;
+                if (t <= 0) continue;
+                var target = unlockTargets[i];
+                float lane = i - (UnlockCount-1)*.5f;
+                float pop = Mathf.SmoothStep(0,1,t/.24f);
+                float fly = Mathf.SmoothStep(0,1,(t-.48f)/.54f);
+                float settle = Mathf.Clamp01((t-1.02f)/.2f);
+                float initial = (UnlockCount==1 ? 228 : 156) / Mathf.Max(target.width,target.height);
+                float size = Mathf.Lerp(initial*pop,1,fly) * (1 + .1f*Mathf.Sin(settle*Mathf.PI));
+                var center = Vector2.Lerp(new Vector2(360+lane*170*pop,mid),target.center,fly);
+                center.y -= 62*Mathf.Sin(fly*Mathf.PI);
+                float w=target.width*size, h=target.height*size;
+                float x=center.x-w/2, y=center.y-h/2;
+                if (service == null) ui.Picture(unlockArt[i],new Rect(0,0,1,1),x,y,w,h,false);
+                else Equipment(unlockTiles[i],x,y,w,h);
+                float sparkle = Mathf.Sin(pop*Mathf.PI) + Mathf.Sin(settle*Mathf.PI);
+                Glint(x+w*.9f,y-12,48*sparkle);
+                Glint(x+w*.08f,y+h*.7f,34*sparkle);
+            }
+        }
+
         void InitLobbyProps()
         {
             lobbyObjects = new GameObject("RestaurantEntrances");
@@ -83,7 +162,7 @@ namespace CosmicKitchen
             schedule = Prop("DinerSchedule",103,170,541,113,163, () => nightPage = NightPage.Crew);
             openSign = Prop("DinerOpen",118,288,977,354,173, BeginService);
             openSign.shadow.color = Tint(1,.78f,.18f,.54f);
-            till = Prop("DinerLedger",120,696,765,212,212, () => nightPage = NightPage.Report);
+            till = Prop("DinerLedger",120,696,753,212,212, () => nightPage = NightPage.Report);
             stations=Prop("DinerStations",120,317,515,278,202,()=>nightPage=NightPage.Stations);
             lobbyProps = new[] { stations, menuBoard, recruitmentNotice, dormSign, schedule, openSign, till };
         }
@@ -103,7 +182,7 @@ namespace CosmicKitchen
             for(int i=0;i<lobbyStaff.Length;i++)
             {
                 var actor = lobbyStaff[i];
-                var hero = dayTeam[i];
+                var hero = Tutorial.Crew ? dayTeam[i] : null;
                 actor.sprite = hero!=null && lobbyPortraits.TryGetValue(hero.id,out var portrait) ? portrait : null;
                 actor.enabled = actor.sprite!=null;
                 if(!actor.enabled) continue;
@@ -114,6 +193,11 @@ namespace CosmicKitchen
             }
             foreach(var prop in lobbyProps)
             {
+                bool unlocked = prop == menuBoard ? Tutorial.Menu : prop == stations ? Tutorial.Equipment :
+                    prop == dormSign || prop == recruitmentNotice || prop == schedule ? Tutorial.Crew : true;
+                bool flying = UnlockSlot(prop) >= 0;
+                prop.art.enabled = prop.shadow.enabled = unlocked && !flying;
+                if (!unlocked) continue;
                 var r = prop.source;
                 var target = new Rect(r.x*sx,roomTop+r.y*sy,r.width*sx,r.height*sy);
                 if(prop==stations || prop==till)
@@ -127,7 +211,7 @@ namespace CosmicKitchen
                 prop.bounds = target;
                 if(prop==dormSign) prop.bounds.height = 313*sy;
                 var hit = prop.bounds;
-                bool active = nightPage==NightPage.Lobby;
+                bool active = nightPage==NightPage.Lobby && !Unlocking;
                 if(active) HitBox(hit.x,hit.y,hit.width,hit.height,prop.activate);
                 bool held = active && Holding(hit.x,hit.y,hit.width,hit.height);
                 float rate = held ? 34 : 21;

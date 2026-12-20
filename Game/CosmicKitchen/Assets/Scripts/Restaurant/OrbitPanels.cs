@@ -4,8 +4,7 @@ namespace CosmicKitchen
 {
     public sealed partial class RestaurantMainScene
     {
-        static readonly Color CardFace=Hex(0xfffdf5), Slate=Hex(0x465372),
-            Sea=Hex(0x096758), Berry=Hex(0xb03951), Line=Hex(0xe7d2ae);
+        static readonly Color Slate=Hex(0x465372), Sea=Hex(0x096758);
         int crewPage;
         RecruitResult[] draws;
         int drawIndex;
@@ -16,7 +15,7 @@ namespace CosmicKitchen
             DayCardCaption(unit,grade,x,top,w,h);
         }
         float drawTime;
-        const float TurnEdge=.26f, DrawReady=.62f;
+        const float DrawReady=.77f, TurnEdge=DrawReady*.57f;
         const string RecruitArt="Stars/Recruit";
         static readonly Color[] RecruitColors={Hex(0xc5e6ff),Hex(0x69ffdf),Hex(0xe1beff),Hex(0xffdb73),Hex(0xffc3f5)};
         bool DrawSummary=>drawIndex==draws.Length;
@@ -25,7 +24,7 @@ namespace CosmicKitchen
             drawTime=0;
             drawIndex=index;
             if(draws.Length>1)
-                while(!DrawSummary && !draws[drawIndex].Spotlight)drawIndex++;
+                while(!DrawSummary && draws[drawIndex].points>0)drawIndex++;
         }
         int DrawGrade=>draws[drawIndex].grade;
         void AdvanceRecruit(float dt)
@@ -49,118 +48,99 @@ namespace CosmicKitchen
         {
             if(size>2)Image(RecruitArt+"Spark",x,y,size,size);
         }
-        void RecruitBurst(int quality,float cy,float age)
+        RenderTexture recruitRoom;
+        bool refreshRecruitRoom;
+        void DrawRecruitRoom()
         {
-            if(age<0)return;
-            float p=Mathf.Min(1,age/.65f),travel=p*(2-p);
-            float pulse=(float)System.Math.Sin(age*2.6);
-            float halo=780+quality*78+30*pulse+250*(1-p);
-            RecruitOpacity(quality==4?.34f:.21f+quality*.08f+.44f*(1-p));
-            Image(RecruitArt+"Halo",360,cy-halo/2,halo,halo);
-            if(quality==4){
-                float ring=744+15*pulse;
-                RecruitOpacity(.82f);
-                Image(RecruitArt+"Prism",360,cy-ring/2,ring,ring);
-                if(p<1 && !economyMode){
-                    float shock=270+1230*travel;
-                    RecruitOpacity(1-p);
-                    Image(RecruitArt+"Prism",360,cy-shock/2,shock,shock);
-                }
-            }
-            RecruitOpacity(1);
-            int count=(economyMode?6:12)+quality*(economyMode?2:5);
-            for(int i=0;i<count;i++)
+            // Capture the world camera only. The screen-space UI must stay sharp.
+            float full=height+topInset+BottomInset;
+            int rows=Mathf.RoundToInt(full/8);
+            if(recruitRoom && recruitRoom.height!=rows) { Destroy(recruitRoom); recruitRoom=null; }
+            if(!recruitRoom)
+                recruitRoom=new RenderTexture(90,rows,16){filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+            if(refreshRecruitRoom || !recruitRoom.IsCreated())
             {
-                double angle=i*2.39996+age*.09;
-                float radius=110+travel*(154+i*47%143);
-                float x=360+radius*(float)System.Math.Cos(angle);
-                float y=cy+radius*1.23f*(float)System.Math.Sin(angle);
-                float blink=.5f+.5f*(float)System.Math.Sin(i*4+age*4);
-                Glint(x,y,(1-p)*(42+quality*9)+(10+i%4*7)*blink);
-            }
-        }
-        void RecruitFace(float cy,float scale,float turn,float age)
-        {
-            var unit=lastDraw.spec;
-            int q=DrawGrade;
-            Color accent=RecruitColors[q];
-            float top=cy-300*scale,w=420*scale*turn;
-            if(!string.IsNullOrEmpty(unit.card)){
-                IllustratedCard(unit,360-w/2,top,w,600*scale,lastDraw,q);
-            }else{
-                Region(RecruitArt+q,360-w/2,top,w,600*scale,0,0,1,1);
-                // Square portraits share the frame's horizontal foreshortening.
-                float size=(unit.skin<5?357:310)*scale;
-                float bob=q<2?0:4*(float)System.Math.Sin(age*3);
-                Region(Portrait(unit),360-size*turn/2,cy-42*scale-size/2+bob,size*turn,size,0,0,1,1);
-                float alpha=RevealEase((age-.11f)/.14f);
-                if(alpha>0)
+                var previous=mainCamera.targetTexture;
+                var active=RenderTexture.active;
+                try
                 {
-                    RecruitOpacity(alpha);
-                    Text(200,top+11*scale,320,54,game.rules.qualityNames[q],32,accent);
-                    Text(180,top+456*scale,360,62,unit.name,39,Cream);
-                    Text(180,top+528*scale,360,42,game.rules.jobs[unit.role].name,23,accent);
-                    RecruitOpacity(1);
+                    mainCamera.targetTexture=recruitRoom;
+                    mainCamera.Render();
+                    refreshRecruitRoom=false;
+                }
+                finally
+                {
+                    mainCamera.targetTexture=previous;
+                    RenderTexture.active=active;
                 }
             }
-            if(q<2)return;
-            // Two light points chase each other around the foil trim.
-            float phase=(age*650)%2040;
-            for(int i=0;i<2;i++)
-            {
-                float d=(phase+i*1020)%2040;
-                float x=d<420?d:d<1020?420:d<1440?1440-d:0;
-                float y=d<420?0:d<1020?d-420:d<1440?600:2040-d;
-                Glint(360+(x-210)*scale*turn,top+y*scale,46+q*9);
-            }
+            var fullUV=new Rect(0,0,1,1);
+            ui.Picture(recruitRoom,fullUV,0,-topInset,720,full,clipToSafeArea:false);
+            ui.cardOpacity=QualitySettings.activeColorSpace==ColorSpace.Linear?.86f:.69f;
+            ui.Picture(Texture2D.whiteTexture,fullUV,-left/scale,-topInset,Screen.width/scale,full,
+                clipToSafeArea:false,tint:Hex(0x08232e));
+            ui.cardOpacity=1;
         }
-        void RevealArt(string status=null)
-        {
-            int points=draws[drawIndex].points;
-            float t=drawTime,mid=height*.5f,age=t-TurnEdge;
-            int q=DrawGrade;
-            float rise=RevealEase(t/.24f);
-            float turn=Mathf.Max(.012f,(float)System.Math.Abs(System.Math.Sin(Mathf.Clamp(age/.20f,-1,1)*System.Math.PI*.5)));
-            float kick=RevealEase(age/.18f)*(1-RevealEase((age-.18f)/.18f));
-            float scale=.32f+.68f*rise+.055f*kick;
-            float cy=mid-46-103*(1-rise)-10*kick;
-            Region(RecruitArt+"Sky",0,0,720,height,0,0,1,1);
-            RecruitBurst(q,cy,age);
-            if(age<0)Region(RecruitArt+"Back",360-210*scale*turn,cy-300*scale,420*scale*turn,600*scale,0,0,1,1);
-            else RecruitFace(cy,scale,turn,age);
 
-            float flash=1-Mathf.Min(1,System.Math.Abs(age-.035f)/.16f);
-            if(flash>0)
+        void RevealArt(string status=null,string progress=null)
+        {
+            DrawRecruitRoom();
+            var result=draws[drawIndex];
+            float t=drawTime/DrawReady, mid=height*.5f;
+            float lift=RevealEase(t/.22f), settle=RevealEase((t-.22f)/.12f);
+            float kick=RevealEase((t-.43f)/.34f)-RevealEase((t-.77f)/.23f);
+            float cy=mid-40+180*(1-lift)-12*(1-settle);
+            float w=Mathf.Min(446,height*.43f)*(.56f+.43f*lift-.025f*settle+.09f*kick+.035f*RevealEase((t-.77f)/.23f));
+            float h=w/.71f, tilt=9-11*lift+2*settle;
+            bool front=drawTime>=TurnEdge;
+            float turn=Mathf.Clamp01((t-.43f)/.14f), open=Mathf.Clamp01((t-.57f)/.22f);
+            float yaw=front ? -90+94*(1-(1-open)*(1-open))-4*RevealEase((t-.79f)/.21f) : 90*turn*turn;
+            var uv=new Rect(0,0,1,1);
+            var whiteTex=Texture2D.whiteTexture;
+            ui.CardLayer(whiteTex,uv,360,cy+10,w,h,yaw,tilt,Tint(0,0,0,.29f));
+            if(Mathf.Abs(yaw)>86) Box(357,cy-h/2,6,h,Gold,3);
+            var unit=result.hero.spec;
+            if(!front)
+                ui.CardLayer(Texture(RecruitArt+"Back"),uv,360,cy,w,h,yaw,tilt,Color.white);
+            else
             {
-                RecruitOpacity(flash*flash);
-                Region(RecruitArt+"Spark",0,cy-410,720,820,0,0,1,1);
-                RecruitOpacity(1);
-            }
-            float title=RevealEase((age-.12f)/.20f);
-            if(title>0)
-            {
+                ui.CardLayer(whiteTex,uv,360,cy,w,h,yaw,0,Hex(0xffedac));
+                ui.CardLayer(whiteTex,uv,360,cy,w-5,h-5,yaw,0,Hex(0xf7b341));
+                ui.CardLayer(Texture(unit.card),new Rect(.155f,.205f,.69f,.69f),
+                    360,cy,w-22,h-22,yaw,0,Color.white);
+                if(t>.67f && t<1.12f)
+                    ui.CardLayer(whiteTex,uv,360,cy,w-22,h-22,yaw,0,Tint(1,1,1,.38f),(t-.67f)*3);
+                float title=RevealEase((t-.57f)/.24f);
+                float y=mid-Mathf.Min(progress==null?478:506,height*.47f)+14*(1-title);
+                string caption=result.points>0?"英雄碎片 +"+result.points:"新伙伴加入！";
+                int size=Mathf.RoundToInt(55+5*title);
                 RecruitOpacity(title);
-                Text(0,mid-458+20*(1-title),720,80,points>0?"英雄碎片 +"+points:"新英雄加入！",42,RecruitColors[q]);
-                Glint(163,mid-418,45);Glint(557,mid-418,45);
-                Text(0,mid+269,720,52,status??(points>0?"已转为该英雄专属碎片":"已加入英雄库"),24,Cream);
+                for(int i=0;i<8;i++)
+                {
+                    float a=i*Mathf.PI/4;
+                    Text(5*Mathf.Cos(a),y+4+5*Mathf.Sin(a),720,79,caption,size,Hex(0x673212));
+                }
+                Text(0,y,720,79,caption,size,Hex(0xffedac));
+                if(progress!=null) Text(0,y+78,720,36,progress,29,Hex(0xffe491));
+                RecruitOpacity(RevealEase((t-.70f)/.11f));
+                float badgeY=cy+h/2-85;
+                Box(229,badgeY+5,262,72,coffee,36);
+                Box(229,badgeY,262,72,Gold,36);
+                Box(234,badgeY+5,252,62,Hex(0x18553e),31);
+                Text(230,badgeY,260,70,unit.name,40,Cream);
+                if(status!=null) Text(0,mid+278,720,40,status,24,Cream);
                 RecruitOpacity(1);
+                for(int i=0;i<3;i++)
+                {
+                    float p=Mathf.Clamp01((drawTime-.49f-.03f*i)/.38f);
+                    Glint(360+(i==1?1:-1)*(w/2+34),cy+h*(i==2?.32f:i==1?-.34f:-.47f)-20*p,
+                        (i==2?39:62)*Mathf.Sin(p*Mathf.PI));
+                }
             }
         }
         void HeroCard(UnitSpec unit,float x,float top,float w,Employee employee)
         {
-            float height=w*600/420;
-            if(!string.IsNullOrEmpty(unit.card)){
-                IllustratedCard(unit,x,top,w,height,employee);
-                return;
-            }
-            int q=unit.quality;
-            Region(RecruitArt+q,x,top,w,height,0,0,1,1);
-            float size=w*(unit.skin<5?.85f:.74f);
-            Region(Portrait(unit),x+(w-size)/2,top+height*.43f-size/2,size,size,0,0,1,1);
-            int font=(int)(w*.095f);
-            Text(x,top+height*.018f,w,height*.09f,game.rules.qualityNames[q],font,RecruitColors[q]);
-            Text(x,top+height*.755f,w,height*.11f,unit.name,font+3,Cream);
-            Text(x,top+height*.874f,w,height*.075f,game.rules.jobs[unit.role].name,font-1,RecruitColors[q]);
+            IllustratedCard(unit,x,top,w,w*600/420,employee);
         }
         readonly System.Collections.Generic.List<Employee> dormResidents=new System.Collections.Generic.List<Employee>();
         System.Collections.Generic.List<Employee> Residents()
@@ -168,7 +148,6 @@ namespace CosmicKitchen
             // Keep the catalogue order, but only recruited employees occupy a slot.
             dormResidents.Clear();
             foreach(var unit in game.rules.units){
-                if(unit.monster)continue;
                 foreach(var hero in game.roster)
                     if(hero?.spec!=null && hero.id==unit.id) { dormResidents.Add(hero); break; }
             }

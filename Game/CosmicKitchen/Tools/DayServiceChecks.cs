@@ -27,10 +27,71 @@ static class DayServiceChecks
         return service;
     }
 
+    static void TestStations(Diner source)
+    {
+        var game=NewGame(source);
+        game.BindDayCrew();
+        game.coins=9999;
+        Check(!game.BuyAutoServe() && game.coins==9999,"insufficient auto serve funds");
+        game.kitchenLevels=new[]{2,3,3,3};
+        Check(game.FryBatchSize==3,"base yield");
+        game.kitchenLevels[0]=3;
+        Check(game.FryBatchSize==4,"extra portion");
+        game.kitchenLevels[0]=5;
+        var manual=Simulation(game,1,0,0,0,new Random(246));
+        Check(manual.StartPour() && !manual.StartPour() && manual.StartFrying(),"start prep");
+        manual.CancelHold();
+        manual.Tick(manual.ReadyTime+2);
+        Check(manual.Fries==5 && manual.Filled && !manual.DrinkServed,"full tray and tap pour without delivery");
+        Check(manual.StartFrying(),"second batch");
+        manual.Tick(manual.ReadyTime+1);
+        Check(manual.FryerPortions==5 && manual.ServeFries(),"full tray keeps batch");
+        manual.Tick(.1f);
+        Check(manual.Fries==5 && manual.FryerPortions==4,"one space refilled");
+        game.coins=20000;
+        Check(game.BuyAutoServe() && !game.BuyAutoServe() && game.coins==10000,"one-time purchase");
+        game=Reload(game);
+        Check(game.autoServe && game.FryBatchSize==5,"station save");
+        Check(game.VacuumLevel==0 && game.UpgradeVacuum() && game.coins==0,"buy vacuum");
+        Check(!game.UpgradeVacuum(),"no free upgrade");
+        game=Reload(game);
+        Check(game.VacuumLevel==1,"vacuum save");
+        var s=Simulation(game,1,0,0,0,new Random(246));
+        s.StartFrying();
+        s.StartPour();
+        s.Tick(3);
+        var first=s.queue[0];
+        Check(first.gotDrink && !s.Filled && !first.gotFries,"deliver prefilled drink");
+        for(int i=0;i<first.orders.Length;i++) Check(s.Submit(first.id,s.Hint(i),i),"complete dish");
+        Check(!s.Packing && !s.Hold(DayService.Pack,3),"wait for fries");
+        s.Tick(s.ReadyTime-3+.2f);
+        Check(s.Fries==1 && !first.gotFries && !s.Packing,"wait for tray animation");
+        s.Tick(.3f);
+        Check(first.gotFries && s.Packing && s.served==0,"only pack complete ticket");
+        s.CancelHold();
+        s.Tick(1.6f);
+        Check(s.served==1 && s.PendingCash>0 && s.earned==0,"auto pack leaves loose payment");
+        Check(s.MoveVacuum(.1f,i=>-1,i=>0)<0 && s.VacuumX>65,"patrol waits for landing");
+        int total=s.PendingCash;
+        s.MoveVacuum(1,i=>420,i=>0);
+        Check(Near(s.VacuumX,65+55f/15+80),"level one chase speed");
+        int coin=s.MoveVacuum(3.5f,i=>420,i=>-12);
+        Check(coin>=0 && s.PickCoin(coin) && !s.PickCoin(coin),"collect once");
+        Check(s.MoveVacuum(.1f,i=>420,i=>0)<0,"suction delay");
+        while(s.Collecting) Check(s.PickCoin(s.MoveVacuum(2,i=>420,i=>0)),"vacuum remainder");
+        Check(game.coins==total && s.earned==total,"all loose cash accounted for");
+        s.Close();
+        Check(s.MoveVacuum(2,i=>420,i=>0)<0,"no pickup after close");
+        game.coins=500000;
+        for(int n=2;n<=5;n++) Check(game.UpgradeVacuum() && game.VacuumLevel==n,"upgrade vacuum");
+        Check(!game.UpgradeVacuum(),"vacuum max");
+        Check(Near(s.PickupDelay,.63f),"max vacuum pickup delay");
+    }
+
     static void TestCounter(Diner source)
     {
         var game = NewGame(source);
-        var s = new DayService(game,12,0,0,0,new Random(246));
+        var s = Simulation(game,12,0,0,0,new Random(246));
         s.Tick(17);
         var first = s.queue[0];
         for(int i=0;i<first.orders.Length;i++) Check(s.Submit(first.id,s.Hint(i),i),"prepare ticket");
@@ -76,7 +137,7 @@ static class DayServiceChecks
 
     static void TestVisitors(Diner source)
     {
-        var s = new DayService(NewGame(source),1,0,0,0,new Random(246));
+        var s = Simulation(NewGame(source),1,0,0,0,new Random(246));
         Check(s.Hold(DayService.Pour,1.2f) && s.Filled,"prepare before arrival");
         s.Tick(3);
         var front = s.queue[0];
@@ -99,7 +160,7 @@ static class DayServiceChecks
     static void TestSpecialOrders(Diner source)
     {
         var diner = new Diner { dishes = source.dishes, foods = source.foods };
-        DayService Start(int day, int seed) => WithCashier(new DayService(diner, day, 0, 0, 0, new Random(seed)));
+        DayService Start(int day, int seed) => WithCashier(Simulation(diner, day, 0, 0, 0, new Random(seed)));
         var s = Start(5, 18);
         s.Tick(17);
         var front = s.queue[0];
@@ -135,8 +196,106 @@ static class DayServiceChecks
         throw new Exception("Missing linked pair");
     }
 
+    // Balance and equipment simulations exercise the full kitchen independently of unlocks.
+    static DayService Simulation(Diner game, int day, DaySkill[] skills, Random random)
+        => new DayService(game, new TutorialProgress(day - 1, true), skills, random);
+    static DayService Simulation(Diner game, int day, int soothe, int bonus, int cooldown, Random random)
+        => Simulation(game, day, new[] { new DaySkill(DaySkillKind.Soothe, soothe),
+            new DaySkill(DaySkillKind.Promote, bonus), new DaySkill(DaySkillKind.Assist, cooldown) }, random);
+
+    static void TestWarnings()
+    {
+        var guest = new DayGuest { patience = 20, time = 5 };
+        Check(guest.UpdateWarning(90) && !guest.UpdateWarning(88.01f) &&
+              guest.UpdateWarning(88) && guest.UpdateWarning(86), "repeat warning every two seconds");
+        guest.time = 6;
+        Check(!guest.UpdateWarning(85.9f), "clear warning on recovery");
+        guest.time = 4;
+        Check(guest.UpdateWarning(85.8f), "warn again after recovery");
+    }
+
+    static void TestTutorial(Diner source)
+    {
+        var diner = NewGame(source);
+        for (int completed = 0; completed <= 10; completed++)
+        {
+            var p = new TutorialProgress(completed);
+            var feature = completed == 1 ? FeatureUnlock.Fries : completed == 2 ? FeatureUnlock.Menu :
+                completed == 4 ? FeatureUnlock.Crew : completed == 6 ? FeatureUnlock.Drinks :
+                completed == 10 ? FeatureUnlock.Equipment : FeatureUnlock.None;
+            Check(p.NewFeature == feature && new TutorialProgress(completed,true).NewFeature == FeatureUnlock.None,
+                "unlock animation boundaries");
+            Check(p.Crew == (completed >= 4) && p.Menu == (completed >= 2) &&
+                p.Equipment == (completed >= 10) && p.Drinks == (completed >= 6), "unlock boundaries");
+            var s = new DayService(diner,p,Array.Empty<DaySkill>(),new Random(13));
+            if (completed >= 2)
+            {
+                s.Tick(4);
+                Check(!p.Guided && s.left == 150 - 4 && s.queue[0].drink == p.Drinks, "timed shift");
+                Check(p.NextAction(s,2.99f)==TutorialAction.None &&
+                    p.NextAction(s,3)==(completed==2 ? TutorialAction.Swipe : TutorialAction.None), "timed hand");
+                Check(p.WeakAction(s,10)==TutorialAction.None, "no pulse during puzzle");
+                var first = s.queue[0];
+                for (int slot=0;slot<first.orders.Length;slot++)
+                    if(!first.done[slot]) Check(s.Submit(first.id,s.Hint(slot),slot),"timed puzzle");
+                Check(p.WeakAction(s,9.99f)==TutorialAction.None, "idle delay");
+                if(completed==2) Check(p.NextAction(s,3)==TutorialAction.Slice,"third day hand");
+                else Check(p.WeakAction(s,10)==(first.drink ? TutorialAction.Drink : TutorialAction.Slice),"station priority");
+                if(first.drink) Check(s.Hold(DayService.Pour,3) && s.ServeDrink(), "serve drink");
+                Check(s.StartFrying(),"start fries");
+                s.Tick(9);
+                if(completed>2) Check(p.WeakAction(s,10)==TutorialAction.Take,"take pulse");
+                Check(s.TakeFries(),"take");
+                if(completed>2) Check(p.WeakAction(s,10)==TutorialAction.Serve,"tray pulse");
+                Check(s.ServeFries(),"serve");
+                if(completed>2) Check(p.WeakAction(s,10)==TutorialAction.Pack,"pack pulse");
+                Check(s.Hold(DayService.Pack,3),"timed packing");
+                if(completed==2) Check(p.NextAction(s,3)==TutorialAction.Collect,"third day cash");
+                else Check(s.Collecting && p.NextAction(s,30)==TutorialAction.None && p.WeakAction(s,30)==TutorialAction.None,"no cash reminder after shift three");
+                s.Tick(s.left);
+                Check(s.Completed,"150 second close");
+                Check(p.Confirm(diner,s) && diner.pendingCounterUnlock == (completed == 5),
+                    "only the new drink station waits for opening");
+                continue;
+            }
+            s.Tick(3600);
+            Check(!s.Ended && s.lost == 0 && s.queue.Count == (completed == 0 ? 1 : 3), "unlimited patience");
+            Check(!s.Hold(DayService.Pour,3) && (completed != 0 || !s.StartFrying()), "locked stations");
+            for (int i=0; i<p.GuestLimit; i++)
+            {
+                var guest=s.queue[0];
+                Check(guest.orders.Length==1 && !guest.drink && guest.fries==(i==2) && s.GridSize==3, "guided order");
+                Check(p.NextAction(s,2.99f)==(completed==0 ? TutorialAction.Swipe : TutorialAction.None) &&
+                    p.NextAction(s,3)==TutorialAction.Swipe, "idle swipe guide");
+                Check(s.Submit(guest.id,s.Hint(0)), "guided route");
+                if (i==2)
+                {
+                    Check(p.NextAction(s,0)==TutorialAction.Slice && s.StartFrying(), "slice");
+                    s.Tick(100);
+                    Check(p.NextAction(s,0)==TutorialAction.Take, "take guide");
+                    Check(s.TakeFries(), "take fries");
+                    Check(p.NextAction(s,0)==TutorialAction.Serve && s.ServeFries() && p.NextAction(s,0)==TutorialAction.None, "delivery");
+                }
+                Check(p.NextAction(s,2.99f)==(completed==0 ? TutorialAction.Pack : TutorialAction.None) &&
+                    p.NextAction(s,3)==TutorialAction.Pack, "idle pack guide");
+                Check(s.Hold(DayService.Pack,3), "guided pack");
+                Check(!s.Ended && s.Collecting && p.NextAction(s,0)==TutorialAction.Collect,"manual cash");
+                for(int j=0;j<s.CoinCount;j++) if(s.CoinValue(j)>0) Check(s.PickCoin(j),"collect");
+            }
+            Check(s.Ended && s.earned>0 && diner.daysClosed==completed, "pending settlement");
+            var retry = new DayService(diner,p,Array.Empty<DaySkill>(),new Random(42));
+            retry.Close();
+            Check(!p.Confirm(diner,retry) && diner.daysClosed==completed,"abandon without advancement");
+            Check(p.Confirm(diner,s) && !p.Confirm(diner,s) && diner.daysClosed==completed+1,"confirm once");
+            Check(diner.pendingCounterUnlock == (completed == 0), "only fries wait for opening");
+        }
+    }
+
     public static void Run(Diner game)
     {
+        TestWarnings();
+        TestTutorial(game);
+        TestStations(game);
         TestCounter(game);
         TestSpecialOrders(game);
         TestVisitors(game);
@@ -154,7 +313,7 @@ static class DayServiceChecks
         TestStreak(diner);
         TestShortcut(diner);
         DayService Start(int seed, int day = 1, int soothe = 0, int bonus = 0, int cooldown = 0)
-            => WithCashier(new DayService(diner, day, soothe, bonus, cooldown, new Random(seed)));
+            => WithCashier(Simulation(diner, day, soothe, bonus, cooldown, new Random(seed)));
 
         var countSeen = new bool[4];
         var facesSeen = new bool[5];
@@ -283,7 +442,7 @@ static class DayServiceChecks
     }
 
     static DayService Shift(Diner diner, int seed, params DaySkill[] skills)
-        => WithCashier(new DayService(diner, 1, skills, new Random(seed)));
+        => WithCashier(Simulation(diner, 1, skills, new Random(seed)));
 
     static bool Near(float x, float y) => Math.Abs(x - y) < .0001f;
 
@@ -396,7 +555,7 @@ static class DayServiceChecks
             foreach (bool shortcut in new[] { false, true })
             {
                 var skills = shortcut ? new[] { new DaySkill(DaySkillKind.Shortcut, 14) } : Array.Empty<DaySkill>();
-                var s = WithCashier(new DayService(game, day, skills, new Random(index * 100 + day)));
+                var s = WithCashier(Simulation(game, day, skills, new Random(index * 100 + day)));
                 s.Tick(2.5f);
                 var board = s.cells.ToArray();
                 s.Tick(14.5f);
@@ -413,7 +572,7 @@ static class DayServiceChecks
         }
 
         var saved = Reload(game);
-        Check(saved.level == 1 && saved.coins == game.coins &&
+        Check(saved.coins == game.coins &&
             saved.DayMenu().SequenceEqual(owned) && saved.lastDayDish == game.lastDayDish,
             "all shop purchases and featured order survive reload without old progression");
         var opening = Shift(saved, 17, new DaySkill(DaySkillKind.Promote, 25));
@@ -431,7 +590,7 @@ static class DayServiceChecks
         for (int day = 1; day <= 4; day++)
         for (int seed = 0; seed < 48; seed++)
         {
-            var s = WithCashier(new DayService(saved, day, Array.Empty<DaySkill>(), new Random(100 * day + seed)));
+            var s = WithCashier(Simulation(saved, day, Array.Empty<DaySkill>(), new Random(100 * day + seed)));
             s.Tick(17);
             while(s.queue.Count>0)
             {
@@ -445,7 +604,7 @@ static class DayServiceChecks
         foreach (int day in new[] { 1, 2, 3, 6, 7, 14, 15, 30 })
         for (int seed = 0; seed < 24; seed++)
         {
-            var s = WithCashier(new DayService(saved, day, Array.Empty<DaySkill>(), new Random(seed)));
+            var s = WithCashier(Simulation(saved, day, Array.Empty<DaySkill>(), new Random(seed)));
             int nobleCount = 0;
             Check(s.GridSize == 3, "every day starts small");
             while (!s.Ended)
@@ -470,7 +629,7 @@ static class DayServiceChecks
             }
         }
         Check(sizes.SetEquals(new[] { 3, 4, 5, 6 }) && lastRow, "all sizes and routes beyond 32 tiles");
-        var swap = WithCashier(new DayService(saved, 15, Array.Empty<DaySkill>(), new Random(0)));
+        var swap = WithCashier(Simulation(saved, 15, Array.Empty<DaySkill>(), new Random(0)));
         swap.Tick(17);
         swap.served = 12;
         swap.Tick(45);
@@ -619,8 +778,8 @@ static class DayServiceChecks
         Check(!held.queue.Contains(drawing) && !drawing.done.Any(x => x) && held.assists == 1 &&
             held.queue[0].done[0], "stale finger cannot block the next customer");
 
-        // A 35s cooldown puts a sixth assist exactly at closing: 5 + 5 * 35.
-        var closing = Shift(diner, 246, new DaySkill(DaySkillKind.Assist, 35));
+        // Schedule the sixth assist exactly at closing, five cooldowns after the first.
+        var closing = Shift(diner, 246, new DaySkill(DaySkillKind.Assist, (DayService.DurationSeconds - 5) / 5));
         closing.Tick(DayService.DurationSeconds-.25f);
         Check(closing.assists == 5 && closing.assistLeft == .25f && closing.queue.Count > 0,
             "multiple assist deadlines in one long frame");
@@ -637,7 +796,7 @@ static class DayServiceChecks
         single.Tick(DayService.DurationSeconds+4);
         diner.coins = start;
         for (int i = 0; i < DayService.DurationSeconds*60; i++) frames.Tick(1f / 60);
-        Check(frames.Ended && single.Ended && single.assists == 15 && single.assists == frames.assists &&
+        Check(frames.Ended && single.Ended && single.assists == 13 && single.assists == frames.assists &&
             single.served == frames.served && single.lost == frames.lost && single.earned == frames.earned &&
             single.penalty == frames.penalty && diner.coins == start + frames.NetEarned,
             "assist schedule and payments independent of frame rate");
@@ -762,7 +921,7 @@ static class DayServiceChecks
         // The salad and soup share tomato and egg. Each hint must serve its own slot.
         for (int day = 1; day <= 4; day++)
         {
-            var pair = WithCashier(new DayService(diner, day, new[] { skill }, new Random(2)));
+            var pair = WithCashier(Simulation(diner, day, new[] { skill }, new Random(2)));
             pair.Tick(17);
             var first = pair.queue[0];
             int soup = Array.FindIndex(first.orders, i => diner.dishes[i].id == "moon_potato_soup");
@@ -909,7 +1068,7 @@ static class DayServiceChecks
         var game = new Diner();
         game.Bind(source.dishes, source.foods);
         game.Configure(source.rules);
-        var old = new Employee { id = game.rules.units.First(u => !u.monster && u.quality == 0).id };
+        var old = new Employee { id = game.rules.units.First(u => u.quality == 0).id };
         game.roster.Add(old);
         game.Configure(source.rules);
         int quality = old.spec.quality;
@@ -1031,7 +1190,7 @@ static class DayServiceChecks
             game.EquipHelper(Hero("Bobo"), 2), "three formerly competing helpers can serve together");
         var equipped = new[] { "Rongqiu", "AuntGu", "Bobo" };
         Check(game.dayCrew.SequenceEqual(equipped) && team.Select(h => h.id).SequenceEqual(equipped), "free slot order");
-        var shift = WithCashier(new DayService(game, 1, game.DaySkills(), rng));
+        var shift = WithCashier(Simulation(game, 1, game.DaySkills(), rng));
         shift.Tick(17);
         Check(shift.assists == 0 && !shift.shortcutReady && float.IsPositiveInfinity(shift.assistLeft) &&
             float.IsPositiveInfinity(shift.shortcutLeft), "unequipped timed skills unavailable");

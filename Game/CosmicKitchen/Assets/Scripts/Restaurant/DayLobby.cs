@@ -9,24 +9,33 @@ namespace CosmicKitchen
         enum NightPage { Lobby, Crew, Swap, Recruit, Pool, Result, Place, Shop, Report, Stations }
         NightPage nightPage, poolOrigin;
         Employee[] dayTeam;
-        Employee newHelper => draws==null ? null : lastDraw;
+        Employee newHelper => draws==null || DrawSummary ? null : lastDraw;
+        bool RevealingBatch => draws!=null && draws.Length>1 && !DrawSummary;
         Employee incomingHelper => chosen ?? newHelper;
-        int swapSlot, reservePage, autoSlot=-1;
+        int swapSlot, reservePage;
         const int ShopGroupSize=20, ShopRows=5;
         static readonly string[] shopGroups={ "家常", "精品", "招牌" };
         readonly List<int> shopDishes=new List<int>(ShopGroupSize);
         int shopCategory, shopPage, boughtDish=-1;
         static readonly Color nightGold = Hex(0xffe58f), nightInk = Hex(0x0a1e36);
-        int ServiceDay => game.daysClosed + 1;
+        TutorialProgress Tutorial => new TutorialProgress(game.daysClosed, daySmoke);
+        int ServiceDay => Tutorial.Shift;
+        // Show the live result until confirmed. The ledger always reads the last saved result.
+        int ReportEarned => service?.earned ?? game.lastEarned;
+        int ReportPenalty => service?.penalty ?? game.lastPenalty;
+        int ReportServed => service?.served ?? game.lastServed;
+        int ReportLost => service?.lost ?? game.lastLost;
+        int ReportPromotion => service?.promotionEarned ?? game.lastPromotion;
+        int ReportPromotionRate => service?.promotionRate ?? game.lastPromotionRate;
+        int ReportStreak => service?.streakEarned ?? game.lastStreak;
         void InitDayCrew()
         {
             dayTeam = game.BindDayCrew();
             InitLobbyProps();
         }
 
-        void SaveDayReport(DayService service)
+        void ShowDayReport()
         {
-            game.RecordDay(service);
             reportTime=0;
             nightPage = NightPage.Report;
         }
@@ -39,7 +48,7 @@ namespace CosmicKitchen
             return false;
         }
 
-        bool Reserve(Employee hero) => hero?.spec!=null && !hero.spec.monster && !OnDayTeam(hero);
+        bool Reserve(Employee hero) => hero?.spec!=null && !OnDayTeam(hero);
 
         void EquipHelper(Employee hero, int slot)
         {
@@ -61,7 +70,13 @@ namespace CosmicKitchen
 
         void LobbyBack()
         {
-            if(nightPage==NightPage.Report) service=null;
+            if(nightPage==NightPage.Result && RevealingBatch) { ShowRecruit(draws.Length); return; }
+            if (nightPage == NightPage.Report && service != null && Tutorial.Confirm(game, service))
+            {
+                service = null;
+                if (!game.pendingCounterUnlock) StartUnlock(Tutorial.NewFeature);
+                Save();
+            }
             if(zoomHero!=null) { CloseCardZoom(); return; }
             if(nightPage==NightPage.Pool && chosen!=null) { chosen=null; return; }
             if(nightPage==NightPage.Swap) nightPage=NightPage.Crew;
@@ -77,13 +92,20 @@ namespace CosmicKitchen
 
         void DrawDayLobby()
         {
-            if(incomingHelper==null && (nightPage==NightPage.Place || nightPage==NightPage.Result))
+            if((nightPage==NightPage.Place && incomingHelper==null) || (nightPage==NightPage.Result && draws==null))
                 nightPage=NightPage.Crew;
             // Register only the active page's hit targets.
             switch(nightPage)
             {
                 case NightPage.Lobby:
                     // The angled register's screen is left of centre and slopes down to the right.
+                    if (Tutorial.PromptOpen)
+                    {
+                        float top = openSign.artwork.yMax + 8;
+                        DrawTutorialHand(openSign.artwork.xMax - 36, openSign.artwork.center.y, Time.unscaledTime);
+                        Badge(176,top,368,52,deepSea);
+                        Text(176,top,368,48,"点击开门，开启新的一天",26,Cream);
+                    }
                     var ledger=till.artwork;
                     float w=ledger.width, cy=ledger.y+ledger.height*.686f;
                     string balance=game.coins.ToString(game.coins>=1000000?"0":"N0");
@@ -110,23 +132,26 @@ namespace CosmicKitchen
 
         void DrawStations()
         {
-            float top=DrawCrewClipboard("厨房设备",872,CrewIcon.Coin,wallet:true);
+            float top=DrawCrewClipboard("厨房设备",1050,CrewIcon.Coin,wallet:true);
             for(int i=0;i<4;i++)
             {
                 int slot=i, level=game.StationLevel(i), cost=game.StationCost(i);
-                float y=top+137+i*161;
+                float y=top+115+i*147;
                 bool max=level>=5, buy=!max && game.coins>=cost;
-                PaperTile(66,y,588,147,24);
+                PaperTile(66,y,588,139,24);
                 DayCircle(147,y+72,56,Hex(0xd19542));
                 DayCircle(147,y+71,53,Hex(0xffdd92));
                 DayCircle(147,y+68,49,Hex(0xfff6d6));
                 float w=i==0?58:i==1?102:82,h=i==1?76:86;
                 Equipment(Diner.StationTiles[i],147-w/2,y+70-h/2,w,h);
-                Text(218,y+12,221,45,Diner.StationNames[i]+"  Lv."+level,28,coffee,true);
+                Text(218,y+4,221,40,Diner.StationNames[i]+"  Lv."+level,28,coffee,true);
                 string time=game.StationSeconds(i).ToString("0.##")+"秒";
                 if(!max) time+=" → "+game.StationSeconds(i,1).ToString("0.##")+"秒";
-                Text(218,y+54,222,39,time,23,Hex(0x006762),true);
-                for(int j=0;j<5;j++) Box(219+j*41,y+106,35,13,j<level?Hex(0x0ba483):Hex(0xe1be88),6);
+                Text(218,y+40,222,34,time,23,Hex(0x006762),true);
+                for(int j=0;j<5;j++) Box(219+j*41,y+78,35,11,j<level?Hex(0x0ba483):Hex(0xe1be88),6);
+                string perk=i==0 ? (level>=5?"每锅 5 包":level>=3?"每锅 4 包 · 5级 5包":"3级 4包 · 5级 5包") :
+                    (level>=3?"已开启 · ":"3级 · ")+(i==1?"自动装盘":i==2?"点击接饮料":"自动打包");
+                Text(218,y+97,222,38,perk,20,level>=3?forest:cocoa,true);
                 Action upgrade=null;
                 if(buy) upgrade=()=>{
                     if(game.UpgradeStation(slot)) { Sound(3); Save(); }
@@ -137,7 +162,36 @@ namespace CosmicKitchen
                 string note=max?"已提速至上限":buy?$"节省 {game.StationSeconds(i)-game.StationSeconds(i,1):0.##} 秒":$"还差 {cost-game.coins:N0}";
                 Text(440,y+102,190,33,note,20,buy||max?Hex(0x006762):Hex(0xb44c25));
             }
-            Text(100,top+786,520,40,"每级缩短基础用时的 10%   ·   最高 5 级",22,forest);
+            float row=top+703;
+            PaperTile(66,row,588,118,24);
+            Equipment(23,85,row+17,80,80);
+            Equipment(15,138,row+27,65,72);
+            Text(218,row+10,220,40,"自动出餐",28,forest,true);
+            Text(218,row+50,220,29,"按订单自动送出",20,cocoa,true);
+            Text(218,row+77,220,29,"备好的薯条和饮料",20,cocoa,true);
+            bool owned=game.autoServe;
+            Action purchase=null;
+            if(!owned && game.coins>=Diner.AutoServeCost)
+                purchase=()=>{ if(game.BuyAutoServe()) { Sound(3); Save(); } };
+            Text(437,row+6,202,37,owned?"永久生效":purchase==null?$"还差 {Diner.AutoServeCost-game.coins:N0}":"永久购买",21,forest);
+            CrewButton(447,row+44,179,58,owned?"已拥有":Diner.AutoServeCost.ToString("N0"),purchase,false,24,
+                purchase!=null?(CrewIcon?)CrewIcon.Coin:null);
+            row+=126;
+            int lv=game.VacuumLevel, price=game.VacuumCost;
+            PaperTile(66,row,588,133,24);
+            Image("CoinVacuum",143,row+20,116,90);
+            Text(218,row+6,228,40,"自动收币机  Lv."+lv,26,forest,true);
+            Text(218,row+47,225,32,"巡逻并自动吸取钱币",21,cocoa,true);
+            for(int j=0;j<5;j++) Box(219+j*41,row+85,35,11,j<lv?Hex(0x0ba483):Hex(0xe1be88),6);
+            Action vacuum=null;
+            if(lv<5 && game.coins>=price)
+                vacuum=()=>{ if(game.UpgradeVacuum()) { Sound(3); Save(); } };
+            Text(440,row+3,190,34,lv==5?"已满级":lv==0?"永久购买":"升级",21,forest);
+            CrewButton(447,row+37,179,58,lv==5?"完成":price.ToString("N0"),vacuum,false,24,
+                vacuum!=null?(CrewIcon?)CrewIcon.Coin:null);
+            Text(437,row+97,200,32,lv==5?"已解锁拖尾":vacuum==null?$"还差 {price-game.coins:N0}":lv==0?"自动收款":"提升收币速度",20,
+                vacuum==null && lv<5?Hex(0xb44c25):forest);
+            Text(100,top+970,520,40,"备餐设备每级缩短基础用时的 10%",22,forest);
         }
 
         void NightButton(float y, string label, Action action)
@@ -226,19 +280,13 @@ namespace CosmicKitchen
         void AdvanceDayRecruitment(float dt)
         {
             if(nightPage==NightPage.Result && draws!=null)
-            {
-                if(draws.Length==1) AdvanceRecruit(dt);
-                else drawTime+=dt;
-            }
+                AdvanceRecruit(dt);
             AdvanceCardZoom(dt,nightPage==NightPage.Pool);
         }
 
         bool DayPoolMaxed()
         {
-            int total=0;
-            foreach(var unit in game.rules.units)
-                if(!unit.monster) total++;
-            if(game.roster.Count<total) return false;
+            if(game.roster.Count<game.rules.units.Length) return false;
             foreach(var hero in game.roster)
                 if(game.DayGrade(hero)<game.rules.qualityNames.Length-1) return false;
             return true;
@@ -246,22 +294,20 @@ namespace CosmicKitchen
 
         void RecruitDayHelper(int count=1)
         {
-            if(nightPage!=NightPage.Recruit && (nightPage!=NightPage.Result || drawTime<DrawReady)) return;
+            if(nightPage!=NightPage.Recruit && (nightPage!=NightPage.Result || RevealingBatch || drawTime<DrawReady)) return;
             if(game.coins<game.DrawPrice*count || DayPoolMaxed()) return;
             var results=game.Recruit(count,daySmoke ? new System.Random(37) : null);
             if(results==null) return;
             draws=results;
-            // Day batches share one summary, without the expedition's rarity spotlight.
-            drawIndex=0;
-            drawTime=0;
-            autoSlot=-1;
+            refreshRecruitRoom=true;
+            ShowRecruit(0);
             foreach(var result in results)
             {
                 int empty=Array.IndexOf(dayTeam,null);
                 if(empty<0) break;
-                if(result.points==0 && game.EquipHelper(result.hero,empty)) autoSlot=empty;
+                if(result.points==0) game.EquipHelper(result.hero,empty);
             }
-            if(count>1) Sound(3);
+            if(DrawSummary) Sound(3);
             nightPage=NightPage.Result;
             // Commit the hire even if the game is closed during the flip.
             Save();
@@ -312,12 +358,37 @@ namespace CosmicKitchen
 
         void DrawDayResult()
         {
-            if(draws.Length>1) { DrawDayBatch(); return; }
+            if(DrawSummary) { DrawDayBatch(); return; }
             var hero=newHelper;
             bool active=OnDayTeam(hero);
             bool duplicate=draws[drawIndex].points>0;
-            string status=autoSlot>=0?$"已自动上阵 · 第 {autoSlot+1} 位":active?"已在阵容中":"已入住员工宿舍";
+            int slot=Array.FindIndex(dayTeam,h=>h!=null && h.id==hero.id);
+            string status=slot>=0 && !duplicate?$"已自动上阵 · 第 {slot+1} 位":"已入住员工宿舍";
             if(duplicate) status=$"{hero.spec.name}   ·   英雄碎片 {hero.dayPoints} / {game.RequiredShards(hero)}";
+            if(RevealingBatch)
+            {
+                int total=0,current=0;
+                for(int i=0;i<draws.Length;i++)
+                    if(draws[i].points==0) { total++; if(i<=drawIndex) current++; }
+                RevealArt(status,$"{current} / {total}");
+                if(drawTime>=DrawReady)
+                {
+                    int shown=drawIndex;
+                    var batch=draws;
+                    void Continue(int index)
+                    {
+                        if(nightPage==NightPage.Result && draws==batch && drawIndex==shown) ShowRecruit(index);
+                    }
+                    float y=height*.5f+334;
+                    CrewButton(206,y,308,86,current<total?"下一位  ›":"查看汇总",()=>Continue(shown+1),false,34);
+                    if(current<total)
+                    {
+                        Text(230,y+96,260,56,"跳过动画",26,Cream);
+                        HitBox(230,y+96,260,56,()=>Continue(batch.Length));
+                    }
+                }
+                return;
+            }
             RevealArt(status);
             if(drawTime<DrawReady) return;
             float mid=height*.5f;
@@ -586,7 +657,7 @@ namespace CosmicKitchen
         const float ReportHeight = 840;
         const float ReportDuration = 1.2f;
         float reportTime;
-        float ReportBonusHeight => game.lastPromotionRate>0 || game.lastStreak>0 ? 142 : 0;
+        float ReportBonusHeight => ReportPromotionRate>0 || ReportStreak>0 ? 142 : 0;
         float ReportTop => (height-ReportHeight-ReportBonusHeight)/2+120;
 
         void DrawDayReport()
@@ -594,7 +665,7 @@ namespace CosmicKitchen
             if(service==null && game.daysClosed==0)
             {
                 float start=NightPanel("营业账本",360);
-                Text(60,start+129,600,60,"完成首日营业后，可在这里查看收支",26,Cream);
+                Text(60,start+129,600,60,"完成首次营业后，可在这里查看收支",26,Cream);
                 NightButton(start+241,"回到餐厅",LobbyBack);
                 return;
             }
@@ -603,7 +674,7 @@ namespace CosmicKitchen
             float PhaseAt(float start,float duration) => Math.Min(1,Math.Max(0,(t-start)/duration));
             float fall=1-PhaseAt(.04f,.43f);
             float y=ReportTop+215*fall*fall*(2.1f*fall-1.1f), extra=ReportBonusHeight;
-            int net=game.lastEarned-game.lastPenalty;
+            int net=ReportEarned-ReportPenalty;
             Color paper=Hex(0xfff7df), ink=Hex(0x60331c), teal=Hex(0x027d70), red=Hex(0xc44332);
             Box(0,0,720,height,Tint(.018f,.045f,.093f,.81f*PhaseAt(0,.24f)));
             float paperAlpha=PhaseAt(.04f,.21f);
@@ -641,7 +712,7 @@ namespace CosmicKitchen
             Text(160,y+2,400,72,"营业结算",45,Cream);
 
             ui.cardOpacity=PhaseAt(.24f,.18f);
-            Text(125,y+103,470,44,$"第 {game.daysClosed} 天  ·  "+(net<0?"今日亏损":"今日盈利"),26,ink);
+            Text(125,y+103,470,44,(net<0?"今日亏损":"今日盈利"),26,ink);
             double remaining=1-PhaseAt(.28f,.60f);
             int shown=(int)Math.Round(net*(1-remaining*remaining));
             const string signed="+#,0;-#,0;0";
@@ -661,10 +732,10 @@ namespace CosmicKitchen
             ui.cardOpacity=PhaseAt(.48f,.20f);
             Perforation(y+264);
             Text(130,y+278,230,40,"完成订单",24,ink);
-            Text(130,y+311,230,58,game.lastServed+" 单",37,teal);
+            Text(130,y+311,230,58,ReportServed+" 单",37,teal);
             Box(359,y+289,2,72,Hex(0xeac999));
             Text(360,y+278,230,40,"流失顾客",24,ink);
-            Text(360,y+311,230,58,game.lastLost+" 位",37,game.lastLost>0?red:teal);
+            Text(360,y+311,230,58,ReportLost+" 位",37,ReportLost>0?red:teal);
             Perforation(y+388);
 
             void Row(float top,string label,string value,Color color)
@@ -673,7 +744,7 @@ namespace CosmicKitchen
                 Text(358,top,217,48,value,Math.Min(29,335/value.Length),color);
             }
             ui.cardOpacity=PhaseAt(.62f,.19f);
-            Row(y+401,"营业收入",game.lastEarned.ToString(signed),teal);
+            Row(y+401,"营业收入",ReportEarned.ToString(signed),teal);
             if(extra>0)
             {
                 void Bonus(float x,string id,string label,int value)
@@ -685,14 +756,14 @@ namespace CosmicKitchen
                     string gain="+"+value.ToString("N0");
                     Text(x+105,y+511,121,43,gain,Math.Min(29,188/gain.Length),teal);
                 }
-                bool promo=game.lastPromotionRate>0, streak=game.lastStreak>0;
-                if(promo) Bonus(streak?136:248,"Yan",$"宣传 +{game.lastPromotionRate}%",game.lastPromotion);
-                if(streak) Bonus(promo?368:248,"Jinjin","连赏",game.lastStreak);
+                bool promo=ReportPromotionRate>0, streak=ReportStreak>0;
+                if(promo) Bonus(streak?136:248,"Yan",$"宣传 +{ReportPromotionRate}%",ReportPromotion);
+                if(streak) Bonus(promo?368:248,"Jinjin","连赏",ReportStreak);
                 Text(125,y+559,470,34,"技能加成已计入营业收入",19,coffee);
                 y+=extra;
             }
             ui.cardOpacity=PhaseAt(.72f,.19f);
-            Row(y+450,"超时惩罚",(-game.lastPenalty).ToString(signed),game.lastPenalty>0?red:ink);
+            Row(y+450,"超时惩罚",(-ReportPenalty).ToString(signed),ReportPenalty>0?red:ink);
             ui.cardOpacity=PhaseAt(.82f,.19f);
             Box(145,y+506,430,2,Hex(0xeac999));
             Row(y+514,"当前余额",game.coins.ToString("N0"),ink);

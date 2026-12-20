@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="128" viewBox="0 0 120 128">
+  <defs>
+    <linearGradient id="glove" x2=".25" y2="1">
+      <stop stop-color="#fff"/><stop offset=".66" stop-color="#fffdf0"/><stop offset="1" stop-color="#ffc476"/>
+    </linearGradient>
+    <linearGradient id="sleeve" x2="0" y2="1">
+      <stop stop-color="#65fff1"/><stop offset="1" stop-color="#039bac"/>
+    </linearGradient>
+    <path id="shape" d="M32 72V18C32 3 52 3 52 18V48C52 36 70 36 70 49V54C70 43 87 44 87 56V62C88 52 103 55 103 67V79Q103 92 92 103L90 110H49L45 101Q38 97 31 87L16 66C8 52 22 46 32 61Z"/>
+  </defs>
+  <g transform="translate(-12 1) rotate(-19 42 14)" stroke-linejoin="round" stroke-linecap="round">
+    <use href="#shape" stroke="#fff3a2" stroke-width="10"/>
+    <use href="#shape" fill="url(#glove)" stroke="#5a2b19" stroke-width="5"/>
+    <path d="M52 46V60M70 51V64M87 59V69M32 62V71" fill="none" stroke="#773c24" stroke-width="4"/>
+    <path d="M39 20V46M54 76Q69 72 81 79" stroke="#ffd296" fill="none" stroke-width="3"/>
+    <rect x="43" y="101" width="54" height="19" rx="7" fill="url(#sleeve)" stroke="#5a2b19" stroke-width="5"/>
+    <circle cx="85" cy="110" r="4" fill="#ffe274"/>
+  </g>
+</svg>

@@ -21,26 +21,16 @@ namespace CosmicKitchen
         public int daySalePrice, dayUnlockPrice;
         public Portion[] ingredients;
     }
-    [Serializable] public partial class Employee
-    {
-        public bool chef;
-        public int skin;
-    }
     [Serializable] public partial class Diner
     {
-        public int level=1, coins;
-        public const int StyleCount=5;
+        public int coins;
         public long savedAt;
         public bool[] menu;
         [NonSerialized] public Dish[] dishes;
         [NonSerialized] public Food[] foods;
         public List<Employee> roster = new List<Employee>();
-        // Only the kitchen style from existing saves is used.
-        public int[] floorStyles = new int[1];
         public void Bind(Dish[] recipes, Food[] ingredients)
         {
-            Array.Resize(ref floorStyles,1);
-            if(floorStyles[0]<0 || floorStyles[0]>=StyleCount)floorStyles[0]=0;
             if(roster==null)roster=new List<Employee>();
             dishes = recipes;
             foods = ingredients;

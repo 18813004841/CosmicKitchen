@@ -9,6 +9,8 @@
 /Game/CosmicKitchen/Recordings/
 
 # Local player builds
+/Builds/ArtChecks/
+/Builds/ArtSkillTest/
 /Builds/Optimization/
 /Builds/CabinPreview/
 /Builds/Android/

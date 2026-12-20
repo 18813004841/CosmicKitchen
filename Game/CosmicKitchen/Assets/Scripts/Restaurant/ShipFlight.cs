@@ -15,7 +15,7 @@ namespace CosmicKitchen
         {
             float row=Math.Min(350,(bottom-150)*.46f);
             float latitude=FirstDeckSky+Hover+row*(1.115f*.608f*.5f-.185f)-20;
-            skyTop=latitude-(frame.top+frame.wall-(roomStyle.GlassOffset-frame.trimBelow)/frame.sw);
+            skyTop=latitude-(frame.top+frame.wall-(393f-frame.trimBelow)/frame.sw);
             DrawSpace();
         }
 

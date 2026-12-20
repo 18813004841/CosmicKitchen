@@ -1,14 +1,7 @@
 // Registration marks on the full resolution paintings, before any resampling.
 // Kitchen source marks and ceiling colours.
-const themes=[
- ['Citrus',1012,1102,1270,'#c6dfc2','#86bc9e'],
- ['Sakura',1010,1101,1270,'#ffdbbc','#e98683'],
- ['Emerald',1011,1102,1274,'#d7e7a0','#479962'],
- ['Frost',998,1094,1270,'#e2faff','#77afe9'],
- ['Starlight',1012,1102,1271,'#e2b5ec','#8242a3'],
-];
-export async function layers(id,{sharp,blank,at,svg,piece}){
- const [name,back,lip,base,edge,paint]=themes[id];
+export async function layers({sharp,blank,at,svg,piece}){
+ const [name,back,lip,base,edge,paint]=['Citrus',1012,1102,1270,'#c6dfc2','#86bc9e'];
  const sprites='Tools/CitrusPieces.png';
  const key=async file=>{
   const {data,info}=await sharp(file).ensureAlpha().raw().toBuffer({resolveWithObject:true});

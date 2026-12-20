@@ -143,7 +143,7 @@ header {position:absolute;left:0;right:0;top:calc(16px + var(--extra)*.065);heig
 .parts svg {position:absolute;bottom:-2px;right:-2px;font-size:20px;padding:2px;background:#08845c;color:white;border-radius:50%}
 .status {width:35px;height:35px;display:grid;place-items:center;border:3px dashed #ddb578;border-radius:50%}
 .served .status {background:#17a86e;color:white;border:2px solid #0b754c;font-size:23px}
-.served>.item,.served strong,.served .parts {opacity:.55}
+.served>.item,.served strong,.served .parts,#extras .served i {opacity:.55}
 #board {
     position:relative;width:678px;height:678px;margin-left:calc(328px - 339px * var(--board-scale));margin-top:18px;
     transform-origin:top left;transform:scale(var(--board-scale));
@@ -232,6 +232,14 @@ header {position:absolute;left:0;right:0;top:calc(16px + var(--extra)*.065);heig
 .goldButton i {font-size:49px}
 
 #lobby {isolation:isolate}
+.unlockShade {position:absolute;inset:-1800px;z-index:8;background:#06112b70;animation:unlockVeil 1s both}
+.unlockTitle {
+    position:absolute;z-index:40;left:50%;top:calc(50% - 185px);translate:-50%;
+    padding:10px 32px;border:3px solid #ffcf58;border-radius:32px;background:#104454;color:#ffedaa;
+    white-space:nowrap;font-size:28px;box-shadow:0 4px 12px #08142966;animation:unlockLabel .7s both;
+}
+@keyframes unlockVeil {0%,100% {opacity:0} 15%,50% {opacity:1}}
+@keyframes unlockLabel {0%,100% {opacity:0} 15%,83% {opacity:1}}
 /* Sample clean plaster from the lobby painting. */
 #lobby:before {
     content:"";position:absolute;pointer-events:none;left:calc(45600%/941);translate:-50%;
@@ -243,16 +251,28 @@ header {position:absolute;left:0;right:0;top:calc(16px + var(--extra)*.065);heig
 #lobby:before {--y:508;--w:290;--h:217;--sw:290;--sh:217;--x:625;--sourceY:508}
 #stations {--x:317;--y:515;--w:278;--h:202;--art:url('../../Assets/Art/Resources/DinerStations.png')}
 .workshop>div {position:relative;isolation:isolate}
-.workshop>div:before {content:"";position:absolute;left:13px;top:16px;width:102px;height:102px;border-radius:50%;background:radial-gradient(#fff8de 61%,#ffe297 62% 68%,#eeb251 69%);z-index:-1}
-.workshop {display:grid;gap:14px;width:100%}
-.workshop>div {display:grid;grid-template-columns:108px 1fr 163px;grid-template-rows:81px 25px;align-items:center;gap:7px;padding:15px 12px;border:2px solid #e6bc7d;border-radius:25px;background:linear-gradient(#fffcf1,#ffe7b6);color:#683619;box-shadow:inset 0 3px white,0 4px #90441d38}
+.workshop>div:before {content:"";position:absolute;left:13px;top:10px;width:102px;height:102px;border-radius:50%;background:radial-gradient(#fff8de 61%,#ffe297 62% 68%,#eeb251 69%);z-index:-1}
+.workshop {display:grid;gap:8px;width:100%}
+.coinVacuum {background:url('../../Assets/Art/Resources/CoinVacuum.png') center/contain no-repeat}
+#vacuumTrail {position:absolute;left:0;top:calc(var(--order-top) - 50px);pointer-events:none;z-index:5}
+#vacuum {position:absolute;top:var(--order-top);left:0;width:80px;height:58px;transform-origin:50% 100%;z-index:6;pointer-events:none;filter:drop-shadow(0 4px 2px #52271755)}
+#vacuum i {position:absolute;left:40px;bottom:5px;height:3px;border-radius:3px;background:#bdffff;box-shadow:0 0 4px #00cbdc}
+#vacuum.sucking:after {content:"✦";opacity:var(--pulse);transform:translateY(calc((var(--pulse) - 1)*20px));color:#ffdd46;text-shadow:0 1px 3px #bc5803;position:absolute;right:0;top:-18px;font-size:31px}
+.workshop .vacuumRow {background:linear-gradient(#f3ffef,#cdeee3);border-color:#87bcaa}
+.workshop .vacuumRow i {width:102px}
+.workshop .vacuumRow span {font-size:21px}
+.workshop em {font:700 19px/1.2 "Microsoft YaHei",sans-serif;color:#735124}
+.workshop .dispatch {background:linear-gradient(#f9ffdf,#e3efbf);border-color:#a5bf77}
+.workshop .dispatch i {width:76px;height:76px}
+.workshop .dispatch span {font-size:21px}
+.workshop>div {display:grid;grid-template-columns:108px 1fr 163px;grid-template-rows:81px 25px;align-items:center;gap:7px;padding:9px 12px;border:2px solid #e6bc7d;border-radius:25px;background:linear-gradient(#fffcf1,#ffe7b6);color:#683619;box-shadow:inset 0 3px white,0 4px #90441d38}
 .workshop button:not(:disabled)+small {color:#00665d}
 .workshop small {grid-column:3;color:#9b431d;font-size:20px}
 .workshop section,.workshop i {grid-row:1/3}
 .workshop i {grid-column:1;border-radius:18px;width:82px;height:88px;justify-self:center;filter:drop-shadow(0 4px 2px #713d2155)}
 .workshop>div:first-child i {width:61px}
 .workshop>div:nth-child(2) i {width:105px;height:78px}
-.workshop section {display:grid;gap:8px;text-align:left;font-size:27px}
+.workshop section {display:grid;gap:4px;text-align:left;font-size:27px}
 .workshop span {color:#00665d;font-size:23px}
 .workshop b {width:196px;height:10px;border-radius:6px;background:linear-gradient(90deg,#13b497 calc(20% * var(--level)),#dab994 0);mask:repeating-linear-gradient(90deg,black 0 35px,transparent 35px 40px)}
 .workshop button {background:linear-gradient(#ffef83,#ffb12a);border:3px solid #ab5b12;border-radius:24px;box-shadow:0 4px #8a4612,inset 0 3px white;color:#683619;font-size:23px;height:82px}
@@ -266,6 +286,7 @@ header {position:absolute;left:0;right:0;top:calc(16px + var(--extra)*.065);heig
 #dishes button:has(.parts span:nth-child(4)) .parts span .item {width:100%}
 .ticket .duke,#royal i {background:url('../../Assets/Art/Resources/NobleDuke.png') center/contain no-repeat}
 .royalVisit .front .count {background:#5e247b;color:#ffdf82;border-color:#ffc449}
+.royalVisit .ticket:not(.front) {filter:grayscale(1);opacity:.82;cursor:default}
 .royalVisit .ticket:not(.front) .track i {background:linear-gradient(#bffbff,#3bb2dc)}
 #royal {position:absolute;z-index:9;pointer-events:none;left:114px;top:calc(50% - 57px);width:492px;height:118px;text-align:center;color:#ffe590;background:linear-gradient(#9536ad,#5b1e81 64%,#391550 65%);border:5px solid #ffdc74;border-radius:48px;box-shadow:0 5px #511b46,0 10px 35px #1e063577,inset 0 3px #ffffff69;animation:royalEntry .28s ease-out}
 #royal i {position:absolute;left:178px;top:-127px;width:126px;height:126px;filter:drop-shadow(0 0 12px #ffdf71)}
@@ -321,7 +342,7 @@ header {position:absolute;left:0;right:0;top:calc(16px + var(--extra)*.065);heig
 #lobby #stations::before {background-size:contain;background-position:center bottom;transform-origin:center bottom}
 #lobby #dorm {--x:600;--y:475;--w:332;--h:313;--press:.975;z-index:0;--art:url('../../Assets/Art/Resources/DinerDorm.png')}
 #lobby #dorm::before {height:calc(100% * 484 / 313);clip-path:inset(0 0 6.82%)}
-#lobby #report {--x:696;--w:212;--art:url('../../Assets/Art/Resources/DinerLedger.png');top:auto;bottom:calc(69500%/1672);height:auto;aspect-ratio:1}
+#lobby #report {--x:696;--w:212;--art:url('../../Assets/Art/Resources/DinerLedger.png');top:auto;bottom:calc(70700%/1672);height:auto;aspect-ratio:1}
 #ledgerBalance {position:absolute;inset:0;padding:59.6% 37% 22.4% 15.6%;transition:transform .16s cubic-bezier(.2,.95,.4,1.45);display:flex;align-items:center;gap:3px;pointer-events:none;color:#ffe79c;text-shadow:0 1px 2px #0009,0 0 5px #ffca4938}
 #ledgerBalance .coin {font-size:21px;transform:translateY(-.6px)}
 #ledgerBalance b {min-width:0;display:flex;justify-content:center;align-items:center;flex:1;line-height:1;white-space:nowrap;letter-spacing:0;font-family:Arial,sans-serif;font-weight:700;-webkit-text-stroke:0}
@@ -364,7 +385,7 @@ body.paused #overlay {background:#000e;z-index:30}
 .dialog:has(.workshop,.swaps,.pauseSheet,.packFan,.batch) h2 {color:#345524;text-shadow:0 3px #ffdc9d;font-size:43px}
 .dialog:has(.workshop,.swaps,.pauseSheet,.packFan,.batch) .close {top:113px;right:55px;color:#783c17;background:#fff3d1;border:2px solid #daae70;box-shadow:0 3px #b77b45}
 .dialog:has(.workshop,.packFan,.batch) .funds {background:#ffedc3;color:#723e1e;border:2px solid #eac88b}
-.dialog:has(.workshop) {gap:14px}
+.dialog:has(.workshop) {gap:10px;padding-top:142px;padding-bottom:56px}
 .swaps,.pauseSheet {display:grid;width:100%;gap:16px}
 .swaps section,.pauseSheet section,.pauseSheet .summary {display:flex;align-items:center;gap:21px;padding:17px 19px;text-align:left;border:2px solid #e6bc7d;border-radius:24px;background:linear-gradient(#fffcef,#ffedc6);box-shadow:inset 0 3px white,0 4px #90441d38}
 .swaps strong,.pauseSheet strong {color:#375820;font-size:27px}
@@ -375,8 +396,44 @@ body.paused #overlay {background:#000e;z-index:30}
 .pauseSheet .summary .coin {font-size:39px}
 .dialog:has(.workshop,.swaps,.pauseSheet,.packFan,.batch) .close:focus-visible {outline:3px solid #c78c3d}
 .pauseSheet .summary {justify-content:center;gap:8px;color:#385a21}
-.dialog>.card {width:234px;height:306px}
-.dialog>.card .avatar {width:91%;left:4.5%}
+#overlay:has(.recruitFlip) {background:radial-gradient(#082b3099,#07242cd9);backdrop-filter:blur(7px)}
+.dialog:has(.recruitFlip) {background:none;box-shadow:none;border:none;width:720px;padding:0;gap:16px;color:#fff6d2}
+.dialog:has(.recruitFlip) .close {display:none}
+.dialog:has(.recruitFlip) .goldButton {min-width:304px;font-size:34px;border-radius:46px;padding:17px 28px}
+.dialog:has(.recruitFlip) h2 {font-size:65px;color:#fff1b7;text-shadow:0 6px #843407,0 8px 14px #321305;-webkit-text-stroke:9px #64310a;paint-order:stroke fill;animation:hireTitle .23s .44s both}
+.dialog:has(.recruitFlip) h2:before,.dialog:has(.recruitFlip) h2:after {content:none}
+.dialog:has(.recruitFlip) h2 small {display:block;font-size:30px;margin-top:10px;-webkit-text-stroke:0;text-shadow:0 3px 6px #142019;color:#ffe5a1}
+.dialog:has(.recruitFlip) p {font-size:24px;animation:hireTitle .2s .55s both}
+.dialog:has(.recruitFlip) .quiet {color:#fff6d2;padding:10px;font-size:26px}
+.dialog:has(.recruitFlip) button:not(.close) {animation:hireControls .18s .62s both}
+@keyframes hireControls {from{visibility:hidden;opacity:0;transform:translateY(14px)}to{visibility:visible;opacity:1;transform:none}}
+.recruitFlip {width:446px;height:628px;position:relative;perspective:1440px;transform-style:preserve-3d;animation:hireLift .77s both;margin:12px 0}
+.hireFront,.hireBack {position:absolute;inset:0;border-radius:36px;overflow:hidden;backface-visibility:hidden;box-shadow:0 14px 28px #0818237a}
+.hireBack {background:center/100% 100% url('../../Assets/Art/Resources/Stars/RecruitBack.png');animation:hireBack .77s both}
+.hireEdge {position:absolute;left:49.2%;width:1.6%;top:0;height:100%;border-radius:7px;background:linear-gradient(90deg,#b96416,#fff8af,#f3aa2f);opacity:0;animation:hireSide .77s both}
+.hireFront {background:linear-gradient(135deg,#ffcf5c,#fffac6 29%,#f19021 64%,#ffef95);border:3px solid #fff8bd;animation:hireFront .77s both}
+.hireArt {position:absolute;inset:9px;background:center 34% / 145% auto;border-radius:27px;overflow:hidden}
+.hireArt.face0 {background-image:url('../../Assets/Art/Resources/Stars/RecruitBobo.png')}
+.hireArt.face1 {background-image:url('../../Assets/Art/Resources/Stars/RecruitLuma.png')}
+.hireArt.face2 {background-image:url('../../Assets/Art/Resources/Stars/RecruitYan.png')}
+.hireArt.face3 {background-image:url('../../Assets/Art/Resources/Stars/RecruitAuntGu.png')}
+.hireArt.face4 {background-image:url('../../Assets/Art/Resources/Stars/RecruitJinjin.png')}
+.hireArt:after {content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 37%,#fff9 48%,transparent 58%);transform:translateX(110%);animation:hireShine .32s .52s both}
+.hireFront strong {position:absolute;bottom:14px;left:21%;width:58%;border:5px solid #ffda6c;border-radius:72px;background:linear-gradient(#35744e,#103327);font-size:42px;line-height:74px;text-shadow:0 3px #122e1f;box-shadow:0 4px 7px #371d157a}
+.recruitFlip i {position:absolute;font:normal 62px serif;color:#ffe484;text-shadow:0 0 8px #ffb83d;opacity:0;animation:hireSpark .38s .49s}
+.recruitFlip i:first-of-type {left:-54px;top:-10px}
+.recruitFlip i:nth-of-type(2) {right:-57px;top:10%;animation-delay:.54s}
+.recruitFlip i:last-of-type {left:-45px;bottom:7%;font-size:42px}
+@keyframes hireLift{0%{transform:translateY(32%) rotate(-9deg) scale(.56)}22%{transform:translateY(-2%) rotate(2deg) scale(.99)}34%,43%{transform:scale(.965)}77%{transform:scale(1.055)}100%{transform:scale(1)}}
+@keyframes hireBack{0%,43%{visibility:visible;transform:rotateY(0deg);animation-timing-function:cubic-bezier(.45,0,.85,.65)}57%{transform:rotateY(90deg);visibility:visible}57.001%,100%{transform:rotateY(90deg);visibility:hidden}}
+@keyframes hireFront{0%,56.999%{visibility:hidden;transform:rotateY(-90deg)}57%{visibility:visible;transform:rotateY(-90deg);animation-timing-function:cubic-bezier(.16,.53,.35,1)}79%{visibility:visible;transform:rotateY(4deg)}100%{visibility:visible;transform:rotateY(0deg)}}
+@keyframes hireSide{0%,56.6%,57.4%,100%{opacity:0}57%{opacity:1}}
+@keyframes hireShine{from{transform:translateX(-110%)}}@keyframes hireTitle{from{opacity:0;transform:translateY(14px) scale(.92)}}@keyframes hireSpark{0%{opacity:0;transform:scale(.2) rotate(-25deg)}40%{opacity:1}100%{opacity:0;transform:scale(1.1) translateY(-2cqw)}}
+
+@media (prefers-reduced-motion:reduce) {
+    .dialog:has(.recruitFlip) *,.hireArt:after {animation:none!important}
+    .hireBack {display:none}
+}
 .dialog:has(.heroUpgrade) {width:674px;background:#13304a;border-color:#ffcc52;padding:26px 20px 38px}
 .heroUpgrade {width:100%}
 .upgradeTitle,.heroProgress,.upgradeActions,.heroMeter {display:flex;align-items:center;justify-content:space-between;margin:0 18px}
@@ -555,6 +612,9 @@ body.paused #overlay {background:#000e;z-index:30}
 #tray {left:265px;width:151px;height:113px}
 #fryer {left:422px;width:159px;height:119px}
 #potato {left:583px;bottom:12px;width:62px;height:89px;background-position:85.7143% 66.6667%}
+#potatoShower {position:absolute;top:0;left:0;transform:scale(1.105);transform-origin:0 0;pointer-events:none}
+#potatoShower i,#potatoShower b {position:absolute;top:0;left:0;width:9px;border-radius:2px;background:linear-gradient(90deg,#fff7c0 17%,#ffda58 28%,#ffbc2e);border:1px solid #c76a13;box-shadow:inset 0 -2px #ee921c,0 2px 2px #742b1044}
+#potatoShower b {height:9px;border-radius:50%;background:radial-gradient(circle at 35% 32%,#fffbd1 24%,#ffcf26 40%,#ed8206);border:0;box-shadow:none}
 #potato.busy {background-image:none}
 #flying,#slash {pointer-events:none;position:absolute;inset:0;width:100%;height:100%}
 #slash {top:-3px;left:-30px;width:124px;height:92px}
@@ -600,7 +660,54 @@ body.paused #overlay {background:#000e;z-index:30}
   100% {translate:0 0}
 }}
 
-#thief {position:absolute;left:0;z-index:6;top:calc(var(--order-top) - 94px);width:90px;height:84px;background-position:100% 100%;touch-action:none}
+#thief {position:absolute;left:0;z-index:7;top:calc(var(--order-top) - 94px);width:90px;height:84px;background-position:100% 100%;touch-action:none}
 #thief:before {content:"!";position:absolute;top:-32px;left:36px;color:#ffd32c;font:bold 36px Arial;text-shadow:0 2px 4px #381321}
 #thief.fleeing {pointer-events:none}
 #thief.fleeing:before {display:none}
+
+#guide,#start.prompt::after {
+    position:absolute;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;
+    white-space:nowrap;background:#073b48;color:#ffed9d;border:3px solid #ffcf62;
+    font-size:25px;font-weight:800;padding:7px 25px;border-radius:28px;
+}
+#guide {bottom:calc(40px + var(--extra)*.07)}
+#guide.opening {left:57%;bottom:calc(160px + var(--extra)*.07)}
+.tutorialHand {
+    position:absolute;left:50%;top:50%;z-index:6;width:0;height:0;
+    pointer-events:none;display:block;
+}
+.tutorialHand::before,.tutorialHand::after {content:"";position:absolute;pointer-events:none}
+.tutorialHand::before {
+    width:30px;height:30px;left:-15px;top:-15px;border:4px solid #fff7c6;
+    border-radius:50%;background:#ffbd24;box-shadow:0 0 0 8px #ffce4699;
+    animation:tutorialPulse .95s ease-out infinite;
+}
+.tutorialHand::after {
+    left:-30px;top:-14px;width:120px;height:128px;
+    background:url('../../Assets/Art/Resources/TutorialHand.png') center/contain no-repeat;
+    filter:drop-shadow(1px 4px 3px #49230166);transform-origin:30px 14px;
+}
+#start:not(.prompt) .tutorialHand {display:none}
+#start .tutorialHand {left:86%;top:40%}
+#potato .tutorialHand {transform:scaleX(-1)}
+#counter button.guided {z-index:5}
+/* Three 380 ms breaths, then rest until the next 3 s interval. */
+@keyframes idlePulse {
+    0%,12.667%,25.333%,38%,100% {scale:1}
+    6.333%,19%,31.667% {scale:1.16}
+}
+@media (prefers-reduced-motion:no-preference) {
+    #counter button.idlePulse {animation:idlePulse 3s ease-in-out infinite}
+}
+button .tutorialHand::after {animation:tutorialPress 1.1s ease-in-out infinite}
+#potato .tutorialHand::after,[data-task=pack] .tutorialHand::after {animation-duration:1.8s}
+@keyframes tutorialPress {
+    0%,100% {transform:translateY(-18px)}
+    21%,80% {transform:scale(.9)}
+}
+@keyframes tutorialPulse {to {transform:scale(2);opacity:0}}
+@media (prefers-reduced-motion:reduce) {
+    .tutorialHand::before,button .tutorialHand::after {animation:none}
+}
+#start.prompt::after {content:"点击开门，开启新的一天";top:103%}
+#counter button.guided {outline:5px solid #ffdc60;outline-offset:2px;border-radius:24px}

@@ -12,7 +12,7 @@ namespace CosmicKitchen
         readonly Dictionary<string, Texture2D> art = new Dictionary<string, Texture2D>();
         string path;
         long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        float tick, sinceSave;
+        float sinceSave;
         bool paused, saveError;
         float scale, height, left, bottom;
         Vector2 down;
@@ -23,7 +23,6 @@ namespace CosmicKitchen
         {
             font = Font.CreateDynamicFontFromOSFont(new[] { "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans CJK", "Droid Sans Fallback" }, 36);
             if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if(characterGallery){SetupGallery();return;}
             StartFeedback();
             daySmoke=Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(),"-daySmoke")>=0;
             SetupView();
@@ -37,12 +36,13 @@ namespace CosmicKitchen
             InitDayCrew();
             Save();
             if(daySmoke)StartCoroutine(DaySmoke());
+            else if (Tutorial.GuestLimit == 1) BeginService();
         }
         Diner Read(string file)=>ProgressFile.Load(file,JsonUtility.FromJson<Diner>,message=>Debug.LogWarning(message));
 
         void Save()
         {
-            if (characterGallery || game == null || paused) return;
+            if (game == null || paused) return;
             game.savedAt = Math.Max(game.savedAt, Now);
             sinceSave = 0;
             try
@@ -55,16 +55,15 @@ namespace CosmicKitchen
 
         void OnApplicationPause(bool value)
         {
-            if (characterGallery || game == null || paused == value) return;
+            if (game == null || paused == value) return;
             if(value){ SuspendService(); Save(); }
             paused=value;
         }
-        void OnApplicationFocus(bool active) { if(!characterGallery && !active)SuspendService(); }
+        void OnApplicationFocus(bool active) { if(!active)SuspendService(); }
         void OnApplicationQuit() => Save();
 
         void Update()
         {
-            if(characterGallery){UpdateGallery();return;}
             if (paused || game == null) return;
             UpdateMusic();
             var safe = Screen.safeArea;
@@ -78,10 +77,12 @@ namespace CosmicKitchen
             bottom = height - 168;
             if(!daySmoke)
             {
-                if(!servicePaused)
+                if(!servicePaused) Fly(Time.unscaledDeltaTime);
+                if (Unlocking)
                 {
-                    Fly(Time.unscaledDeltaTime);
-                    tick=flightSeconds%60f;
+                    unlockTime += Time.unscaledDeltaTime;
+                    if (unlockTime >= UnlockDuration) unlocking = FeatureUnlock.None;
+                    return;
                 }
                 if(service==null) AdvanceDayRecruitment(Time.unscaledDeltaTime);
                 else AdvanceService(Time.unscaledDeltaTime);
