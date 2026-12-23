@@ -23,7 +23,49 @@ static class DinerCheck
         var saved=json.Serialize(legacy);
         Check(!saved.Contains("\"level\"") && !saved.Contains("\"floorStyles\""),"Retired save fields");
         Console.WriteLine("PASS Legacy wallet, recipes and crew");
+        CheckWeChatProgress(saved);
         DayServiceChecks.Run(game);
         Console.WriteLine("PASS");
+    }
+
+    static void CheckWeChatProgress(string legacy)
+    {
+        var store = new System.Collections.Generic.Dictionary<string,string>();
+        bool full = false;
+        WeChatProgress Restart() => new WeChatProgress(
+            key => store.TryGetValue(key, out var value) ? value : "",
+            (key, value) => {
+                if (full && !key.EndsWith(".bak")) return 0;
+                store[key] = value;
+                return 1;
+            });
+        string path = Path.Combine("Library", "missing-" + Guid.NewGuid());
+        Diner Load(WeChatProgress session) => session.Load(path, json.Deserialize<Diner>, null);
+        var first = Restart();
+        Check(Load(first) == null, "First launch");
+        Check(first.Load("Tools/Fixtures/preview-v2.json", json.Deserialize<Diner>, null).coins == 37, "Old file");
+        first.Write(legacy);
+        var second = Restart();
+        var game = Load(second);
+        Check(game.coins == 37 && game.roster.Count == 3, "Cold launch");
+        game.coins = 123;
+        second.Write(json.Serialize(game));
+        Check(Load(Restart()).coins == 123, "Latest balance");
+        full = true;
+        try { second.Write(legacy); throw new Exception("Write failure ignored"); }
+        catch (IOException) {}
+        Check(Load(Restart()).coins == 123, "Failed write preserves primary");
+        full = false;
+        store["ck.orbit-v2"] = "{}";
+        var recovered = Restart();
+        Check(Load(recovered).coins == 123, "Backup recovery");
+        recovered.Write(legacy);
+        Check(Load(Restart()).coins == 37 && store["ck.orbit-v2.bak"] != "{}", "Repair primary");
+        store["ck.orbit-v2"] = store["ck.orbit-v2.bak"] = "{}";
+        try { Load(Restart()); throw new Exception("Corrupt storage treated as new"); }
+        catch (InvalidDataException) {}
+        try { Load(new WeChatProgress(key => null, null)); throw new Exception("Read error treated as new"); }
+        catch (IOException) {}
+        Console.WriteLine("PASS WeChat migration, restart, recovery and storage errors");
     }
 }

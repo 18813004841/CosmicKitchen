@@ -162,7 +162,7 @@ namespace CosmicKitchen
         {
             switch (id)
             {
-                case "Bobo":    return new DaySkill(DaySkillKind.Soothe, 50 + grade * 10);
+                case "Bobo":    return new DaySkill(DaySkillKind.Soothe, 35 + grade * 7);
                 case "Luma":    return new DaySkill(DaySkillKind.Assist, 40 - grade * 5);
                 case "Yan":     return new DaySkill(DaySkillKind.Promote, 5 + grade * 5);
                 case "AuntGu":  return new DaySkill(DaySkillKind.Welcome, 6 + grade * 2);
@@ -221,12 +221,32 @@ namespace CosmicKitchen
             return true;
         }
 
+        [OptionalField] public int bestDailyRevenue;
+        // Older saves only have a peak, so start both cumulative counters at zero.
+        [OptionalField] public long totalRevenue, todayRevenue;
+        [OptionalField] public int revenueDay;
+
+        public static int BeijingDay(long seconds) => (int)((seconds + 8 * 3600) / 86400);
+
+        public void RecordRevenue(int value, long seconds)
+        {
+            int day = BeijingDay(seconds);
+            if (day != revenueDay)
+            {
+                revenueDay = day;
+                todayRevenue = 0;
+            }
+            totalRevenue += value;
+            todayRevenue += value;
+        }
+
         public void RecordDay(DayService service)
         {
             daysClosed++;
             lastServed = service.served;
             lastLost = service.lost;
             lastEarned = service.earned;
+            if (daysClosed >= 3) bestDailyRevenue = Math.Max(bestDailyRevenue, lastEarned);
             lastPromotionRate = service.promotionRate;
             lastPromotion = service.promotionEarned;
             lastStreak = service.streakEarned;

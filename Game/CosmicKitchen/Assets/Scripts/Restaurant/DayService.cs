@@ -16,9 +16,9 @@ namespace CosmicKitchen
         internal double time;
         public float remaining => (float)time;
         public const float WarningRatio = .25f;
-        public bool UpdateWarning(float secondsLeft)
+        public bool UpdateWarning(float secondsLeft, bool nobleActive = false)
         {
-            if (remaining > patience * WarningRatio)
+            if ((nobleActive && !noble) || remaining > patience * WarningRatio)
             {
                 warningAt = -1;
                 return false;
@@ -51,12 +51,11 @@ namespace CosmicKitchen
         public bool DrinkServed => queue.Count>0 && queue[0].gotDrink;
         public bool NobleActive => queue.Count>0 && queue[0].noble;
         bool nobleVisited;
-        public bool ServeDrink() => ServeDrink(0);
-        bool ServeDrink(int index)
+        public bool ServeDrink()
         {
-            if (Ended || !Filled || queue.Count<=index || !queue[index].drink || queue[index].gotDrink) return false;
+            if (Ended || !Filled || queue.Count==0 || !queue[0].drink || queue[0].gotDrink) return false;
             Filled = false;
-            queue[index].gotDrink = true;
+            queue[0].gotDrink = true;
             return true;
         }
         // Cash from the same order shares one breakdown, regardless of pickup order.
@@ -92,6 +91,7 @@ namespace CosmicKitchen
         public int HoldingTask { get; private set; }
         public float Progress { get; private set; }
         public const int TrayCapacity = 5;
+        public bool TapSlice => game.StationLevel(0)>=3;
         public bool AutoTray => !Progression.Guided && game.StationLevel(1)>=3;
         public bool TapPour => game.StationLevel(2)>=3;
         public bool AutoPack => !Progression.Guided && game.StationLevel(3)>=3;
@@ -114,17 +114,13 @@ namespace CosmicKitchen
         public bool CanPack => AtCounter && (!queue[0].drink || DrinkServed) &&
             (!queue[0].fries || queue[0].gotFries);
 
-        // Distribute only finished stock. A noble locks the entire queue.
+        // Only the current guest may receive finished stock.
         void Dispatch()
         {
             if(AutoServe)
             {
-                for(int i=0;i<queue.Count && (Filled || Fries>0);i++)
-                {
-                    if(i>0 && NobleActive) break;
-                    if(ServeDrink(i)) SideDelivered?.Invoke(i,true);
-                    if(Fries>(trayDelay>0?1:0) && ServeFries(i)) SideDelivered?.Invoke(i,false);
-                }
+                if(ServeDrink()) SideDelivered?.Invoke(0,true);
+                if(Fries>(trayDelay>0?1:0) && ServeFries()) SideDelivered?.Invoke(0,false);
             }
             if(AutoTray && trayDelay<=0 && TakeFries())
             {
@@ -156,7 +152,7 @@ namespace CosmicKitchen
         public float ReadyTime => CutTime + game.StationSeconds(1);
         public void CancelSlicing()
         {
-            if (FryTime < 0 || FryTime >= SliceTime) return;
+            if (TapSlice || FryTime < 0 || FryTime >= SliceTime) return;
             fryTime = -1;
             FryerPortions = 0;
         }
@@ -183,12 +179,11 @@ namespace CosmicKitchen
             if (FryerPortions == 0) fryTime = -1;
             return true;
         }
-        public bool ServeFries() => ServeFries(0);
-        bool ServeFries(int index)
+        public bool ServeFries()
         {
-            if (Ended || Fries==0 || queue.Count<=index || !queue[index].fries || queue[index].gotFries) return false;
+            if (Ended || Fries==0 || queue.Count==0 || !queue[0].fries || queue[0].gotFries) return false;
             Fries--;
-            queue[index].gotFries = true;
+            queue[0].gotFries = true;
             return true;
         }
 
@@ -251,7 +246,7 @@ namespace CosmicKitchen
         public float VacuumY { get; private set; }
         public bool VacuumLeft { get; private set; }
         public float Suction { get; private set; }
-        const float VacuumSpeedScale=2f/3f;
+        const float VacuumSpeedScale=5f/6f;
         public float PickupDelay => (127-17*game.VacuumLevel)/100f/VacuumSpeedScale;
         public bool VacuumSeeking => vacuumTarget>=0;
         int vacuumTarget=-1;
@@ -344,6 +339,7 @@ namespace CosmicKitchen
             cash[i] = 0;
             PendingCash -= value;
             game.coins += value;
+            game.RecordRevenue(value, System.DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             earned += value;
             var sale = sales[i];
             Sale.Take(ref sale.food, ref value);

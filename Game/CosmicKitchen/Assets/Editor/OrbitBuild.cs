@@ -6,6 +6,20 @@ using CosmicKitchen;
 
 public static class OrbitBuild
 {
+    [MenuItem("Tools/Cosmic Kitchen/Build WeChat (Optimized)")]
+    public static void WeChat()
+    {
+        var root=System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath,".."));
+        var script=System.IO.Path.Combine(root,"Tools","BuildWeChat.ps1");
+        var shell=Environment.GetEnvironmentVariable("CK_PWSH") ?? "pwsh.exe";
+        var bundled=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe");
+        if(shell=="pwsh.exe" && System.IO.File.Exists(bundled)) shell=bundled;
+        AssetDatabase.SaveAssets();
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(shell,
+            $"-NoProfile -NoExit -File \"{script}\" -Editor \"{EditorApplication.applicationPath}\"")
+            { WorkingDirectory=root, UseShellExecute=true });
+    }
     [InitializeOnLoadMethod]
     static void ScheduleGameIcon()
     {
@@ -28,10 +42,13 @@ public static class OrbitBuild
         var foods = JsonUtility.FromJson<Pantry>(Resources.Load<TextAsset>("RestaurantConfig/Ingredients").text);
         void Require(string asset,int width=0,int height=0)
         {
-            var art=Resources.Load<Texture2D>(asset);
+            var art=asset=="JinjinLoading" ? Resources.Load<Texture2D>(asset) : RestaurantMainScene.LoadArt(asset);
             if(!art)throw new Exception("Missing "+asset);
             if(width>0 && art.width*height!=art.height*width)
                 throw new Exception($"Incorrect proportions for {asset} ({art.width} x {art.height}). Reimport the room textures.");
+#if CK_PACKED_ART
+            if(asset!="JinjinLoading") UnityEngine.Object.DestroyImmediate(art);
+#endif
         }
         var rules=JsonUtility.FromJson<Expedition>(Resources.Load<TextAsset>("RestaurantConfig/Expedition").text);
         var restaurant=Diner.NewDayGame();
@@ -60,6 +77,7 @@ public static class OrbitBuild
         foreach(var name in new[]{"Luma","Fade","Frame","Ticket","Wok"})Require("Stars/Upgrade"+name);
         foreach(var name in new[]{"DayGuests","CabinPlate","ButtonGlass","CitrusSoda","CoinVacuum","OrderPaw","OrderPending","PaperFold","TutorialHand"}) Require(name);
         Require("DinerLobby");
+        Require("DinerFriends",1,1);
         Require("JinjinLoading",9,16);
         Require("CrewClipboard");
         Require("CrewControls",1,1);

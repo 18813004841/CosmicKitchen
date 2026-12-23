@@ -81,14 +81,11 @@ namespace CosmicKitchen
             float y=(height-h)/2;
             if(pause)
             {
-                ui.cardOpacity=.88f;
-                ui.Picture(Texture2D.whiteTexture,new Rect(0,0,1,1),-left/scale,-topInset,
-                    Screen.width/scale,Screen.height/scale,shadow:true,clipToSafeArea:false);
-                ui.cardOpacity=1;
+                DrawScrim(Tint(0,0,0,.88f));
             }
             else
             {
-                Box(0,0,720,height,Tint(.12f,.07f,.04f,.65f));
+                DrawScrim(Tint(.12f,.07f,.04f,.65f));
                 HitBox(0,0,720,y,LobbyBack);
                 HitBox(0,y+h,720,y,LobbyBack);
             }
@@ -139,21 +136,21 @@ namespace CosmicKitchen
             Text(x+93,y+251,96,31,progress,18,ready?cocoa:forest);
         }
 
+        const int RecruitHeight=940;
         void DrawDayRecruit()
         {
-            float y=DrawCrewClipboard("招募助手",832,CrewIcon.Horn);
-            CrewWallet(269,y+125);
-            // Artwork pivots at the top left. Mirror the two tilted cards about x=360.
+            float y=DrawCrewClipboard("招募助手",RecruitHeight,CrewIcon.Horn,wallet:true);
             var back=Texture(RecruitArt+"Back");
             var uv=new Rect(0,0,1,1);
-            ui.Picture(back,uv,126,y+257,173,247,angle:13);
-            ui.Picture(back,uv,425,y+218,173,247,angle:-13);
-            Image(RecruitArt+"Back",360,y+194,210,300);
-            Glint(186,y+193,45);
-            Glint(522,y+452,44);
-            CrewButton(149,y+502,422,64,$"员工宿舍   {Residents().Count} 人  ›",OpenDayPool,true,25,CrewIcon.Moon);
-            Text(52,y+569,616,31,"只招募普通卡，重复卡转为 1 枚专属碎片",22,cocoa);
-            Text(52,y+600,616,30,"升级依次需要 10、30、90、270 枚碎片和金币",21,cocoa);
+            // Card pivots are at the upper left. Fan the pair around the center card.
+            ui.Picture(back,uv,98,y+208,206,294,angle:14);
+            ui.Picture(back,uv,422,y+158,206,294,angle:-14);
+            Image(RecruitArt+"Back",360,y+141,248,354);
+            Glint(134,y+163,44);
+            Glint(569,y+456,52);
+            Glint(195,y+467,26);
+            Text(50,y+505,620,40,"每次招募获得普通卡，重复时转为 1 枚专属碎片",23,forest);
+            Text(50,y+548,620,34,"升级需金币和碎片，依次消耗 10、30、90、270 枚",20,cocoa);
             bool maxed=DayPoolMaxed();
             void DrawOffer(int count,float x,string title)
             {
@@ -161,15 +158,28 @@ namespace CosmicKitchen
                 bool enabled=!maxed && game.coins>=cost;
                 Action buy=null;
                 if(enabled) buy=()=>RecruitDayHelper(count);
-                CrewButton(x,y+640,284,64,title,buy,count==1,28);
-                if(!maxed) CrewMark(CrewIcon.Coin,x+51,y+724,31);
-                Text(x+32,y+706,250,36,maxed?"全部满级":enabled?$"{cost:N0} 金币":$"{cost:N0} · 差 {cost-game.coins:N0}",21,enabled?forest:cocoa);
+                float top=y+610;
+                CrewButton(x,top,288,112,"",buy,count==1);
+                if(Holding(x,top,288,112) && enabled)top+=4;
+                Color ink=enabled?paperWhite:cocoa;
+                Text(x,top+12,288,45,title,32,ink);
+                if(!maxed)
+                {
+                    CrewMark(CrewIcon.Coin,x+111,top+77,36);
+                    Text(x+135,top+55,120,42,cost.ToString("N0"),27,ink,true);
+                }
+                else Text(x,top+55,288,42,"全部满级",23,ink);
+                if(!enabled && !maxed)Text(x,top+114,288,38,$"还差 {cost-game.coins:N0} 金币",22,cocoa);
             }
-            DrawOffer(1,66,"招募一次");
+            DrawOffer(1,62,"招募一次");
             DrawOffer(10,370,"十连招募");
-            Text(150,y+731,420,56,"查看阵容  ›",25,forest);
-            Box(299,y+775,120,2,forest);
-            HitBox(150,y+742,420,45,()=>nightPage=NightPage.Crew);
+            Box(76,y+779,568,2,Hex(0xe8c48b));
+            CrewMark(CrewIcon.Moon,110,y+839,42);
+            Text(136,y+803,209,70,$"员工宿舍  {Residents().Count}人",25,forest);
+            HitBox(66,y+799,282,78,OpenDayPool);
+            Box(359,y+816,2,44,Hex(0xe8c48b));
+            Text(374,y+803,271,70,"查看阵容  ›",26,forest);
+            HitBox(374,y+799,271,78,()=>nightPage=NightPage.Crew);
         }
 
         const int DormPageSize=6;

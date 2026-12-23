@@ -47,11 +47,58 @@ namespace CosmicKitchen
         }
     }
 
+    // Draw the lower part of a rounded button without stretching its corner radius.
+    public sealed class SkillFill : MaskableGraphic
+    {
+        float fraction;
+        public void Set(float value)
+        {
+            if(fraction==value)return;
+            fraction=value;
+            SetVerticesDirty();
+        }
+
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();
+            Rect rect=rectTransform.rect;
+            float radius=Mathf.Min(21,rect.height/2);
+            float level=rect.height*fraction;
+            void Row(float y)
+            {
+                float dy=Mathf.Max(0,radius-Mathf.Min(y,rect.height-y));
+                float inset=radius-Mathf.Sqrt(Mathf.Max(0,radius*radius-dy*dy));
+                int n=mesh.currentVertCount;
+                mesh.AddVert(new Vector3(rect.xMin+inset,rect.yMin+y),color,Vector2.zero);
+                mesh.AddVert(new Vector3(rect.xMax-inset,rect.yMin+y),color,Vector2.zero);
+                if(n<2)return;
+                mesh.AddTriangle(n-2,n,n-1);
+                mesh.AddTriangle(n-1,n,n+1);
+            }
+            Row(0);
+            for(int i=1;i<=10;i++)
+            {
+                float y=radius*(1-Mathf.Cos(i*Mathf.PI/20));
+                if(y>=level)break;
+                Row(y);
+            }
+            for(int i=10;i>0;i--)
+            {
+                float y=rect.height-radius*(1-Mathf.Cos(i*Mathf.PI/20));
+                if(y>=level)break;
+                Row(y);
+            }
+            Row(level);
+        }
+    }
+
     // Reuse retained UGUI widgets, including their UnityEvent bindings.
     public sealed class RestaurantPanel : MonoBehaviour
     {
-        sealed class Pool<T> where T:Graphic
+        sealed class Pool<T> where T:MaskableGraphic
         {
+            readonly bool clipped;
+            public Pool(bool clipped=true) { this.clipped=clipped; }
             readonly List<T> list=new List<T>();
             int used;
             public T Take(Transform parent,string name,int order,float x,float y,float w,float h)
@@ -61,6 +108,7 @@ namespace CosmicKitchen
                     var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(T));
                     go.layer=parent.gameObject.layer;
                     var item=go.GetComponent<T>();
+                    item.maskable=clipped;
                     item.raycastTarget=false;
                     var r=item.rectTransform;
                     r.SetParent(parent,false);
@@ -81,9 +129,19 @@ namespace CosmicKitchen
                 used=0;
             }
         }
+        readonly Pool<SkillFill> fills=new Pool<SkillFill>();
+        public void FillSkill(float x,float y,float w,float h,float fraction,Color tint)
+        {
+            if(fraction<=0)return;
+            var fill=fills.Take(transform,"Skill recharge",order++,x,y,w,h);
+            fill.color=tint;
+            fill.Set(fraction);
+        }
         readonly Pool<Image> boxes=new Pool<Image>();
         readonly Pool<Text> labels=new Pool<Text>();
         readonly Pool<RawImage> images=new Pool<RawImage>();
+        // Full-screen layers never join SafeArea's RectMask2D, even when reused.
+        readonly Pool<RawImage> backdrops=new Pool<RawImage>(false);
         readonly Pool<RecruitSurface> cards=new Pool<RecruitSurface>();
         public void CardLayer(Texture art,Rect uv,float cx,float cy,float w,float h,float yaw,float tilt,Color tint,float sheen=-1)
         {
@@ -150,15 +208,16 @@ namespace CosmicKitchen
             item.color=DisplayColor(c);
             item.text=value;
         }
-        public void Picture(Texture tex,Rect uv,float x,float y,float w,float h,bool shadow=false,bool clipToSafeArea=true,float angle=0,Color? tint=null)
+        public void Backdrop(Texture texture, Rect bounds, Color tint)
+        {
+            var item=backdrops.Take(transform,"Backdrop",order++,bounds.x,bounds.y,bounds.width,bounds.height);
+            item.texture=texture;
+            item.color=DisplayColor(tint);
+        }
+        public void Picture(Texture tex,Rect uv,float x,float y,float w,float h,bool shadow=false,float angle=0,Color? tint=null)
         {
             var item=images.Take(transform,"Artwork",order++,x,y,w,h);
             item.rectTransform.localRotation=angle==0?Quaternion.identity:Quaternion.Euler(0,0,angle);
-            // A pooled battle backdrop may become a regular icon on the next page.
-            if(item.maskable!=clipToSafeArea){
-                item.maskable=clipToSafeArea;
-                item.RecalculateClipping();
-            }
             var color=tint??(shadow?Color.black:Color.white);
             item.material=PictureMaterial();
             item.color=DisplayColor(color);
@@ -190,7 +249,7 @@ namespace CosmicKitchen
         }
         public void Finish()
         {
-            boxes.Finish();labels.Finish();images.Finish();cards.Finish();portraits.Finish();hits.Finish();
+            fills.Finish();boxes.Finish();labels.Finish();images.Finish();backdrops.Finish();cards.Finish();portraits.Finish();hits.Finish();
             for(int i=index;i<actions.Count;i++)actions[i]=null;
             index=order=0;
 

@@ -9,9 +9,13 @@
 /Game/CosmicKitchen/Recordings/
 
 # Local player builds
+/Builds/ReleaseTools/
+/Builds/Releases/
+/Builds/CloudBase/wxgame/*.data.bin
 /Builds/ArtChecks/
 /Builds/ArtSkillTest/
 /Builds/Optimization/
+/Builds/WeChat-Optimized/
 /Builds/CabinPreview/
 /Builds/Android/
 /Builds/APK1213/

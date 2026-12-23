@@ -58,13 +58,14 @@ namespace CosmicKitchen
             ui.Portrait(portrait.texture, StaffUV(portrait,face), cx, cy, size);
         }
 
-        void DayFrame(float x, float y, float w, float h, Color fill, float radius, bool light = false)
+        void DayFrame(float x, float y, float w, float h, Color fill, float radius, bool light = false, float recharge = 0)
         {
             Box(x, y + 6, w, h, Tint(.18f,.06f,.02f,.5f), radius);
             Box(x, y, w, h, coffee, radius);
             Box(x + 2, y + 2, w - 4, h - 5, light ? caramel : Gold, radius - 2);
             Box(x + 5, y + 4, w - 10, h - 10, light ? Color.white : sea, radius - 4);
             Box(x + 6, y + 7, w - 12, h - 15, fill, radius - 6);
+            if(recharge>0) ui.FillSkill(x+6,y+7,w-12,h-15,recharge,Hex(0x087963));
             if (!light)
             {
                 ui.cardOpacity = .32f;
@@ -86,6 +87,8 @@ namespace CosmicKitchen
                 thickness, color, r, round, -Mathf.Atan2(dy, dx) * Mathf.Rad2Deg);
         }
 
+        string SlicePrompt => service.TapSlice ? "点击土豆切条" : "按住土豆切条";
+
         void DrawDayGame()
         {
             if (service == null) { DrawDayLobby(); return; }
@@ -101,12 +104,15 @@ namespace CosmicKitchen
             if (!servicePaused) DrawReceipts();
             else if (!service.Ended)
             {
-                float y=DrawCrewClipboard("营业暂停",896,CrewIcon.Check,pause:true);
+                float y=DrawCrewClipboard("营业暂停",PauseHeight,CrewIcon.Check,pause:true);
                 PaperTile(69,y+132,582,76,28);
                 Text(79,y+140,166,55,"营业中",26,forest);
                 Text(246,y+140,197,55,$"已接待 {service.served} 位",24,cocoa);
                 CrewMark(CrewIcon.Coin,487,y+170,42);
                 Text(507,y+140,132,55,service.earned.ToString("N0"),25,cocoa);
+                AudioSwitch(69,y+226,"音效",effectsEnabled,ToggleEffects);
+                AudioSwitch(367,y+226,"背景音乐",musicEnabled,ToggleMusic);
+                y+=92;
                 void Tip(int row,string title,string first,string second)
                 {
                     float top=y+230+row*137;
@@ -120,7 +126,7 @@ namespace CosmicKitchen
                 }
                 Tip(0,"连线出餐","横竖连接食材，滑回上一格可撤销",Tutorial.Guided ? "完成后长按打包按钮" : "一笔双菜 +25%，三菜 +60%");
                 if (!Tutorial.Fries) Tip(1,"打包","做好餐点后，按住打包按钮","进度满后自动交给顾客");
-                else Tip(1,"提前备餐","按住切条，"+(service.AutoTray?"自动装盘":"点锅装盘")+"，"+(game.autoServe?"成品自动送餐":"点盘送餐"),
+                else Tip(1,"提前备餐",(service.TapSlice?"点击切条，":"按住切条，")+(service.AutoTray?"自动装盘":"点锅装盘")+"，"+(game.autoServe?"成品自动送餐":"点盘送餐"),
                     !Tutorial.Drinks ? "备好餐点后长按打包" : (service.TapPour?"点击接饮料":"长按接饮料")+(game.autoServe?"，自动递送":"，点按递送")+(service.AutoPack?"，自动打包":"，长按打包"));
                 if (Tutorial.Guided) Tip(2,"收取金币","打包后横向滑动收取金币","收齐最后一单的金币后结算");
                 else if (Tutorial.ShowHand) Tip(2,"记得收款","滑过钱币收款，点击小偷赶走它","超时扣单价的 20%，打烊后散钱不计入");
@@ -129,36 +135,53 @@ namespace CosmicKitchen
                     "贵族光临时优先服务，其他顾客暂停消耗耐心",21,forest);
                 CrewButton(67,y+701,275,78,"回到餐厅",ReturnToDiner,false,29);
                 CrewButton(357,y+701,296,78,"继续营业",ServiceBack,true,32);
+                if (!string.IsNullOrEmpty(buildLabel)) Text(58,y+839,604,32,buildLabel,20,cocoa);
                 Text(58,y+791,604,48,"提前离开保留已收金币，本次营业不计入进度",21,cocoa);
             }
         }
 
+        const float PauseHeight=988;
+
+        void AudioSwitch(float x,float y,string label,bool on,Action toggle)
+        {
+            HitBox(x,y,284,76,toggle);
+            if(Holding(x,y,284,76))y+=3;
+            PaperTile(x,y,284,76,24);
+            Text(x+18,y,130,76,label,26,forest,true);
+            float track=x+157;
+            Box(track,y+12,110,52,on?Hex(0x397339):Hex(0x856348),26);
+            Text(track+(on?5:49),y,56,76,on?"开":"关",23,paperWhite);
+            Box(track+(on?63:5),y+17,42,42,paperWhite,21);
+        }
+
+        float DayHeaderY => headerCenter > 0 ? headerCenter : 54 - CompactDay * 12;
+        float WalletX => InfoLeft + 211 * infoScale;
+
         void DrawDayHeader()
         {
-            float y = 54 - CompactDay * 12;
-            DayFrame(24, y - 28, 180, 56, deepSea, 28);
-            Icon(Symbol.Sun, 54, y - 2, 74);
-            Text(85, y - 29, 114, 56, "营业中", 27, Cream);
-            DayFrame(227, y - 36, 226, 72, deepSea, 36);
-            Box(262, y - 27, 16, 12, Gold, 4);
-            DayCircle(270, y + 1, 22, caramel);
-            DayCircle(270, y, 21, Gold);
-            DayCircle(270, y, 17, Cream);
-            DayLine(270, y, 270, y - 12, 4, coffee);
-            DayLine(270, y, 280, y + 4, 4, coffee);
-            int seconds = Mathf.CeilToInt(service.left);
-            Text(293, y - 34, 149, 62, service.Progression.Guided ? "不限时" : $"{seconds / 60:00}:{seconds % 60:00}", 43, seconds <= 10 ? Pink : butter);
-            DayFrame(480, y - 28, 144, 56, deepSea, 28);
-            Icon(Symbol.Coin, 505, y - 1, 60);
-            string total = game.coins.ToString();
-            Text(529, y - 30, 87, 56, total, Math.Min(30, 132 / total.Length), butter);
-            DayFrame(638, y - 30, 60, 60, deepSea, 30);
-            Box(656, y - 14, 9, 26, Gold, 5);
-            Box(671, y - 14, 9, 26, Gold, 5);
-            if (!Unlocking && !servicePaused && !service.Ended) HitBox(631, y - 37, 74, 74, () =>
+            const float pause = 46;
+            float y = DayHeaderY;
+            DayFrame(pause - 30, y - 30, 60, 60, deepSea, 30);
+            Box(pause - 12, y - 14, 9, 26, Gold, 5);
+            Box(pause + 3, y - 14, 9, 26, Gold, 5);
+            if (!Unlocking && !servicePaused && !service.Ended) HitBox(pause - 37, Mathf.Max(0, y - 37), 74, 74, () =>
             {
                 if (service != null) ServiceBack();
             });
+
+            int seconds = Mathf.CeilToInt(service.left);
+            bool guided = service.Progression.Guided;
+            string time = guided ? "不限时" : $"{seconds / 60:00}:{seconds % 60:00}";
+            string total = game.coins.ToString();
+            float s = infoScale;
+            DayFrame(InfoLeft, y - 30, InfoWidth * s, 60, deepSea, 30);
+            Icon(Symbol.Sun, InfoLeft + 42 * s, y - 1, 52 * s);
+            Text(InfoLeft + 68 * s, y - 31, 108 * s, 58, time, (int)(32 * s),
+                !guided && seconds <= 10 ? Pink : butter);
+            Box(InfoLeft + 181 * s, y - 17, 2, 32, Gold, 1);
+            Icon(Symbol.Coin, WalletX, y - 1, 48 * s);
+            Text(InfoLeft + 235 * s, y - 31, 64 * s, 58, total,
+                (int)(Math.Min(32, 100f / total.Length) * s), butter);
         }
 
         void DrawDayPayments()
@@ -249,7 +272,7 @@ namespace CosmicKitchen
             if (service.day >= 3 && !service.NobleActive && !service.AtCounter && !active && !servicePaused && !service.Ended)
                 HitBox(x, portraitTop, w, top + 23 - portraitTop, () =>
                 {
-                    if (stroke.Count == 0 && service.Prioritize(guest)) { ResetRecipe(); Sound(1); }
+                    if (stroke.Count == 0 && service.Prioritize(guest)) { ResetRecipe(); PlayCue(Cue.Cook); }
                 });
             float age = guest.sootheAt - service.left;
             float refill = age < 0 ? 1 : Mathf.Clamp01((age - SkillFlight) / .32f);
@@ -309,7 +332,7 @@ namespace CosmicKitchen
             if(service.AtCounter)
             {
                 Text(right-263,cy-22,138,41,guest.fries && !guest.gotFries ?
-                    (service.Fries>0 ? (game.autoServe?"自动送餐":"点盘送薯条") : service.FryTime<0 ? "按住土豆切条" :
+                    (service.Fries>0 ? (game.autoServe?"自动送餐":"点盘送薯条") : service.FryTime<0 ? SlicePrompt :
                     !service.FryReady ? "油炸中" : service.AutoTray?"自动装盘":"点锅取薯条") :
                     guest.drink && !service.DrinkServed ? service.Filled ? (game.autoServe?"自动送餐":"点击递饮料") : service.Pouring?"接饮料中":service.TapPour?"点击接饮料":"长按接饮料" : service.AutoPack?"自动打包":"长按打包",23,sea);
             }
@@ -414,7 +437,7 @@ namespace CosmicKitchen
 
         void DrawReceipts()
         {
-            var wallet = new Vector2(505,53-CompactDay*12);
+            var wallet = new Vector2(WalletX, DayHeaderY - 1);
             foreach (var item in receipts)
             {
                 float t = Mathf.Clamp01((cashClock-item.start)/.34f);
@@ -623,7 +646,7 @@ namespace CosmicKitchen
             {
                 float phase=.68f*t/service.SliceTime;
                 float cy=67-110*Mathf.Sin(Mathf.Min(1,phase/.08f)*1.57f);
-                float strike=phase*8.5f+.28f;
+                float strike=ChopPhase(t);
                 float beat=strike-Mathf.Floor(strike);
                 Tile(22,522,cy-46+3*Mathf.Sin(strike*6.28f),64,92);
                 if (beat<.82f)
@@ -705,7 +728,7 @@ namespace CosmicKitchen
                 if (!service.Fleeing) Text(x-20,y-36,40,39,"！",32,Gold);
             }
             var action = CurrentGuide;
-            string guide = TutorialProgress.Guide(action);
+            string guide = action==TutorialAction.Slice && service.TapSlice ? SlicePrompt : TutorialProgress.Guide(action);
             if (guide != null)
             {
                 float top = Tutorial.Fries ? SkillsTop + 9 : Y(33);
@@ -718,7 +741,7 @@ namespace CosmicKitchen
                     float target = action == TutorialAction.Pack ? 61 : action == TutorialAction.Serve ? 305 :
                         action == TutorialAction.Slice ? 555 : 450;
                     DrawTutorialHand(X(target), Y(48), TutorialIdle,
-                        hold: action == TutorialAction.Pack || action == TutorialAction.Slice);
+                        hold: action == TutorialAction.Pack || (action == TutorialAction.Slice && !service.TapSlice));
                 }
             }
             else if (cashClock < noticeUntil)
@@ -1053,8 +1076,10 @@ namespace CosmicKitchen
                 bool assist = skill.kind == DaySkillKind.Assist;
                 float remaining = shortcut ? service.shortcutLeft : assist ? service.assistLeft : 0;
                 bool justUsed = skill.timed && remaining > skill.power - 1.25f;
-                bool ready = shortcut && service.shortcutReady;
-                DayFrame(x, y, 216, h, justUsed ? Gold : ready ? Mint : deepSea, 27);
+                bool ready = skill.timed && remaining<=0;
+                float total=assist && service.assists==0 ? Mathf.Min(5,skill.power) : skill.power;
+                float charge=skill.timed && total>0 ? Mathf.Clamp01(1-remaining/total) : 0;
+                DayFrame(x,y,216,h,ready?Mint:deepSea,27,recharge:ready?0:charge);
                 float size = h - 6;
                 DayCircle(x + 46, y + h / 2, size * .54f, Gold);
                 DrawHelperPortrait(dayTeam[i].spec, x + 46, y + h / 2, size);
@@ -1066,8 +1091,9 @@ namespace CosmicKitchen
                 else if (assist) effect = stroke.Count > 0 ? "松手后代炒" : "自动代炒";
                 else if (skill.kind == DaySkillKind.Streak && service.streak > 0)
                     effect = $"本单 +{service.streak * skill.power}金";
-                Text(x + 89, y + h / 2 - 34, 117, 37, skill.name, 27, ready || justUsed ? coffee : Cream);
-                Text(x + 88, y + h / 2, 119, 32, effect, 19, ready || justUsed ? coffee : Mint);
+                float center=y+h/2;
+                Text(x + 89, center - 33, 117, 37, skill.name, 27, ready ? coffee : justUsed ? Gold : Cream);
+                Text(x + 88, center, 119, 29, effect, 19, ready ? coffee : Mint);
             }
         }
     }

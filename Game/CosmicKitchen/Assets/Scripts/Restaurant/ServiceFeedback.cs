@@ -5,43 +5,115 @@ namespace CosmicKitchen
     public sealed partial class RestaurantMainScene
     {
         bool economyMode=false;
+        const string EffectsKey="ck.effects", MusicKey="ck.music";
+        bool effectsEnabled, musicEnabled;
+
+        void SaveAudioSetting(string key, bool enabled)
+        {
+            if(daySmoke)return;
+            PlayerPrefs.SetInt(key,enabled?1:0);
+            PlayerPrefs.Save();
+        }
+
+        void ToggleEffects()
+        {
+            effectsEnabled=!effectsEnabled;
+            if(speaker)
+            {
+                speaker.mute=!effectsEnabled;
+                if(!effectsEnabled)
+                {
+                    speaker.Stop();
+                    patienceAlert.Stop();
+                    pourAudio.Stop();
+                    bagAudio.Stop();
+                }
+            }
+            SaveAudioSetting(EffectsKey,effectsEnabled);
+        }
+
+        void ToggleMusic()
+        {
+            musicEnabled=!musicEnabled;
+            if(music)music.mute=!musicEnabled;
+            SaveAudioSetting(MusicKey,musicEnabled);
+        }
         AudioSource speaker;
+        AudioSource patienceAlert;
+        enum Cue { ButtonTap, DishRight, DishWrong, PotatoChop, FryerSizzle, FriesLift,
+                   DrinkPour, BagFold, BagSeal, ServeOrder, ShiftReport,
+                   PotatoChop2, PotatoChop3, PotatoChop4, PatienceAlert,
+                   Tap, Cook, Coin, Recipe, Shutter, Patience, Soothe, CoinDrop }
+        static readonly Cue[] knifeHits = { Cue.PotatoChop, Cue.PotatoChop2, Cue.PotatoChop3, Cue.PotatoChop4 };
+        static readonly float[] knifeLevels = { 1f, .96f, .98f, .99f, .96f, 1f };
+        // Playback gains from the approved mix. Frequent taps and knife hits are softer.
+        static float CueGain(Cue cue)
+        {
+            switch(cue)
+            {
+                case Cue.ButtonTap: return .90f;
+                case Cue.DishRight: return .41f;
+                case Cue.DishWrong: return .43f;
+                case Cue.FryerSizzle: return .22f;
+                case Cue.FriesLift: return .34f;
+                case Cue.DrinkPour: return .51f;
+                case Cue.BagFold: return .43f;
+                case Cue.BagSeal: return .85f;
+                case Cue.ServeOrder: return .42f;
+                case Cue.ShiftReport: return .33f;
+                case Cue.Coin:
+                case Cue.Soothe: return .84f;
+                case Cue.Recipe: return .91f;
+                case Cue.Patience:
+                case Cue.PatienceAlert: return .92f;
+                case Cue.CoinDrop: return .65f;
+                default: return 1f;
+            }
+        }
+        int lastServeFrame=-1;
+        AudioClip[] cues;
+        AudioSource pourAudio, bagAudio;
+        bool wasPacking;
+        int soundSequence;
+
+        void PlayCue(Cue cue, float volume=1f)
+        {
+            if(!speaker || speaker.mute || !cues[(int)cue])return;
+            soundSequence++;
+            // Auto-service can deliver both fries and a drink in one frame.
+            if(cue==Cue.ServeOrder)
+            {
+                if(lastServeFrame==Time.frameCount)return;
+                lastServeFrame=Time.frameCount;
+            }
+            speaker.PlayOneShot(cues[(int)cue],CueGain(cue)*volume);
+        }
+
+        AudioSource CueSource(Cue cue, bool loop)
+        {
+            var source=gameObject.AddComponent<AudioSource>();
+            source.playOnAwake=false;
+            source.loop=loop;
+            source.clip=cues[(int)cue];
+            source.volume=CueGain(cue);
+            return source;
+        }
+
+        void UpdateStationAudio()
+        {
+            if(!speaker)return;
+            bool active=!speaker.mute && !paused && !servicePaused && service!=null && !service.Ended;
+            bool pouring=active && service.Pouring;
+            if(pouring && !pourAudio.isPlaying && pourAudio.clip)pourAudio.Play();
+            else if(!pouring && pourAudio.isPlaying)pourAudio.Stop();
+            bool packing=active && service.Packing;
+            if(packing && !wasPacking && bagAudio.clip)bagAudio.Play();
+            else if(!packing && bagAudio.isPlaying)bagAudio.Stop();
+            wasPacking=packing;
+        }
         AudioSource music;
         AudioClip kitchenMusic, dayMusic;
         bool musicPaused;
-        AudioClip[] sounds;
-        static AudioClip Chime(string name,params int[] notes)
-        {
-            const int hz=22050;
-            int length=notes.Length==1?1600:3200;
-            var samples=new float[length*notes.Length];
-            for(int n=0;n<notes.Length;n++)
-                for(int i=0;i<length;i++){
-                    double t=(double)i/length;
-                    double wave=2*Math.PI*i*notes[n]/hz;
-                    samples[n*length+i]=(float)(Math.Min(1,t*25)*(1-t)*(1-t)*(.18*Math.Sin(wave)+.045*Math.Sin(wave*2)));
-                }
-            var clip=AudioClip.Create(name,samples.Length,1,hz,false);
-            clip.SetData(samples,0);
-            return clip;
-        }
-        static AudioClip ShutterClip()
-        {
-            const int hz=22050;
-            var samples=new float[3500];
-            var noise=new System.Random(17);
-            // Two short mechanical clicks, for closing and reopening the shutter.
-            for(int i=0;i<samples.Length;i++)
-            {
-                bool second=i>=1450;
-                double t=(i-(second?1450:0))/(double)hz;
-                double click=.32*(noise.NextDouble()-.5)+.09*Math.Sin(2*Math.PI*(second?730:1250)*t);
-                samples[i]=(float)(click*Math.Exp(-85*t));
-            }
-            var clip=AudioClip.Create("Shutter",samples.Length,1,hz,false);
-            clip.SetData(samples,0);
-            return clip;
-        }
         AudioClip LoadMusic(string name)
         {
             var clip=Resources.Load<AudioClip>(name);
@@ -50,21 +122,33 @@ namespace CosmicKitchen
         }
         void StartFeedback()
         {
+            int defaultOn=PlayerPrefs.GetInt("ck.silent",0)==1?0:1;
+            effectsEnabled=PlayerPrefs.GetInt(EffectsKey,defaultOn)==1;
+            musicEnabled=PlayerPrefs.GetInt(MusicKey,defaultOn)==1;
             economyMode=PlayerPrefs.GetInt("ck.power",SystemInfo.systemMemorySize>0&&SystemInfo.systemMemorySize<=3072?1:0)==1;
             Application.targetFrameRate=economyMode?30:60;
             if(Application.isBatchMode)return;
             if(!FindObjectOfType<AudioListener>())gameObject.AddComponent<AudioListener>();
             speaker=gameObject.AddComponent<AudioSource>();
             speaker.playOnAwake=false;
-            speaker.mute=PlayerPrefs.GetInt("ck.silent",0)==1;
-            sounds=new[]{Chime("Tap",660),Chime("Cook",392,523),Chime("Coin",1046,1318),Chime("Recipe",523,659,784,1046),ShutterClip(),Chime("Patience",988,740,988),Chime("Soothe",659,988,1318),Chime("CoinDrop",2093,2637,3136)};
+            speaker.mute=!effectsEnabled;
+            var names=Enum.GetNames(typeof(Cue));
+            cues=new AudioClip[names.Length];
+            for(int i=0;i<names.Length;i++)
+            {
+                cues[i]=Resources.Load<AudioClip>(names[i]);
+                if(!cues[i])Debug.LogWarning("Missing sound: "+names[i],this);
+            }
+            pourAudio=CueSource(Cue.DrinkPour,true);
+            bagAudio=CueSource(Cue.BagFold,false);
+            patienceAlert=CueSource(Cue.PatienceAlert,false);
             kitchenMusic=LoadMusic("PicnicOrbit");
             dayMusic=LoadMusic("BounceBean-Full-Loop");
             music=gameObject.AddComponent<AudioSource>();
             music.playOnAwake=false;
             music.loop=true;
             music.volume=0f;
-            music.mute=speaker.mute;
+            music.mute=!musicEnabled;
         }
         void UpdateMusic()
         {
@@ -72,6 +156,7 @@ namespace CosmicKitchen
             bool pauseMusic=service!=null && (servicePaused || service.Ended);
             if(musicPaused!=pauseMusic){
                 musicPaused=pauseMusic;
+                if(musicPaused && patienceAlert)patienceAlert.Stop();
                 if(musicPaused)music.Pause();
                 else music.UnPause();
             }
@@ -89,14 +174,24 @@ namespace CosmicKitchen
             if(target && music.volume!=volume)
                 music.volume=Mathf.MoveTowards(music.volume,volume,step);
         }
+        void PlayPatienceAlert()
+        {
+            if(!speaker || speaker.mute)return;
+            if(!patienceAlert.clip || patienceAlert.clip.loadState==AudioDataLoadState.Failed)
+            {
+                patienceAlert.clip=cues[(int)Cue.Patience];
+                patienceAlert.volume=CueGain(Cue.Patience);
+                if(!patienceAlert.clip || patienceAlert.clip.loadState==AudioDataLoadState.Failed)return;
+            }
+            // Nearby warnings from different guests should not restart the same bell.
+            if(!patienceAlert.isPlaying)patienceAlert.Play();
+        }
         void StopFeedback()
         {
+            if(pourAudio)pourAudio.Stop();
+            if(bagAudio)bagAudio.Stop();
+            if(patienceAlert)patienceAlert.Stop();
             if(music)music.Stop();
-            if(sounds!=null)foreach(var clip in sounds)if(clip)Destroy(clip);
-        }
-        void Sound(int index)
-        {
-            if(speaker && !speaker.mute)speaker.PlayOneShot(sounds[index]);
         }
     }
 }

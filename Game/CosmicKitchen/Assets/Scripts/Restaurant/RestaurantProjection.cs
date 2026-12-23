@@ -45,6 +45,10 @@ namespace CosmicKitchen
         }
         void OnDestroy()
         {
+            CloseFriends();
+#if CK_PACKED_ART
+            foreach(var texture in art.Values) if(texture) Destroy(texture);
+#endif
             StopFeedback();
             if(recruitRoom) Destroy(recruitRoom);
             if(skyMaterial)Destroy(skyMaterial);
@@ -58,8 +62,26 @@ namespace CosmicKitchen
         }
         Texture2D Texture(string name)
         {
-            if(!art.TryGetValue(name,out var tex))art[name]=tex=Resources.Load<Texture2D>(name);
+            if(!art.TryGetValue(name,out var tex))art[name]=tex=LoadArt(name);
             return tex;
+        }
+        public static Texture2D LoadArt(string name)
+        {
+#if CK_PACKED_ART
+            var data=Resources.Load<TextAsset>(name+".png");
+            if(!data) throw new InvalidOperationException("Missing packed texture "+name);
+            var texture=new Texture2D(2,2,TextureFormat.RGBA32,false) { name=name };
+            try
+            {
+                if(!texture.LoadImage(data.bytes,true))
+                    throw new InvalidOperationException("Invalid packed texture "+name);
+                texture.wrapMode=name=="FlightSky" || name=="PaperFold" ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+                return texture;
+            }
+            finally { Resources.UnloadAsset(data); }
+#else
+            return Resources.Load<Texture2D>(name);
+#endif
         }
         void Box(float x,float y,float w,float h,Color c,float radius=0)
         {
@@ -68,10 +90,19 @@ namespace CosmicKitchen
         void Text(float x,float y,float w,float h,string value,int size,Color c,bool start=false)
             =>ui.Label(x,y,w,h,value,size,c,start,font);
         bool Holding(float x,float y,float w,float h)=>pressed&&!dragged&&new Rect(x,y,w,h).Contains(down);
+        // The safe root's origin is below the notch and may be inset horizontally.
+        Rect ScreenBounds => new Rect(-left/scale,-topInset,Screen.width/scale,viewportHeight/scale);
+        void DrawScrim(Color color) => ui.Backdrop(Texture2D.whiteTexture,ScreenBounds,color);
+
         void HitBox(float x,float y,float w,float h,Action action)
         {
-            if (Unlocking) return;
-            ui.Hit(x,y,w,h,()=>{if(!dragged && !Unlocking){Sound(0);action();}});
+            if (Unlocking || friendsOpen) return;
+            ui.Hit(x,y,w,h,()=>{
+                if(dragged || Unlocking)return;
+                int before=soundSequence;
+                action();
+                if(before==soundSequence)PlayCue(Cue.ButtonTap);
+            });
         }
         void Image(string name,float x,float y,float w,float h,bool shadow=false)
         {
@@ -85,6 +116,7 @@ namespace CosmicKitchen
 
         void LateUpdate()
         {
+            UpdateStationAudio();
             if(paused||scale<=0||game==null)return;
             // World y=0 is the safe top. Clear and draw the pixels above it too.
             float worldHeight=height+BottomInset;
@@ -100,8 +132,10 @@ namespace CosmicKitchen
             if(lobbyObjects.activeSelf!=(service==null))lobbyObjects.SetActive(service==null);
             if(service==null) PlaceLobbyProps();
             DrawDayGame();
+            if(friendsOpen)DrawFriends();
             if (Unlocking && !servicePaused) DrawUnlock();
-            if(saveError)Text(0,0,720,40,"存档失败，请检查可用空间",22,Pink);
+            if(loadError)Text(0,0,720,40,"读档失败，本次进度不会保存，请重启小游戏",22,Pink);
+            else if(saveError)Text(0,0,720,40,"存档失败，请检查可用空间",22,Pink);
             ui.Finish();
         }
     }

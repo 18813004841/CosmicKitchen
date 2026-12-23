@@ -49,7 +49,7 @@ namespace CosmicKitchen
             float cardHeight=width*DetailCardAspect;
             float x=360-width*.5f;
             float y=height*.5f-24-cardHeight*.5f;
-            Box(0,0,720,height,Tint(.018f,.023f,.075f,.88f*shade));
+            DrawScrim(Tint(.018f,.023f,.075f,.88f*shade));
             Box(x-5,y+12,width+10,cardHeight+6,Tint(0,0,.04f,.46f*shade),32);
             RecruitOpacity(RevealEase(zoomTime/.08f)*remaining);
             HeroCard(h.spec,x,y,width,owned?h:null);

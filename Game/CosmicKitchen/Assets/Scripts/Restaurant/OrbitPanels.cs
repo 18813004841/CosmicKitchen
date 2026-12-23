@@ -7,7 +7,7 @@ namespace CosmicKitchen
         static readonly Color Slate=Hex(0x465372), Sea=Hex(0x096758);
         int crewPage;
         RecruitResult[] draws;
-        int drawIndex;
+        int drawIndex, batchFocus;
         Employee lastDraw=>draws[drawIndex].hero;
         void IllustratedCard(UnitSpec unit,float x,float top,float w,float h,Employee employee,int? drawGrade=null){
             Region(unit.card,x,top,w,h,0,0,1,1);
@@ -23,6 +23,7 @@ namespace CosmicKitchen
         {
             drawTime=0;
             drawIndex=index;
+            batchFocus=-1;
             if(draws.Length>1)
                 while(!DrawSummary && draws[drawIndex].points>0)drawIndex++;
         }
@@ -32,8 +33,8 @@ namespace CosmicKitchen
             float previous=drawTime;
             drawTime+=dt;
             if(DrawSummary)return;
-            if(previous<TurnEdge && drawTime>=TurnEdge)Sound(DrawGrade>=2?3:2);
-            if(draws.Length>1 && drawTime>=1.55f)ShowRecruit(drawIndex+1);
+            if(previous<TurnEdge && drawTime>=TurnEdge)PlayCue(DrawGrade>=2?Cue.Recipe:Cue.Coin);
+            if(draws.Length>1 && drawTime>=3f)ShowRecruit(drawIndex+1);
         }
         static float RevealEase(float p)
         {
@@ -74,11 +75,9 @@ namespace CosmicKitchen
                     RenderTexture.active=active;
                 }
             }
-            var fullUV=new Rect(0,0,1,1);
-            ui.Picture(recruitRoom,fullUV,0,-topInset,720,full,clipToSafeArea:false);
+            ui.Backdrop(recruitRoom,new Rect(0,-topInset,720,full),Color.white);
             ui.cardOpacity=QualitySettings.activeColorSpace==ColorSpace.Linear?.86f:.69f;
-            ui.Picture(Texture2D.whiteTexture,fullUV,-left/scale,-topInset,Screen.width/scale,full,
-                clipToSafeArea:false,tint:Hex(0x08232e));
+            DrawScrim(Hex(0x08232e));
             ui.cardOpacity=1;
         }
 
@@ -89,8 +88,8 @@ namespace CosmicKitchen
             float t=drawTime/DrawReady, mid=height*.5f;
             float lift=RevealEase(t/.22f), settle=RevealEase((t-.22f)/.12f);
             float kick=RevealEase((t-.43f)/.34f)-RevealEase((t-.77f)/.23f);
-            float cy=mid-40+180*(1-lift)-12*(1-settle);
-            float w=Mathf.Min(446,height*.43f)*(.56f+.43f*lift-.025f*settle+.09f*kick+.035f*RevealEase((t-.77f)/.23f));
+            float cy=mid-89+180*(1-lift)-12*(1-settle);
+            float w=Mathf.Min(384,height*.37f)*(.56f+.43f*lift-.025f*settle+.09f*kick+.035f*RevealEase((t-.77f)/.23f));
             float h=w/.71f, tilt=9-11*lift+2*settle;
             bool front=drawTime>=TurnEdge;
             float turn=Mathf.Clamp01((t-.43f)/.14f), open=Mathf.Clamp01((t-.57f)/.22f);
@@ -111,7 +110,7 @@ namespace CosmicKitchen
                 if(t>.67f && t<1.12f)
                     ui.CardLayer(whiteTex,uv,360,cy,w-22,h-22,yaw,0,Tint(1,1,1,.38f),(t-.67f)*3);
                 float title=RevealEase((t-.57f)/.24f);
-                float y=mid-Mathf.Min(progress==null?478:506,height*.47f)+14*(1-title);
+                float y=mid-480+14*(1-title);
                 string caption=result.points>0?"英雄碎片 +"+result.points:"新伙伴加入！";
                 int size=Mathf.RoundToInt(55+5*title);
                 RecruitOpacity(title);
@@ -121,14 +120,25 @@ namespace CosmicKitchen
                     Text(5*Mathf.Cos(a),y+4+5*Mathf.Sin(a),720,79,caption,size,Hex(0x673212));
                 }
                 Text(0,y,720,79,caption,size,Hex(0xffedac));
-                if(progress!=null) Text(0,y+78,720,36,progress,29,Hex(0xffe491));
+                if(progress!=null)
+                {
+                    Box(561,y+17,110,46,deepSea,23);
+                    Text(561,y+17,110,46,progress,24,Cream);
+                }
                 RecruitOpacity(RevealEase((t-.70f)/.11f));
                 float badgeY=cy+h/2-85;
                 Box(229,badgeY+5,262,72,coffee,36);
                 Box(229,badgeY,262,72,Gold,36);
                 Box(234,badgeY+5,252,62,Hex(0x18553e),31);
                 Text(230,badgeY,260,70,unit.name,40,Cream);
-                if(status!=null) Text(0,mid+278,720,40,status,24,Cream);
+                var skill=game.SkillFor(result.hero);
+                float row=mid+204;
+                Box(48,row+4,624,111,coffee,28);
+                Box(48,row,624,111,Hex(0xf3c270),28);
+                Box(51,row+3,618,105,Hex(0x123b42),25);
+                Text(70,row+7,580,47,skill.name,30,Gold);
+                Text(64,row+53,592,46,skill.detail,25,Cream);
+                if(status!=null) Text(0,mid+319,720,46,status,24,Cream);
                 RecruitOpacity(1);
                 for(int i=0;i<3;i++)
                 {
@@ -156,7 +166,7 @@ namespace CosmicKitchen
         void RecruitBalance(float mid)
         {
             bool shortfall=game.coins<(long)game.DrawPrice*draws.Length;
-            Text(0,mid+318,720,44,"剩余 "+game.coins+" 金币"+(shortfall?"   ·   金币不足":""),21,Gold);
+            Text(0,mid+461,720,42,"余额  "+game.coins.ToString("N0")+" 金币"+(shortfall?"   ·   金币不足":""),22,Gold);
         }
     }
 }

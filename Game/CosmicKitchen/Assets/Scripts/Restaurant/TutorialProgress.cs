@@ -1,6 +1,6 @@
 namespace CosmicKitchen
 {
-    public enum FeatureUnlock { None, Fries, Menu, Crew, Drinks, Equipment }
+    public enum FeatureUnlock { None, Fries, Menu, Crew, Drinks, Equipment, Friends }
     public enum TutorialAction { None, Swipe, Pack, Slice, Wait, Take, Serve, Collect, Drink }
 
     // The existing save counter is the only checkpoint. Starting or abandoning a shift never writes it.
@@ -19,6 +19,7 @@ namespace CosmicKitchen
         public bool Fries => unrestricted || Shift >= 2;
         public bool Drinks => unrestricted || Shift >= 7;
         public bool Menu => unrestricted || Shift > 2;
+        public bool Friends => unrestricted || Shift >= 4;
         public bool Crew => unrestricted || Shift >= 5;
         public bool Equipment => unrestricted || Shift > 10;
         public bool PromptOpen => Guided && Shift == 2;
@@ -31,6 +32,7 @@ namespace CosmicKitchen
                 var previous = new TutorialProgress(Shift - 2);
                 if (Fries && !previous.Fries) return FeatureUnlock.Fries;
                 if (Menu && !previous.Menu) return FeatureUnlock.Menu;
+                if (Friends && !previous.Friends) return FeatureUnlock.Friends;
                 if (Crew && !previous.Crew) return FeatureUnlock.Crew;
                 if (Drinks && !previous.Drinks) return FeatureUnlock.Drinks;
                 if (Equipment && !previous.Equipment) return FeatureUnlock.Equipment;

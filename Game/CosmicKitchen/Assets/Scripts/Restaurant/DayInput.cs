@@ -37,11 +37,11 @@ namespace CosmicKitchen
             service = new DayService(game, Tutorial, servingSkills,
                 daySmoke ? new System.Random(246) : new System.Random());
             service.flightDuration = SkillFlight;
-            service.TrayLoaded+=()=>{ trayFlight=cashClock; Sound(1); };
+            service.TrayLoaded+=()=>{ trayFlight=cashClock; PlayCue(Cue.FriesLift); };
             service.SideDelivered+=(slot,drink)=>{
                 if(drink) { drinkTarget=slot; serveDrinkFlight=cashClock; }
                 else { friesTarget=slot; serveFlight=cashClock; }
-                Sound(1);
+                PlayCue(Cue.ServeOrder);
             };
             vacuumTrail.Clear();
             drops.Clear();
@@ -79,7 +79,7 @@ namespace CosmicKitchen
             if (coinLanding>0 && cashClock>=coinLanding)
             {
                 coinLanding=0;
-                Sound(7);
+                PlayCue(Cue.CoinDrop);
             }
             for(int i=receipts.Count-1;i>=0;i--)
                 if(cashClock-receipts[i].start>.42f) receipts.RemoveAt(i);
@@ -94,16 +94,28 @@ namespace CosmicKitchen
             departureTime = Math.Max(0, departureTime - dt);
             int assists = service.assists, previous = service.earned;
             int lost = service.lost, fees = service.penalty;
+            bool hadNoble = service.NobleActive;
             if (counterTask > 0 && counterTask != PotatoTap && service.Hold(counterTask, Math.Min(dt,service.left)))
             {
-                if (counterTask == DayService.Pack) ScatterCash();
-                Sound(1);
+                if (counterTask == DayService.Pack) { ScatterCash(); PlayCue(Cue.BagSeal); }
                 counterTask = 0;
             }
-            bool frying = service.FryTime >= 0 && !service.FryReady;
+            float fryBefore = service.FryTime;
+            bool frying = fryBefore >= 0 && !service.FryReady;
             int served=service.served;
             service.Tick(dt, strokeGuest);
-            if(!service.Ended && service.served>served) { ScatterCash(); Sound(1); }
+            if(!service.Ended && service.served>served) { ScatterCash(); PlayCue(Cue.BagSeal); }
+            if(frying && !service.Ended)
+            {
+                if(fryBefore < service.CutTime && service.FryTime >= service.CutTime)
+                    PlayCue(Cue.FryerSizzle);
+                else if(service.FryTime < service.SliceTime && service.FryTime >= 0)
+                {
+                    int hit=ChopHits(service.FryTime);
+                    if(hit>ChopHits(fryBefore))
+                        PlayCue(knifeHits[hit%knifeHits.Length],knifeLevels[hit%knifeLevels.Length]);
+                }
+            }
             int stolen = service.MoveThief(dt, LandedX);
             if(game.VacuumLevel>0 && !service.Ended)
             {
@@ -118,16 +130,18 @@ namespace CosmicKitchen
                 if(target>=0) CreditPickup(CollectDrop(target));
             }
             if (stolen > 0) CounterNotice("小偷偷走了 " + stolen + " 金币");
-            if (frying && service.FryReady && !service.Ended) Sound(2);
+            if (frying && service.FryReady && !service.Ended) PlayCue(Cue.Coin);
             bool warn = false, healed = false;
+            bool nobleActive = service.NobleActive;
+            if (nobleActive && !hadNoble && patienceAlert) patienceAlert.Stop();
             foreach (var guest in service.queue)
             {
                 float age = guest.sootheAt - service.left;
                 if (age >= SkillFlight && age - dt < SkillFlight) healed = true;
-                if (guest.UpdateWarning(service.left)) warn = true;
+                if (guest.UpdateWarning(service.left,nobleActive)) warn = true;
             }
-            if (warn) Sound(5);
-            if (healed) Sound(6);
+            if (warn && !service.Ended) PlayPatienceAlert();
+            if (healed) PlayCue(Cue.Soothe);
             if (service.Ended)
             {
                 FinishShift();
@@ -147,20 +161,25 @@ namespace CosmicKitchen
 
         void FinishShift()
         {
+            if(service.Completed && service.day>=3 && !loadError)
+            {
+                game.bestDailyRevenue=Math.Max(game.bestDailyRevenue,service.earned);
+                SyncFriends();
+            }
             ShowDayReport();
             if (pressed) dragged = true;
             ResetRecipe();
-            Sound(3);
+            PlayCue(Cue.ShiftReport);
             Save();
         }
 
         void AfterServing(int previous)
         {
             ResetRecipe();
-            if (service.earned == previous) { Sound(1); return; }
+            PlayCue(Cue.DishRight);
+            if (service.earned == previous) return;
             payment = service.earned - previous;
             paymentTime = 1.05f;
-            Sound(2);
             Save();
         }
 
@@ -178,6 +197,7 @@ namespace CosmicKitchen
             pressed = dragged = false;
             finger = -1;
             if (service != null && !service.Ended && !daySmoke && !Unlocking) servicePaused = true;
+            UpdateStationAudio();
         }
 
         void CancelServiceStroke()
@@ -286,11 +306,15 @@ namespace CosmicKitchen
             noticeUntil = cashClock + 1.35f;
         }
 
+        float ChopPhase(float t) => .68f*t/service.SliceTime*8.5f+.28f;
+        // Start the slicing sound just before the blade reaches the board.
+        int ChopHits(float t) => Mathf.FloorToInt(ChopPhase(t)-.52f);
+
         void TapFries(int task)
         {
             if (task == PotatoTap)
             {
-                if (service.StartFrying()) counterTask = PotatoTap;
+                if (service.StartFrying()) counterTask = service.TapSlice ? 0 : PotatoTap;
                 else
                 {
                     CounterNotice(service.FryReady ? "点击炸锅取出薯条" : "薯条制作中");
@@ -301,25 +325,26 @@ namespace CosmicKitchen
             {
                 if (!service.TakeFries())
                 {
-                    CounterNotice(service.FryTime < 0 ? "先按住土豆切条" :
+                    CounterNotice(service.FryTime < 0 ? "先"+SlicePrompt :
                         !service.FryReady ? "还在油炸" : "托盘已满");
                     return;
                 }
                 trayFlight = cashClock;
+                PlayCue(Cue.FriesLift);
             }
             else
             {
                 if (!service.ServeFries())
                 {
                     CounterNotice(FirstGuest?.fries != true ? "顾客没有点薯条" : FirstGuest.gotFries ?
-                        "已送出薯条" : service.FryTime < 0 ? "先按住土豆切条" :
+                        "已送出薯条" : service.FryTime < 0 ? "先"+SlicePrompt :
                         service.FryReady ? "点击炸锅取出薯条" : "还在油炸");
                     return;
                 }
                 serveFlight = cashClock;
+                PlayCue(Cue.ServeOrder);
             }
             noticeUntil = 0;
-            Sound(1);
         }
 
         void ScatterCash()
@@ -405,7 +430,7 @@ namespace CosmicKitchen
             {
                 payment = gain;
                 paymentTime = .55f;
-                Sound(2);
+                PlayCue(Cue.Coin);
                 Save();
             }
         }
@@ -416,7 +441,7 @@ namespace CosmicKitchen
             if (Mathf.Abs(x-service.ThiefX)<50 && Mathf.Abs(y-RecipeTop+55)<49 && service.DismissThief())
             {
                 CounterNotice("赶走了小偷");
-                Sound(1);
+                PlayCue(Cue.Cook);
                 return true;
             }
             previousSweep = new Vector2(x,y);
@@ -434,7 +459,7 @@ namespace CosmicKitchen
                 pressedCounterTask = task;
                 if (task==DayService.Pour && service.Filled)
                 {
-                    if (service.ServeDrink()) { serveDrinkFlight=cashClock; Sound(1); CounterNotice("饮料已递给顾客"); }
+                    if (service.ServeDrink()) { serveDrinkFlight=cashClock; PlayCue(Cue.ServeOrder); CounterNotice("饮料已递给顾客"); }
                     else CounterNotice("顾客没有点饮料");
                 }
                 else if(task==DayService.Pour && service.TapPour) service.StartPour();
@@ -520,7 +545,7 @@ namespace CosmicKitchen
             {
                 int previous = service.earned;
                 if (!missedCell && service.Submit(strokeGuest, stroke, recipeSlot)) AfterServing(previous);
-                else questionTime = 1.05f;
+                else { questionTime = 1.05f; PlayCue(Cue.DishWrong); }
             }
             CancelServiceStroke();
         }

@@ -63,12 +63,15 @@ namespace CosmicKitchen
             var canvas = safeRoot.GetComponentInParent<Canvas>().rootCanvas;
             int order = canvas.sortingOrder;
             float distance = canvas.planeDistance;
+            var viewport = mainCamera.rect;
             var active = RenderTexture.active;
             var target = RenderTexture.GetTemporary(Screen.width, Screen.height, 24);
             var image = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
             try
             {
                 mainCamera.targetTexture = target;
+                // The overlay canvas spans the display, including any side gutters.
+                mainCamera.rect = new Rect(0,0,1,1);
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 canvas.worldCamera = mainCamera;
                 canvas.planeDistance = 1;
@@ -90,6 +93,7 @@ namespace CosmicKitchen
                 canvas.sortingOrder = order;
                 canvas.worldCamera = null;
                 mainCamera.targetTexture = null;
+                mainCamera.rect = viewport;
                 RenderTexture.ReleaseTemporary(target);
                 Destroy(image);
                 Canvas.ForceUpdateCanvases();
@@ -100,7 +104,7 @@ namespace CosmicKitchen
         {
             var events = EventSystem.current;
             var touch = new PointerEventData(events) {
-                position = new Vector2(left + x * scale, Screen.safeArea.yMax - y * scale)
+                position = new Vector2(left + x * scale, GameViewport.SafeArea.yMax - y * scale)
             };
             var hits = new List<RaycastResult>();
             events.RaycastAll(touch, hits);
@@ -221,13 +225,14 @@ namespace CosmicKitchen
             Check(Array.TrueForAll(lobbyStaff, actor => !actor.enabled), "Empty counter before recruitment");
             var stableHit = openSign.bounds;
             float restingWidth = openSign.art.bounds.size.x;
-            var pointer = new Vector2(left+stableHit.center.x*scale,Screen.safeArea.yMax-stableHit.center.y*scale);
-            TrackServicePointer(pointer,Screen.safeArea.yMax,true,false);
+            var safeTop = GameViewport.SafeArea.yMax;
+            var pointer = new Vector2(left+stableHit.center.x*scale,safeTop-stableHit.center.y*scale);
+            TrackServicePointer(pointer,safeTop,true,false);
             yield return "LobbyPress";
             float pressedWidth = openSign.art.bounds.size.x;
             Check(pressedWidth<restingWidth && pressedWidth>restingWidth*.93f && openSign.bounds==stableHit,
                 "Pressed artwork shrinks independently of the hit area");
-            TrackServicePointer(pointer,Screen.safeArea.yMax,false,true);
+            TrackServicePointer(pointer,safeTop,false,true);
             yield return "LobbyRelease";
             Check(openSign.art.bounds.size.x>pressedWidth,"Sign springs back on release");
             void TapProp(LobbyProp prop)
@@ -241,7 +246,11 @@ namespace CosmicKitchen
             yield return "EmptyLedger";
             TapDayButton(622,(height-360)/2+55);
             yield return "BackFromLedger";
-            float recruitTop = (height - 832) / 2, poolTop = (height - 980) / 2;
+            nightPage=NightPage.Stations;
+            yield return "Stations";
+            LobbyBack();
+            yield return "BackFromStations";
+            float recruitTop = (height - RecruitHeight) / 2, poolTop = (height - 980) / 2;
             float crewButtons = (height - 794) / 2 + 706;
             TapProp(dormSign);
             Check(nightPage == NightPage.Pool && crewPage == 0 && chosen == null && game.coins == 0,
@@ -265,7 +274,7 @@ namespace CosmicKitchen
             RecruitDayHelper();
             Check(nightPage == NightPage.Recruit && game.coins == 0 && game.roster.Count == 0 && newHelper == null,
                 "Cannot recruit without paying");
-            TapDayButton(360, recruitTop + 538);
+            TapDayButton(190, recruitTop + 838);
             Check(nightPage == NightPage.Pool && crewPage == 0 && chosen == null, "Open dormitory without coins");
             yield return "Dormitory";
             Check(!TryTapDayButton(153, poolTop + 340) && !TryTapDayButton(603, poolTop + 829),
@@ -289,6 +298,8 @@ namespace CosmicKitchen
             Check(service != null && service.left == DayService.DurationSeconds && service.queue.Count == 0, "New day");
             Check(!ServicePointerDown(CellX(0), CellY(0)), "No stroke before the first order");
             Check(Resources.Load<AudioClip>("BounceBean-Full-Loop")?.length > 119, "Full day music imported");
+            foreach(string cueName in Enum.GetNames(typeof(Cue)))
+                Check(Resources.Load<AudioClip>(cueName)?.samples > 0, "Sound imported: " + cueName);
             Check(Texture("DayGuests") && Texture("OrderPaw") && Texture("OrderPending"), "Day order artwork");
             yield return "Opening";
             CheckKitchen(false);
@@ -381,6 +392,16 @@ namespace CosmicKitchen
             float remaining = service.left, cooldown = service.assistLeft;
             AdvanceService(5);
             Check(servicePaused && service.left == remaining && service.assistLeft == cooldown, "Pause");
+            yield return "Paused";
+            float audioY=(height-PauseHeight)/2+264;
+            bool hadEffects=effectsEnabled, hadMusic=musicEnabled;
+            TapDayButton(280,audioY);
+            Check(effectsEnabled!=hadEffects && musicEnabled==hadMusic && servicePaused,"Toggle effects independently");
+            TapDayButton(578,audioY);
+            Check(effectsEnabled!=hadEffects && musicEnabled!=hadMusic && servicePaused,"Toggle music independently");
+            TapDayButton(150,audioY);
+            TapDayButton(450,audioY);
+            Check(effectsEnabled==hadEffects && musicEnabled==hadMusic && servicePaused,"Restore audio from labels");
             ServiceBack();
             Check(!servicePaused, "Resume");
             var departing = FirstGuest;
@@ -434,11 +455,26 @@ namespace CosmicKitchen
             saved = Read(path);
             Check(saved.daysClosed == 1 && saved.lastServed == shift.served && saved.lastLost == shift.lost,"Saved settlement");
             yield return "AfterSettlement";
+            TapProp(friendSign);
+            Check(friendsOpen, "Lobby trophy opens friend board");
+            yield return "FriendBoard";
+            TapDayButton(649,height/2-405);
+            Check(!friendsOpen && nightPage==NightPage.Lobby,"Close friend board to lobby");
+            yield return "AfterFriendBoard";
             TapProp(till);
             Check(nightPage == NightPage.Report && game.daysClosed == 1 && game.coins == saved.coins &&
                 game.lastEarned == shift.earned && game.lastPenalty == shift.penalty,
                 "Review from the cash register does not charge or pay twice");
             yield return "Report";
+            float reportBackY=ReportTop+ReportBonusHeight+622;
+            bool stacked=reportBackY+160<=height;
+            TapDayButton(stacked?360:227,reportBackY+(stacked?115:33));
+            Check(friendsOpen,"Ledger opens friend board");
+            yield return "LedgerFriendBoard";
+            TapDayButton(649,height/2-405);
+            Check(!friendsOpen && nightPage==NightPage.Report && game.daysClosed==1 &&
+                game.coins==saved.coins,"Friend board preserves ledger and balance");
+            yield return "LedgerRestored";
             TapDayButton(360, ReportTop + ReportBonusHeight + 655);
             Check(nightPage == NightPage.Lobby, "Dismiss the ledger");
             yield return "Closed";
@@ -624,7 +660,7 @@ namespace CosmicKitchen
             TapDayButton(122, height / 2 + 415);
             Check(nightPage == NightPage.Recruit, "Return to recruitment after a repeat draw");
             yield return "RecruitReturned";
-            TapDayButton(360, recruitTop + 538);
+            TapDayButton(190, recruitTop + 838);
             Check(nightPage == NightPage.Pool && crewPage == 0 && newHelper == null, "Pool after recruitment");
             yield return "OwnedPool";
             TapDayButton(603, poolTop + 829);
@@ -665,12 +701,15 @@ namespace CosmicKitchen
                 AdvanceDayRecruitment(.65f);
                 RecruitDayHelper(10);
                 Check(draws==batch && drawIndex==i,"Cannot pay again while showing a new partner");
-                AdvanceDayRecruitment(1f);
+                AdvanceDayRecruitment(2.4f);
             }
             Check(DrawSummary && game.coins==batchBalance-10*game.DrawPrice,"One charge for all reveals");
             AdvanceDayRecruitment(.8f);
             yield return "BatchResults";
-            TapDayButton(504,(height-804)/2+672);
+            TapDayButton(232,(height-BatchHeight)/2+218);
+            Check(batchFocus==1 && draws==batch,"Inspect skill without another draw");
+            yield return "BatchSkill";
+            TapDayButton(504,(height-BatchHeight)/2+786);
             Check(draws!=batch && draws?.Length==10 && game.coins==batchBalance-20*game.DrawPrice,
                 "Repeat ten draws from summary");
             if(RevealingBatch) ServiceBack();
@@ -766,12 +805,15 @@ namespace CosmicKitchen
             Check(rear.remaining > beforeTea && service.assists == 0 && !service.shortcutReady, "Passive effects");
             AdvanceService(.62f);
             yield return "TeaFlight";
-            var duringTea = service.Hint(recipeSlot);
+            // The first guest can change during the tea animation.
+            int teaSlot = recipeSlot;
+            var duringTea = service.Hint(teaSlot);
             var teaGuest = FirstGuest;
+            Check(duringTea != null && !teaGuest.done[teaSlot], "Pending dish during tea");
             Drag(duringTea);
             yield return "TeaStroke";
             Release(duringTea[duringTea.Length - 1]);
-            Check(teaGuest.done[1], "Can connect ingredients during tea");
+            Check(teaGuest.done[teaSlot], "Can connect ingredients during tea");
             AdvanceService(DayService.DurationSeconds+1);
             CloseReport();
             Check(game.EquipHelper(Hero("Luma"), 2), "Move chef to third slot");

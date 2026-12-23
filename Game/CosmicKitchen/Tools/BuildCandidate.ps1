@@ -24,7 +24,7 @@ foreach($part in 'Assets','Packages','ProjectSettings'){
 }
 $method=if($ValidateOnly){'Validate'}else{$Target}
 $platform=if($Target -eq 'Android'){'Android'}else{'Win64'}
-$process=Start-Process -FilePath (Join-Path $Editor 'Tuanjie.exe') -ArgumentList @('-batchmode','-nographics','-quit','-projectPath',('"{0}"' -f $project),'-buildTarget',$platform,'-executeMethod',"OrbitBuild.$method",'-logFile',('"{0}"' -f $log)) -WindowStyle Hidden -PassThru
+$process=Start-Process -FilePath (Join-Path $Editor 'Tuanjie.exe') -ArgumentList @('-batchmode','-nographics','-quit','-forgetProjectPath','-projectPath',('"{0}"' -f $project),'-buildTarget',$platform,'-executeMethod',"OrbitBuild.$method",'-logFile',('"{0}"' -f $log)) -WindowStyle Hidden -PassThru
 $process.WaitForExit()
 Get-Content -LiteralPath $log -Tail 15
 if($process.ExitCode -ne 0 -or !(Select-String -Path $log -SimpleMatch 'ORBIT VALIDATED')){throw "Build failed. Check $log"}

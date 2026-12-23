@@ -35,7 +35,15 @@ static class DayServiceChecks
         Check(!game.BuyAutoServe() && game.coins==9999,"insufficient auto serve funds");
         game.kitchenLevels=new[]{2,3,3,3};
         Check(game.FryBatchSize==3,"base yield");
+        var cutter=Simulation(game,1,0,0,0,new Random(246));
+        Check(!cutter.TapSlice && cutter.StartFrying(),"hold below level three");
+        cutter.CancelSlicing();
+        Check(cutter.FryTime<0,"release cancels manual cutting");
         game.kitchenLevels[0]=3;
+        Check(cutter.TapSlice && cutter.StartFrying(),"tap cutting at level three");
+        cutter.CancelSlicing();
+        cutter.Tick(cutter.ReadyTime+.5f);
+        Check(cutter.Fries>0,"automatic slicing continues after release");
         Check(game.FryBatchSize==4,"extra portion");
         game.kitchenLevels[0]=5;
         var manual=Simulation(game,1,0,0,0,new Random(246));
@@ -56,6 +64,19 @@ static class DayServiceChecks
         Check(!game.UpgradeVacuum(),"no free upgrade");
         game=Reload(game);
         Check(game.VacuumLevel==1,"vacuum save");
+        var line=Simulation(game,1,0,0,0,new Random(246));
+        line.Tick(3);
+        var front=line.queue[0];
+        front.drink=front.fries=false;
+        var waiting=new DayGuest { id=999, time=100, patience=100, drink=true, fries=true };
+        line.queue.Add(waiting);
+        Check(line.StartFrying() && line.StartPour(),"prepare extra stock");
+        line.Tick(line.ReadyTime+1);
+        Check(!waiting.gotDrink && !waiting.gotFries && line.Filled && line.Fries>0,
+            "no early service for a waiting guest");
+        line.queue.RemoveAt(0);
+        line.Tick(.05f);
+        Check(waiting.gotDrink && waiting.gotFries,"release stock to new current guest");
         var s=Simulation(game,1,0,0,0,new Random(246));
         s.StartFrying();
         s.StartPour();
@@ -74,7 +95,7 @@ static class DayServiceChecks
         Check(s.MoveVacuum(.1f,i=>-1,i=>0)<0 && s.VacuumX>65,"patrol waits for landing");
         int total=s.PendingCash;
         s.MoveVacuum(1,i=>420,i=>0);
-        Check(Near(s.VacuumX,65+55f/15+80),"level one chase speed");
+        Check(Near(s.VacuumX,65+55f/12+100),"level one chase speed");
         int coin=s.MoveVacuum(3.5f,i=>420,i=>-12);
         Check(coin>=0 && s.PickCoin(coin) && !s.PickCoin(coin),"collect once");
         Check(s.MoveVacuum(.1f,i=>420,i=>0)<0,"suction delay");
@@ -85,7 +106,7 @@ static class DayServiceChecks
         game.coins=500000;
         for(int n=2;n<=5;n++) Check(game.UpgradeVacuum() && game.VacuumLevel==n,"upgrade vacuum");
         Check(!game.UpgradeVacuum(),"vacuum max");
-        Check(Near(s.PickupDelay,.63f),"max vacuum pickup delay");
+        Check(Near(s.PickupDelay,.504f),"max vacuum pickup delay");
     }
 
     static void TestCounter(Diner source)
@@ -212,6 +233,16 @@ static class DayServiceChecks
         Check(!guest.UpdateWarning(85.9f), "clear warning on recovery");
         guest.time = 4;
         Check(guest.UpdateWarning(85.8f), "warn again after recovery");
+        var noble = new DayGuest { noble=true, patience=20, time=4 };
+        Check(!guest.UpdateWarning(85,true) && !guest.UpdateWarning(82,true),
+            "waiting guests stay silent while noble is present");
+        Check(noble.UpdateWarning(85,true) && !noble.UpdateWarning(84,true) &&
+            noble.UpdateWarning(83,true), "noble keeps normal warning cadence");
+        Check(guest.UpdateWarning(81.9f,false) && !guest.UpdateWarning(81,false),
+            "resume one warning for low patience after noble leaves");
+        guest.time = 9;
+        Check(!guest.UpdateWarning(80,true) && !guest.UpdateWarning(79,false),
+            "no stale warning after patience recovered during noble visit");
     }
 
     static void TestTutorial(Diner source)
@@ -221,11 +252,11 @@ static class DayServiceChecks
         {
             var p = new TutorialProgress(completed);
             var feature = completed == 1 ? FeatureUnlock.Fries : completed == 2 ? FeatureUnlock.Menu :
-                completed == 4 ? FeatureUnlock.Crew : completed == 6 ? FeatureUnlock.Drinks :
+                completed == 3 ? FeatureUnlock.Friends : completed == 4 ? FeatureUnlock.Crew : completed == 6 ? FeatureUnlock.Drinks :
                 completed == 10 ? FeatureUnlock.Equipment : FeatureUnlock.None;
             Check(p.NewFeature == feature && new TutorialProgress(completed,true).NewFeature == FeatureUnlock.None,
                 "unlock animation boundaries");
-            Check(p.Crew == (completed >= 4) && p.Menu == (completed >= 2) &&
+            Check(p.Friends == (completed >= 3) && p.Crew == (completed >= 4) && p.Menu == (completed >= 2) &&
                 p.Equipment == (completed >= 10) && p.Drinks == (completed >= 6), "unlock boundaries");
             var s = new DayService(diner,p,Array.Empty<DaySkill>(),new Random(13));
             if (completed >= 2)
@@ -254,8 +285,10 @@ static class DayServiceChecks
                 else Check(s.Collecting && p.NextAction(s,30)==TutorialAction.None && p.WeakAction(s,30)==TutorialAction.None,"no cash reminder after shift three");
                 s.Tick(s.left);
                 Check(s.Completed,"150 second close");
+                int best=completed==2 ? 0 : diner.bestDailyRevenue;
                 Check(p.Confirm(diner,s) && diner.pendingCounterUnlock == (completed == 5),
                     "only the new drink station waits for opening");
+                Check(diner.bestDailyRevenue==Math.Max(best,s.earned),"daily revenue high score");
                 continue;
             }
             s.Tick(3600);
@@ -293,6 +326,12 @@ static class DayServiceChecks
 
     public static void Run(Diner game)
     {
+        var totals = new Diner();
+        totals.RecordRevenue(100, 57598);
+        totals.RecordRevenue(200, 57599);
+        Check(totals.totalRevenue==300 && totals.todayRevenue==300,"combined payments");
+        totals.RecordRevenue(60, 57600);
+        Check(totals.totalRevenue==360 && totals.todayRevenue==60,"Beijing midnight rollover");
         TestWarnings();
         TestTutorial(game);
         TestStations(game);
@@ -1114,7 +1153,7 @@ static class DayServiceChecks
                 Check(game.UpgradeDayHero(hero) && game.coins == 0 && hero.dayPoints == 0, id + " upgrade cost");
             }
         }
-        CheckSkill("Bobo", DaySkillKind.Soothe, "安抚", 50, 10);
+        CheckSkill("Bobo", DaySkillKind.Soothe, "安抚", 35, 7);
         CheckSkill("Luma", DaySkillKind.Assist, "助攻", 40, -5);
         CheckSkill("Yan", DaySkillKind.Promote, "宣传", 5, 5);
         CheckSkill("AuntGu", DaySkillKind.Welcome, "迎宾", 6, 2);
