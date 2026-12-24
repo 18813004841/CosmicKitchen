@@ -46,6 +46,7 @@ $rankDir = Join-Path $game 'friend-rank'
 New-Item -ItemType Directory -Force -Path $rankDir | Out-Null
 Copy-Item -LiteralPath "$PSScriptRoot/FriendRank.js" -Destination "$rankDir/index.js" -Force
 Copy-Item -LiteralPath "$PSScriptRoot/WeChatArt/FriendCakes.packed.png" -Destination "$rankDir/cakes.png" -Force
+Copy-Item -LiteralPath "$PSScriptRoot/WeChatArt/HonorCharms.packed.png" -Destination "$rankDir/honors.png" -Force
 $settings | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $gameFile -Encoding utf8NoBOM
 $project | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $projectFile -Encoding utf8NoBOM
 $cover = Join-Path $PSScriptRoot 'WeChatArt/JinjinSplash.packed.png'

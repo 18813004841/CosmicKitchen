@@ -48,9 +48,12 @@ static class DinerCheck
         var second = Restart();
         var game = Load(second);
         Check(game.coins == 37 && game.roster.Count == 3, "Cold launch");
+        Check(game.totalStolen == 0, "Legacy theft counter defaults to zero");
+        game.totalStolen = 3000000000L;
         game.coins = 123;
         second.Write(json.Serialize(game));
-        Check(Load(Restart()).coins == 123, "Latest balance");
+        var restored = Load(Restart());
+        Check(restored.coins == 123 && restored.totalStolen == 3000000000L, "Latest balance and theft total");
         full = true;
         try { second.Write(legacy); throw new Exception("Write failure ignored"); }
         catch (IOException) {}

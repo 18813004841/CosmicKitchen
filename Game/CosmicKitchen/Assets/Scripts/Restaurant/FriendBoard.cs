@@ -11,16 +11,116 @@ namespace CosmicKitchen
         bool friendsOpen;
 #if CK_PACKED_ART && !UNITY_EDITOR
         [DllImport("__Internal")]
-        static extern int CKFriendBoard(int action,double total,float x,float y,float width,float height,double today,int day);
+        static extern int CKFriendBoard(int action,double total,float x,float y,float width,float height,double today,int day,double stolen);
         const int SyncScore=0, ShowBoard=1, HideBoard=2;
         int friendOpenFrame;
         bool friendVisible;
+        [DllImport("__Internal")]
+        static extern void CKRankSave(string saveId);
+        [DllImport("__Internal")]
+        static extern int CKCopyFriendBoard(int texture);
+        bool awardRankAttempted;
+        Texture2D desktopRanks;
+        float nextRankCopy;
+        bool BeginRankView(int mode,bool shelf=false)
+        {
+            if(mode!=2) return mode==1;
+            desktopRanks=new Texture2D(shelf?300:600,shelf?116:780,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
+            desktopRanks.Apply(false,true);
+            nextRankCopy=0;
+            return true;
+        }
+        void EndRankView()
+        {
+            if(desktopRanks) Destroy(desktopRanks);
+            desktopRanks=null;
+            CKFriendBoard(HideBoard,0,0,0,0,0,0,0,0);
+        }
+        bool DrawRankView(float x,float y,float w,float h)
+        {
+            if(!desktopRanks) return true;
+            if(Time.unscaledTime>=nextRankCopy)
+            {
+                nextRankCopy=Time.unscaledTime+(desktopRanks.width==300 ? .4f : .066f);
+                if(CKCopyFriendBoard(desktopRanks.GetNativeTexturePtr().ToInt32())!=1)
+                {
+                    EndRankView();
+                    return false;
+                }
+            }
+            ui.Picture(desktopRanks,new Rect(0,1,1,-1),x,y,w,h);
+            return true;
+        }
+        bool shelfVisible, shelfAttempted;
+        Rect shelfScreen;
 #endif
+        Rect HonorShelfBounds()
+        {
+            var r=trophyCase.bounds;
+            float w=r.width*.62f;
+            return new Rect(r.center.x-w/2,r.y+r.height*.852f,w,w*116/300);
+        }
+#if CK_PACKED_ART && !UNITY_EDITOR
+        void UpdateHonorShelf()
+        {
+            // The lobby, achievement page and friend board share one WeChat canvas.
+            bool active=service==null && nightPage==NightPage.Lobby && !friendsOpen &&
+                !Unlocking && Tutorial.Friends && !daySmoke && !loadError;
+            var bounds=HonorShelfBounds();
+            float x=bounds.x,y=bounds.y,w=bounds.width,h=bounds.height;
+            var screen=new Rect((left+x*scale)/Screen.width,(topInset+y)*scale/Screen.height,
+                w*scale/Screen.width,h*scale/Screen.height);
+            try
+            {
+                if(!active || shelfScreen!=screen)
+                {
+                    shelfAttempted=false;
+                    if(shelfVisible) { shelfVisible=false; EndRankView(); }
+                    if(!active) return;
+                }
+                if(!shelfAttempted)
+                {
+                    shelfScreen=screen;
+                    shelfAttempted=true;
+                    shelfVisible=BeginRankView(CKFriendBoard(4,game.totalRevenue,screen.x,screen.y,
+                        screen.width,screen.height,game.todayRevenue,game.revenueDay,game.totalStolen),true);
+                }
+                if(shelfVisible) shelfVisible=DrawRankView(x,y,w,h);
+            }
+            catch(Exception e) { Debug.LogWarning("Honor shelf: "+e.Message); }
+        }
+#endif
+        bool awardRanksVisible=false;
+        void ShowAwardRanks(float y,float step)
+        {
+#if CK_PACKED_ART && !UNITY_EDITOR
+            if(!Tutorial.Friends || daySmoke || loadError || (awardRankAttempted && !awardRanksVisible)) return;
+            awardRankAttempted=true;
+            try
+            {
+                if(!awardRanksVisible) awardRanksVisible=BeginRankView(CKFriendBoard(3,game.totalRevenue,(left+52*scale)/Screen.width,
+                    (topInset+y+step-63)*scale/Screen.height,616*scale/Screen.width,(step+40)*scale/Screen.height,
+                    game.todayRevenue,game.revenueDay,game.totalStolen));
+                if(awardRanksVisible) awardRanksVisible=DrawRankView(52,y+step-63,616,step+40);
+            }
+            catch(Exception e) { Debug.LogWarning(e.Message); }
+#endif
+        }
+        void HideAwardRanks()
+        {
+#if CK_PACKED_ART && !UNITY_EDITOR
+            awardRankAttempted=false;
+            if(!awardRanksVisible) return;
+            awardRanksVisible=false;
+            try { EndRankView(); }
+            catch(Exception e) { Debug.LogWarning(e.Message); }
+#endif
+        }
         void SyncFriends()
         {
 #if CK_PACKED_ART && !UNITY_EDITOR
             if(daySmoke || loadError) return;
-            try { CKFriendBoard(SyncScore,game.totalRevenue,0,0,0,0,game.todayRevenue,game.revenueDay); }
+            try { CKFriendBoard(SyncScore,game.totalRevenue,0,0,0,0,game.todayRevenue,game.revenueDay,game.totalStolen); }
             catch(Exception e) { Debug.LogWarning("Friend score: "+e.Message); }
 #endif
         }
@@ -52,7 +152,7 @@ namespace CosmicKitchen
 #if CK_PACKED_ART && !UNITY_EDITOR
             if(!friendVisible) return;
             friendVisible=false;
-            try { CKFriendBoard(HideBoard,0,0,0,0,0,0,0); }
+            try { EndRankView(); }
             catch(Exception e) { Debug.LogWarning("Hide friend board: "+e.Message); }
 #endif
         }
@@ -81,20 +181,21 @@ namespace CosmicKitchen
                 friendOpenFrame=-1;
                 try
                 {
-                    friendVisible=!daySmoke && !loadError && CKFriendBoard(ShowBoard,game.totalRevenue,
+                    friendVisible=!daySmoke && !loadError && BeginRankView(CKFriendBoard(ShowBoard,game.totalRevenue,
                         (left+60*scale)/Screen.width,(topInset+y+132)*scale/Screen.height,
-                        600*scale/Screen.width,780*scale/Screen.height,game.todayRevenue,game.revenueDay)==1;
+                        600*scale/Screen.width,780*scale/Screen.height,game.todayRevenue,game.revenueDay,game.totalStolen));
                 }
                 catch(Exception e) { Debug.LogWarning("Friend board: "+e.Message); }
             }
-            if(friendVisible) return;
+            if(friendVisible && (friendVisible=DrawRankView(60,y+132,600,780))) return;
             string hint=friendOpenFrame>=0?"正在加载好友榜…":"暂时无法显示好友榜，请关闭后重试";
 #else
             string hint="请在微信小游戏中查看好友排名";
 #endif
             Image("DinerFriends",360,y+222,200,200);
             Text(60,y+440,600,68,"我的累计营业额  "+game.totalRevenue.ToString("N0"),32,coffee);
-            Text(60,y+524,600,60,hint,25,coffee);
+            Text(60,y+510,600,60,"累计被偷金额  "+game.totalStolen.ToString("N0"),27,coffee);
+            Text(60,y+582,600,60,hint,25,coffee);
         }
     }
 }

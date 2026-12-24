@@ -15,7 +15,7 @@ namespace CosmicKitchen
         }
 
         GameObject lobbyObjects;
-        LobbyProp menuBoard, recruitmentNotice, dormSign, schedule, openSign, till;
+        LobbyProp menuBoard, trophyCase, dormSign, openSign, till;
         LobbyProp[] lobbyProps;
         SpriteRenderer lobbyRoom, worktop, stationWall, crewWall;
         LobbyProp stations, friendSign;
@@ -26,7 +26,7 @@ namespace CosmicKitchen
         FeatureUnlock unlocking;
         float unlockTime;
         bool Unlocking => unlocking != FeatureUnlock.None;
-        int UnlockCount => unlocking == FeatureUnlock.Fries || unlocking == FeatureUnlock.Crew ? 3 : 1;
+        int UnlockCount => unlocking == FeatureUnlock.Fries ? 3 : 1;
         float UnlockDuration => 1.22f + (UnlockCount - 1) * .1f;
         readonly Rect[] unlockTargets = new Rect[3];
         readonly int[] unlockTiles = new int[3];
@@ -48,7 +48,7 @@ namespace CosmicKitchen
             if (unlocking == FeatureUnlock.Friends && prop == friendSign) return 0;
             if (unlocking == FeatureUnlock.Equipment && prop == stations) return 0;
             if (unlocking == FeatureUnlock.Crew)
-                return prop == recruitmentNotice ? 0 : prop == schedule ? 1 : prop == dormSign ? 2 : -1;
+                return prop == dormSign ? 0 : -1;
             return -1;
         }
 
@@ -70,7 +70,7 @@ namespace CosmicKitchen
                 FeatureUnlock.Drinks => "饮料机",
                 FeatureUnlock.Menu => "菜单",
                 FeatureUnlock.Friends => "好友排行榜",
-                FeatureUnlock.Crew => "招募、排班与宿舍",
+                FeatureUnlock.Crew => "员工宿舍 · 招募与排班",
                 _ => "厨房设备"
             };
             float mid = height * .5f;
@@ -132,7 +132,7 @@ namespace CosmicKitchen
             // Cover the original dish shelf with a clean patch of the same painted wall.
             stationWall = Piece("Equipment wall",101);
             stationWall.sprite = Slice(room,625,508,290,217);
-            // The notice board is baked into the room. Mirror the opposite wall until crew unlocks.
+            // The notice board is baked into the room. Mirror the opposite wall behind the trophy case.
             crewWall = Piece("Crew wall",101);
             crewWall.sprite = Slice(room,630,502,311,254);
             crewWall.flipX = true;
@@ -163,15 +163,14 @@ namespace CosmicKitchen
                 return new LobbyProp { source=new Rect(x,y,w,h), activate=action, art=art, shadow=shadow };
             }
             menuBoard = Prop("DinerMenu",120,3,1195,356,397, () => { SelectShopGroup(0); nightPage = NightPage.Shop; });
-            recruitmentNotice = Prop("DinerRecruit",103,51,541,114,163, () => nightPage = NightPage.Recruit);
+            trophyCase = Prop("DinerTrophy",103,43,494,251,241,OpenAwards);
             dormSign = Prop("DinerDorm",102,600,475,332,484, OpenDayPool);
-            schedule = Prop("DinerSchedule",103,170,541,113,163, () => nightPage = NightPage.Crew);
             openSign = Prop("DinerOpen",118,288,977,354,173, BeginService);
             openSign.shadow.color = Tint(1,.78f,.18f,.54f);
             till = Prop("DinerLedger",120,696,753,212,212, () => nightPage = NightPage.Report);
             stations=Prop("DinerStations",120,317,515,278,202,()=>nightPage=NightPage.Stations);
             friendSign = Prop("DinerFriends",104,625,172,217,217,OpenFriends);
-            lobbyProps = new[] { stations, menuBoard, recruitmentNotice, dormSign, schedule, openSign, till, friendSign };
+            lobbyProps = new[] { stations, menuBoard, trophyCase, dormSign, openSign, till, friendSign };
         }
 
         void PlaceLobbyProps()
@@ -185,14 +184,7 @@ namespace CosmicKitchen
             sy = roomHeight/1672;
             RestaurantFloor.Fit(lobbyRoom,360,roomTop,720,roomHeight);
             RestaurantFloor.Fit(stationWall,456*sx,roomTop+508*sy,290*sx,217*sy);
-            float boardReveal = !Tutorial.Crew ? 0f : unlocking == FeatureUnlock.Crew
-                ? Mathf.SmoothStep(0,1,(unlockTime-.48f)/.54f) : 1f;
-            crewWall.enabled = boardReveal < 1f;
-            if (crewWall.enabled)
-            {
-                crewWall.color = new Color(1,1,1,1-boardReveal);
-                RestaurantFloor.Fit(crewWall,155.5f*sx,roomTop+502*sy,311*sx,254*sy);
-            }
+            RestaurantFloor.Fit(crewWall,155.5f*sx,roomTop+502*sy,311*sx,254*sy);
             RestaurantFloor.Fit(worktop,360,roomTop+926*sy,720,48*sy);
             for(int i=0;i<lobbyStaff.Length;i++)
             {
@@ -209,13 +201,13 @@ namespace CosmicKitchen
             foreach(var prop in lobbyProps)
             {
                 bool unlocked = prop == friendSign ? Tutorial.Friends : prop == menuBoard ? Tutorial.Menu : prop == stations ? Tutorial.Equipment :
-                    prop == dormSign || prop == recruitmentNotice || prop == schedule ? Tutorial.Crew : true;
+                    prop != dormSign || Tutorial.Crew;
                 bool flying = UnlockSlot(prop) >= 0;
                 prop.art.enabled = prop.shadow.enabled = unlocked && !flying;
                 if (!unlocked) continue;
                 var r = prop.source;
                 var target = new Rect(r.x*sx,roomTop+r.y*sy,r.width*sx,r.height*sy);
-                if(prop==friendSign)
+                if(prop==friendSign || prop==trophyCase)
                 {
                     float sizePx=Mathf.Min(target.width,target.height);
                     target=new Rect(target.center.x-sizePx/2,target.y,sizePx,sizePx);

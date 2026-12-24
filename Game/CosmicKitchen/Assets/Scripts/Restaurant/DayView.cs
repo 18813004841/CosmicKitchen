@@ -89,6 +89,63 @@ namespace CosmicKitchen
 
         string SlicePrompt => service.TapSlice ? "点击土豆切条" : "按住土豆切条";
 
+        const float DishTravel = .42f;
+        readonly List<(DayGuest guest, int slot, Vector2 origin, float start)> dishFlights =
+            new List<(DayGuest, int, Vector2, float)>(3);
+
+        void LaunchDishes(DayGuest guest, int mask, bool automatic)
+        {
+            int cell = automatic || stroke.Count == 0 ? service.cells.Length / 2 : stroke[stroke.Count - 1];
+            var origin = new Vector2(CellX(cell), CellY(cell));
+            float start = cashClock;
+            for (int slot = 0; slot < guest.orders.Length; slot++)
+            {
+                if ((mask & (1 << slot)) == 0) continue;
+                dishFlights.Add((guest, slot, origin, start));
+                start += .095f;
+            }
+        }
+
+        void DrawDishFlights()
+        {
+            foreach (var flight in dishFlights)
+            {
+                float age = cashClock - flight.start;
+                if (age < 0 || flight.guest != FirstGuest) continue;
+                var target = new Vector2(OrderInset + 54, RecipeTop + OrderHeader + OrderRowHeight * (flight.slot + .5f));
+                float t = Mathf.Clamp01(age / DishTravel);
+                Vector2 Point(float u)
+                {
+                    float arc = 4 * u * (1 - u);
+                    return Vector2.Lerp(flight.origin, target, u) + new Vector2(86, -62) * arc;
+                }
+                if (t < 1)
+                {
+                    for (int i = 5; i > 0; i--)
+                    {
+                        var trail = Point(Mathf.Max(0, t - i * .043f));
+                        DayCircle(trail.x, trail.y, 18 - i * 3, Tint(1, .78f, .21f, .8f - i * .12f));
+                    }
+                    var p = Point(t);
+                    float size = Mathf.Lerp(80, Mathf.Min(72, OrderRowHeight * .96f), t) + 20 * Mathf.Sin(t * Mathf.PI);
+                    DayCircle(p.x, p.y, size * .52f, Gold);
+                    DayCircle(p.x, p.y, size * .47f, butter);
+                    Image(game.dishes[flight.guest.orders[flight.slot]].icon, p.x, p.y - size / 2, size, size);
+                    Glint(p.x + size * .36f, p.y - size * .38f, 26);
+                }
+                else
+                {
+                    float fade = Mathf.Clamp01(1 - (age - DishTravel) / .16f);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float a = i * Mathf.PI * .4f;
+                        var p = target + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (48 - 22 * fade);
+                        Glint(p.x, p.y, 28 * fade);
+                    }
+                }
+            }
+        }
+
         void DrawDayGame()
         {
             if (service == null) { DrawDayLobby(); return; }
@@ -97,7 +154,11 @@ namespace CosmicKitchen
             if (!service.Ended) DrawDayPayments();
             DrawDayOrder();
             DrawIngredientGrid();
-            if (!service.Ended) DrawCounter();
+            if (!service.Ended)
+            {
+                DrawCounter();
+                DrawDishFlights();
+            }
             if (Tutorial.Crew) DrawSkillStrip();
             if (service.NobleActive && !servicePaused) DrawNobleArrival();
             if (service.Ended) DrawDayReport();
@@ -124,13 +185,13 @@ namespace CosmicKitchen
                     Text(194,top+45,442,32,first,21,cocoa,true);
                     Text(194,top+78,442,32,second,21,cocoa,true);
                 }
-                Tip(0,"连线出餐","横竖连接食材，滑回上一格可撤销",Tutorial.Guided ? "完成后长按打包按钮" : "一笔双菜 +25%，三菜 +60%");
+                Tip(0,"连线出餐","横竖连接食材，滑回上一格可撤销",Tutorial.Guided ? "完成后长按打包按钮" : "双份 +25%，三份 +50%，贵族 +100%");
                 if (!Tutorial.Fries) Tip(1,"打包","做好餐点后，按住打包按钮","进度满后自动交给顾客");
                 else Tip(1,"提前备餐",(service.TapSlice?"点击切条，":"按住切条，")+(service.AutoTray?"自动装盘":"点锅装盘")+"，"+(game.autoServe?"成品自动送餐":"点盘送餐"),
                     !Tutorial.Drinks ? "备好餐点后长按打包" : (service.TapPour?"点击接饮料":"长按接饮料")+(game.autoServe?"，自动递送":"，点按递送")+(service.AutoPack?"，自动打包":"，长按打包"));
                 if (Tutorial.Guided) Tip(2,"收取金币","打包后横向滑动收取金币","收齐最后一单的金币后结算");
-                else if (Tutorial.ShowHand) Tip(2,"记得收款","滑过钱币收款，点击小偷赶走它","超时扣单价的 20%，打烊后散钱不计入");
-                else Tip(2,"小心小偷","点击小偷就能赶走它","顾客等候超时会扣除单价的 20%");
+                else if (Tutorial.ShowHand) Tip(2,"记得收款","滑过钱币收款，点击小偷赶走它",$"超时扣单价的 {DayService.LossPercent}%，打烊后散钱不计入");
+                else Tip(2,"小心小偷","点击小偷就能赶走它",$"顾客等候超时会扣除单价的 {DayService.LossPercent}%");
                 Text(61,y+640,598,50,Tutorial.Guided?"本次营业不限时":
                     "贵族光临时优先服务，其他顾客暂停消耗耐心",21,forest);
                 CrewButton(67,y+701,275,78,"回到餐厅",ReturnToDiner,false,29);
@@ -328,6 +389,11 @@ namespace CosmicKitchen
             {
                 Badge(332, cy - 16, 85, 32, sea);
                 Text(332, cy - 19, 85, 32, "任选两种", 19, Mint);
+            }
+            else if (guest.QuantityPercent > 0 && !service.AtCounter)
+            {
+                Badge(316, cy - 16, 82, 32, sea);
+                Text(316, cy - 19, 82, 34, "+" + guest.QuantityPercent + "%", 21, Mint);
             }
             if(service.AtCounter)
             {

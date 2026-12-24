@@ -6,7 +6,7 @@ namespace CosmicKitchen
 {
     public sealed partial class RestaurantMainScene
     {
-        enum NightPage { Lobby, Crew, Swap, Recruit, Pool, Result, Place, Shop, Report, Stations }
+        enum NightPage { Lobby, Crew, Swap, Recruit, Pool, Result, Place, Shop, Report, Stations, Awards }
         NightPage nightPage, poolOrigin;
         Employee[] dayTeam;
         Employee newHelper => draws==null || DrawSummary ? null : lastDraw;
@@ -70,6 +70,8 @@ namespace CosmicKitchen
 
         void LobbyBack()
         {
+            if(chestPreview) { chestPreview=false; return; }
+            if(nightPage==NightPage.Awards) HideAwardRanks();
             if(nightPage==NightPage.Result && RevealingBatch) { ShowRecruit(draws.Length); return; }
             if (nightPage == NightPage.Report && service != null && Tutorial.Confirm(game, service))
             {
@@ -90,6 +92,156 @@ namespace CosmicKitchen
             else nightPage=NightPage.Lobby;
         }
 
+        int awardPage;
+        readonly int[] awardOrder=new int[Diner.Awards.Length];
+        static readonly uint[] AwardTints={0xffebbf,0xdff3da,0xece0fc,0xddeefa,0xffe0cc,0xf1f3cf};
+        static readonly string[] RankTitles={"今日销冠","宇宙首富","倒霉蛋"};
+        static readonly string[] RankGoals={"当日营业额第一","累计营业额第一","累计被偷金额第一"};
+        void OpenAwards()
+        {
+            nightPage=NightPage.Awards;
+            awardPage=0;
+            int next=0;
+            // Keep cards stationary after a claim so a second tap cannot claim another card.
+            for(int group=0;group<3;group++)
+                for(int id=0;id<awardOrder.Length;id++)
+                    if((game.CanClaim(id)?0:game.Completed(id)?2:1)==group) awardOrder[next++]=id;
+        }
+        void AwardIcon(int icon,float cx,float top,float size)
+        {
+            Region("AwardIcons",cx-size/2,top,size,size,(icon%3)/3f,(icon/3)/3f,1/3f,1/3f);
+        }
+        void CollectAward(int id,bool chest)
+        {
+            if(nightPage!=NightPage.Awards || chestPreview!=chest || !game.ClaimAward(id,chest)) return;
+            chestPreview=false;
+            Save();
+            PlayCue(Cue.Recipe);
+        }
+        void TurnAwards(int direction)
+        {
+            if(chestPreview) return;
+            int next=Mathf.Clamp(awardPage+direction,0,2);
+            if(next==awardPage) return;
+            HideAwardRanks();
+            awardPage=next;
+        }
+        bool chestPreview;
+        void DrawChestPreview(int count,int chest)
+        {
+            float y=height/2-302;
+            bool ready=game.ChestReady;
+            bool full=ready && game.coins>int.MaxValue-Diner.ChestReward(chest);
+            DrawScrim(Tint(.09f,.04f,.02f,.68f));
+            HitBox(0,0,720,height,LobbyBack);
+            ui.Hit(72,y,576,604,null);
+            DayFrame(72,y,576,604,Hex(0xfff1d5),38,true);
+            Box(86,y+14,548,180,Hex(0x104951),28);
+            AwardIcon(0,360,y+24,111);
+            Glint(283,y+79,24);
+            Glint(433,y+48,32);
+            Text(120,y+133,480,49,"经营勋章宝箱",34,butter);
+            PaperTile(567,y+27,53,53,26);
+            Text(567,y+23,53,53,"×",38,coffee);
+            HitBox(552,y+15,80,80,LobbyBack);
+
+            string hint=chest==0?"全部宝箱已领取":full?"金币余额已达上限":ready?"已达标，可以领取宝箱":$"再集齐 {Diner.ChestGoal(chest)-count} 枚即可领取";
+            Text(90,y+201,540,49,$"已有 {count} 枚  ·  {hint}",24,forest);
+            for(int i=1;i<=Diner.ChestCount;i++)
+            {
+                float top=y+260+(i-1)*76;
+                bool claimed=(game.chestClaims & (1<<i))!=0;
+                int goal=Diner.ChestGoal(i);
+                Box(110,top,500,66,i==chest?Gold:Hex(0xedd2a6),18);
+                Box(113,top+3,494,60,i==chest?Hex(0xffe7a4):Hex(0xfff9ea),16);
+                AwardIcon(7,150,top+12,42);
+                Text(181,top,98,65,$"{goal} 枚",25,coffee,true);
+                CrewMark(CrewIcon.Coin,298,top+33,36);
+                Text(323,top,121,65,$"{Diner.ChestReward(i):N0}",26,coffee,true);
+                string state=claimed?"已领取":i==chest && ready?"可领取":count>=goal?"已达标":$"{count} / {goal}";
+                Text(450,top,145,65,state,23,claimed||count>=goal?forest:cocoa);
+            }
+            if(ready && !full)
+                CrewButton(148,y+502,424,70,$"领取 {Diner.ChestReward(chest):N0} 金币",()=>CollectAward(chest,true),false,29);
+            else CrewButton(148,y+502,424,70,"知道了",LobbyBack,true,29);
+        }
+        void DrawAwards()
+        {
+            float h=Mathf.Min(height-24,1220);
+            float y=DrawCrewClipboard("成就",h,CrewIcon.Coin,wallet:true);
+            int count=game.MedalCount, chest=game.NextChest, goal=Diner.ChestGoal(chest==0?Diner.ChestCount:chest);
+            float banner=y+121;
+            Box(52,banner,616,120,Gold,27);
+            Box(56,banner+4,608,112,Hex(0x104951),24);
+            AwardIcon(7,121,banner+10,99);
+            Glint(79,banner+29,21);
+            Text(169,banner+8,362,46,chest==0?"宝箱已领完":game.ChestReady?$"领取宝箱  +{Diner.ChestReward(chest):N0} 金币":$"集齐 {goal} 枚经营勋章",27,butter);
+            Badge(189,banner+62,320,39,Hex(0xfff0c8));
+            float progress=312*Mathf.Clamp01((float)count/goal);
+            if(progress>0) Badge(193,banner+66,progress,31,Gold);
+            Text(189,banner+60,320,39,$"{Math.Min(count,goal)} / {goal}",23,coffee);
+            AwardIcon(0,590,banner+10,100);
+            if(game.ChestReady)
+            {
+                Glint(548,banner+25,36);
+                DayCircle(638,banner+18,12,Hex(0xf13926));
+            }
+            HitBox(52,banner,616,120,()=>{ HideAwardRanks(); chestPreview=true; });
+            float top=y+255, step=(h-352)/3;
+            for(int i=0;i<6;i++)
+            {
+                int index=awardPage*6+i;
+                float x=52+i%2*314, row=top+i/2*step, mid=x+151;
+                bool rank=index>=awardOrder.Length;
+                int id=rank?index-awardOrder.Length:awardOrder[index];
+                var award=rank?default:Diner.Awards[id];
+                bool ready=!rank && game.CanClaim(id);
+                float bh=step-13;
+                Box(x,row+5,302,bh,Hex(0xd5af7f),24);
+                Box(x,row,302,bh,ready?Gold:paperWhite,24);
+                Box(x+4,row+4,294,bh-8,Hex(ready?0xffdf94:AwardTints[i]),21);
+                float size=bh-132;
+                if(rank) Region("HonorCharms",mid-size/2,row+7,size,size,id/3f,0,1/3f,1);
+                else AwardIcon(award.icon,mid,row+7,size);
+                if(ready){ Glint(mid-size*.6f,row+29,24); Glint(mid+size*.57f,row+size*.7f,29); }
+                Text(x,row+bh-127,302,42,rank?RankTitles[id]:award.title,31,forest);
+                Text(x,row+bh-85,302,32,rank?RankGoals[id]:award.condition,21,cocoa);
+                float foot=row+bh-50;
+                if(rank)
+                {
+                    if(!awardRanksVisible) Text(x,foot,302,40,Tutorial.Friends?"微信内查看勋章":"第4天解锁好友榜",21,forest);
+                }
+                else if(ready) CrewButton(x+30,foot-1,242,44,$"领取  +{award.reward} 金币",()=>CollectAward(id,false),false,22);
+                else if(game.Completed(id))
+                {
+                    CrewMark(CrewIcon.Check,mid-54,foot+20,34);
+                    Text(x+27,foot,275,39,"已获得",23,forest);
+                }
+                else
+                {
+                    int n=game.AwardProgress(id);
+                    if(award.goal==1) Text(x,foot,302,39,"未达成",22,cocoa);
+                    else
+                    {
+                        Badge(x+20,foot+10,123,20,Hex(0xcab495));
+                        if(n>0)
+                        {
+                            float fill=Mathf.Max(3,123f*n/award.goal);
+                            Box(x+20,foot+10,fill,20,sea,Mathf.Min(fill/2,10));
+                        }
+                        string label=$"{n}/{award.goal}";
+                        Text(x+146,foot,150,39,label,Math.Min(22,223/label.Length),forest);
+                    }
+                }
+            }
+            if(awardPage==2 && !chestPreview) ShowAwardRanks(top+step,step);
+            float nav=y+h-90;
+            if(awardPage>0) CrewButton(62,nav,101,54,"‹",()=>TurnAwards(-1),true,35);
+            if(awardPage<2) CrewButton(557,nav,101,54,"›",()=>TurnAwards(1),true,35);
+            Text(167,nav,386,55,awardPage==2?"3 / 3   榜首荣誉独立收藏":$"{awardPage+1} / 3   已获得 {count} / 15",22,forest);
+            if(chestPreview) DrawChestPreview(count,chest);
+        }
+
         void DrawDayLobby()
         {
             if((nightPage==NightPage.Place && incomingHelper==null) || (nightPage==NightPage.Result && draws==null))
@@ -97,7 +249,19 @@ namespace CosmicKitchen
             // Register only the active page's hit targets.
             switch(nightPage)
             {
+                case NightPage.Awards: DrawAwards(); return;
                 case NightPage.Lobby:
+                    var r=trophyCase.artwork;
+                    int tier=game.MedalCount/5;
+                    if(tier>=1) Glint(r.x+r.width*.26f,r.y+r.height*.39f,19);
+                    if(tier>=2) Glint(r.x+r.width*.74f,r.y+r.height*.39f,19);
+                    if(tier>=3) AwardIcon(4,r.center.x,r.y-7,r.width*.28f);
+                    if(game.HasAwards)
+                    {
+                        DayCircle(r.xMax-34,r.y+40,15,Cream);
+                        DayCircle(r.xMax-34,r.y+40,12,Hex(0xec3926));
+                        DayCircle(r.xMax-37,r.y+36,3,Cream);
+                    }
                     // The angled register's screen is left of centre and slopes down to the right.
                     if (Tutorial.PromptOpen)
                     {
@@ -777,7 +941,7 @@ namespace CosmicKitchen
             ui.cardOpacity=PhaseAt(.82f,.19f);
             Box(145,y+506,430,2,Hex(0xeac999));
             Row(y+514,"当前余额",game.coins.ToString("N0"),ink);
-            Text(118,y+566,484,39,"每笔超时订单扣 20%，余额最低为 0",21,Hex(0x95532b));
+            Text(118,y+566,484,39,$"每笔超时订单扣 {DayService.LossPercent}%，余额最低为 0",21,Hex(0x95532b));
             ui.cardOpacity=PhaseAt(.98f,.22f);
             if (t<.98f) HitBox(0,0,720,height,()=>reportTime=ReportDuration);
             else

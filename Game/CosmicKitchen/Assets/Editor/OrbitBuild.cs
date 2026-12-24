@@ -78,10 +78,13 @@ public static class OrbitBuild
         foreach(var name in new[]{"DayGuests","CabinPlate","ButtonGlass","CitrusSoda","CoinVacuum","OrderPaw","OrderPending","PaperFold","TutorialHand"}) Require(name);
         Require("DinerLobby");
         Require("DinerFriends",1,1);
+        Require("DinerTrophy",1,1);
+        Require("AwardIcons",1,1);
+        Require("HonorCharms",3,1);
         Require("JinjinLoading",9,16);
         Require("CrewClipboard");
         Require("CrewControls",1,1);
-        foreach(var name in new[]{"Menu","Recruit","Schedule","Dorm","Open","Ledger","Stations"}) Require("Diner"+name);
+        foreach(var name in new[]{"Menu","Dorm","Open","Ledger","Stations"}) Require("Diner"+name);
         Require("CounterAtlas");
         Require("NobleDuke");
         Require("DinerStaffA",1,1);

@@ -251,7 +251,7 @@ namespace CosmicKitchen
             LobbyBack();
             yield return "BackFromStations";
             float recruitTop = (height - RecruitHeight) / 2, poolTop = (height - 980) / 2;
-            float crewButtons = (height - 794) / 2 + 706;
+            float crewButtons = (height - 874) / 2 + 786;
             TapProp(dormSign);
             Check(nightPage == NightPage.Pool && crewPage == 0 && chosen == null && game.coins == 0,
                 "Dormitory is directly accessible from a new restaurant");
@@ -259,7 +259,9 @@ namespace CosmicKitchen
             TapDayButton(635, poolTop + 51);
             Check(nightPage == NightPage.Lobby, "Close the dormitory to return to the restaurant");
             yield return "LobbyAfterPool";
-            TapProp(schedule);
+            TapProp(dormSign);
+            yield return "DormTabs";
+            TapDayButton(360,(height-(game.roster.Count>0 && game.roster.Count<=3?684:980))/2+154);
             Check(nightPage == NightPage.Crew, "Counter schedule");
             yield return "Crew";
             TapDayButton(215, crewButtons);
@@ -363,9 +365,12 @@ namespace CosmicKitchen
             yield return "Day";
             var openingBoard = (int[])service.cells.Clone();
             Release(6);
+            Check(dishFlights.Count == 3, "One flight per dish");
+            AdvanceService(.24f);
+            yield return "DishFlight";
             CollectOrder();
             Check(!SameBoard(openingBoard), "Combined order refreshes the grid on payment");
-            Check(service.served == 1 && service.queue[0] == waiting && game.coins == wallet + first.price,
+            Check(service.served == 1 && service.queue[0] == waiting && game.coins == wallet + first.price + first.QuantityBonus,
                 "Full order and payment on release");
             Check(game.coins < game.DrawPrice, "First order has no promotion bonus");
             yield return "FirstOrder";
@@ -384,7 +389,7 @@ namespace CosmicKitchen
             }
             CollectOrder();
             Check(!SameBoard(secondBoard) && game.DrawPrice == 500 && game.coins < game.DrawPrice &&
-                game.roster.Count == 0 && service.served == 2 && service.earned == first.price + waiting.price,
+                game.roster.Count == 0 && service.served == 2 && service.earned == first.price + first.QuantityBonus + waiting.price + waiting.QuantityBonus,
                 "Only completing the second order refreshes the grid, still saving for the first hire");
             yield return "SecondOrder";
 
@@ -407,7 +412,7 @@ namespace CosmicKitchen
             var departing = FirstGuest;
             int beforeFee = game.coins;
             AdvanceService(departing.remaining);
-            Check(service.lost == 1 && service.penalty == (departing.price + 2) / 5 &&
+            Check(service.lost == 1 && service.penalty == ((departing.price + departing.QuantityBonus) * 35 + 50) / 100 &&
                 departureFee == service.penalty && game.coins == beforeFee - service.penalty &&
                 Read(path).coins == game.coins && !service.queue.Contains(departing), "Visible and saved timeout fee");
             yield return "Penalty";
@@ -455,6 +460,24 @@ namespace CosmicKitchen
             saved = Read(path);
             Check(saved.daysClosed == 1 && saved.lastServed == shift.served && saved.lastLost == shift.lost,"Saved settlement");
             yield return "AfterSettlement";
+            TapProp(trophyCase);
+            Check(nightPage==NightPage.Awards && game.CanClaim(0),"First opening medal");
+            yield return "Achievements";
+            float journal=Mathf.Min(height-24,1220);
+            TapDayButton(590,(height-journal)/2+181);
+            Check(chestPreview && !game.ChestReady,"Preview locked chest");
+            yield return "ChestPreview";
+            TurnAwards(1);
+            TapDayButton(360,height/2+235);
+            Check(!chestPreview && awardPage==0 && game.coins==saved.coins,"Dismiss without reward or page turn");
+            yield return "ChestDismissed";
+            TapDayButton(607,(height+journal)/2-62);
+            yield return "MoreMedals";
+            TapDayButton(607,(height+journal)/2-62);
+            Check(awardPage==2,"Reach rank medals");
+            yield return "RankMedals";
+            ServiceBack();
+            yield return "CloseMedals";
             TapProp(friendSign);
             Check(friendsOpen, "Lobby trophy opens friend board");
             yield return "FriendBoard";
@@ -525,7 +548,7 @@ namespace CosmicKitchen
             ServiceBack();
             ServiceBack();
             yield return "ReturnToLineup";
-            TapDayButton(620, (height - 794) / 2 + 52);
+            TapDayButton(620, (height - 874) / 2 + 52);
             yield return "Ready";
             Check(lobbyStaff[0].sprite == lobbyPortraits["Luma"], "Hired chef visible");
             TapProp(openSign);
@@ -569,7 +592,9 @@ namespace CosmicKitchen
                 game.EquipHelper(Hero("Yan"), 2), "Three hired assistants");
             yield return "OriginalCrew";
             int beforeRepeats = game.coins;
-            TapProp(recruitmentNotice);
+            TapProp(dormSign);
+            yield return "DormTabs";
+            TapDayButton(562,(height-(game.roster.Count>0 && game.roster.Count<=3?684:980))/2+154);
             Check(nightPage == NightPage.Recruit, "Recruit with a full lineup");
             yield return "RecruitFull";
             TapDayButton(206, recruitTop + 663);
@@ -723,7 +748,9 @@ namespace CosmicKitchen
             game.coins = beforeRepeats;
             Save();
             yield return "CrewRestored";
-            TapProp(schedule);
+            TapProp(dormSign);
+            yield return "DormTabs";
+            TapDayButton(360,(height-(game.roster.Count>0 && game.roster.Count<=3?684:980))/2+154);
             yield return "FullCrew";
             TapDayButton(171, (height - 794) / 2 + 248);
             Check(nightPage == NightPage.Swap, "Open reserves");
@@ -736,7 +763,7 @@ namespace CosmicKitchen
                 "Choose shortcut in the first slot");
             Check(game.EquipHelper(Hero("Jinjin"), 2), "Equip streak in third slot");
             yield return "ActiveCrew";
-            TapDayButton(620, (height - 794) / 2 + 52);
+            TapDayButton(620, (height - 874) / 2 + 52);
             yield return "ActiveLobby";
             TapProp(openSign);
             AdvanceService(2.5f);
@@ -778,7 +805,7 @@ namespace CosmicKitchen
                 "Automatic last dish, payment, save and separate cooldowns");
             yield return "AutoPayment";
             AdvanceService(6);
-            Check(service.streak == 1 && service.NextPrice == FirstGuest.price + game.SkillFor(dayTeam[2]).power + (FirstGuest.drink && service.day>=4?(FirstGuest.basePrice+2)/5:0),
+            Check(service.streak == 1 && service.NextPrice == FirstGuest.price + FirstGuest.QuantityBonus + game.SkillFor(dayTeam[2]).power + (FirstGuest.drink && service.day>=4?(FirstGuest.basePrice+2)/5:0),
                 "Next order streak preview");
             yield return "Streak";
             AdvanceService(DayService.DurationSeconds+1);
@@ -894,7 +921,7 @@ namespace CosmicKitchen
             yield return "BonusSettlement";
             CloseReport();
             Check(game.lastServed == 2 && game.lastPromotion > 0 && game.lastStreak > 0 &&
-                game.lastEarned == baseSales + game.lastPromotion + game.lastStreak + shift.drinkEarned &&
+                game.lastEarned == baseSales + game.lastPromotion + game.lastStreak + shift.quantityEarned + shift.drinkEarned &&
                 game.coins == openingBalance + game.lastEarned - game.lastPenalty,
                 "Bonuses included once in daily income");
             Check(game.EquipHelper(Hero("Bobo"),0),"Equip soothing helper");
@@ -925,6 +952,24 @@ namespace CosmicKitchen
                 for(int i=0;i<lineupIds.Length;i++)
                     Check(lobbyStaff[i].sprite == lobbyPortraits[lineupIds[i]], "Portrait " + lineupIds[i]);
             }
+
+            yield return "TrophyLobby";
+            TapProp(trophyCase);
+            yield return "AwardRewards";
+            int balance=game.coins;
+            int medalId=awardOrder[0];
+            float awardTop=(height-journal)/2;
+            TapDayButton(204,awardTop+255+(journal-352)/3-43);
+            Check(Read(path).coins==balance+Diner.Awards[medalId].reward && !game.CanClaim(medalId),"Claim medal and save");
+            yield return "AwardClaimed";
+            Check(game.ChestReady,"Milestone reached");
+            TapDayButton(586,awardTop+175);
+            Check(chestPreview && game.NextChest==1 && game.coins==balance+Diner.Awards[medalId].reward,"Preview before payout");
+            yield return "ChestReady";
+            TapDayButton(360,height/2+235);
+            Check(!chestPreview && Read(path).NextChest==2 && game.coins==balance+Diner.Awards[medalId].reward+10000,"Claim milestone and save");
+            yield return "ChestClaimed";
+            ServiceBack();
 
             // Start a second, isolated fixture so the ten-pull has both new hires and duplicates.
             game.roster.Clear();

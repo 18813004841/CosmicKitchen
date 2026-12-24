@@ -46,6 +46,7 @@ namespace CosmicKitchen
         void OnDestroy()
         {
             CloseFriends();
+            HideAwardRanks();
 #if CK_PACKED_ART
             foreach(var texture in art.Values) if(texture) Destroy(texture);
 #endif
@@ -131,6 +132,9 @@ namespace CosmicKitchen
             DetailSky(new RoomFrame(fullHeight,-topInset));
             if(lobbyObjects.activeSelf!=(service==null))lobbyObjects.SetActive(service==null);
             if(service==null) PlaceLobbyProps();
+#if CK_PACKED_ART && !UNITY_EDITOR
+            UpdateHonorShelf();
+#endif
             DrawDayGame();
             if(friendsOpen)DrawFriends();
             if (Unlocking && !servicePaused) DrawUnlock();

@@ -86,7 +86,7 @@ namespace CosmicKitchen
         const int DaySlots = 3;
         [NonSerialized] Employee[] team;
 
-        public static Diner NewDayGame() => new Diner { coins = 0 };
+        public static Diner NewDayGame() => new Diner { coins = 0, rankSaveId = Guid.NewGuid().ToString("N") };
 
         public Employee[] BindDayCrew()
         {
@@ -168,7 +168,7 @@ namespace CosmicKitchen
                 case "AuntGu":  return new DaySkill(DaySkillKind.Welcome, 6 + grade * 2);
                 case "Rongqiu": return new DaySkill(DaySkillKind.Tea, 2 + grade);
                 case "Taoyu":   return new DaySkill(DaySkillKind.Attract, 20 + grade * 10);
-                case "Jinjin":  return new DaySkill(DaySkillKind.Streak, 2 + grade);
+                case "Jinjin":  return new DaySkill(DaySkillKind.Streak, 4 + 2 * grade);
                 case "Motuan":  return new DaySkill(DaySkillKind.Shortcut, 30 - grade * 4);
                 default: throw new ArgumentException("Missing day skill for " + id, nameof(id));
             }
@@ -225,6 +225,8 @@ namespace CosmicKitchen
         // Older saves only have a peak, so start both cumulative counters at zero.
         [OptionalField] public long totalRevenue, todayRevenue;
         [OptionalField] public int revenueDay;
+        [OptionalField] public long totalStolen;
+        [OptionalField] public string rankSaveId;
 
         public static int BeijingDay(long seconds) => (int)((seconds + 8 * 3600) / 86400);
 
@@ -240,8 +242,83 @@ namespace CosmicKitchen
             todayRevenue += value;
         }
 
+        // IDs are save bits: append new awards without renumbering existing ones.
+        [OptionalField] public int awardClaims, chestClaims, bestDishCount, nobleOrders, bestService;
+        [OptionalField] public bool perfectDay;
+        public readonly struct Award
+        {
+            public readonly string title, condition;
+            public readonly int icon, goal, reward;
+            public Award(string name,string detail,int art,int target,int coins)
+            { title=name; condition=detail; icon=art; goal=target; reward=coins; }
+        }
+        public static readonly Award[] Awards = {
+            new Award("初次开张","完成首次营业",1,1,100),
+            new Award("行业老手","累计营业10天",2,10,500),
+            new Award("完美服务","单日接客且零流失",3,1,200),
+            new Award("人才济济","招募8位不同员工",8,8,1000),
+            new Award("贵族御厨","接待50位贵族",4,50,3000),
+            new Award("厨神降临","单日出餐100道菜",6,100,3000),
+            new Award("小有名气","累计营业3天",1,3,150),
+            new Award("初具规模","招募3位不同员工",8,3,300),
+            new Award("门庭若市","单日接待15位顾客",3,15,500),
+            new Award("第一桶金","累计营业额达1万",5,10000,500),
+            new Award("快手大厨","单日出餐30道菜",6,30,500),
+            new Award("皇家常客","接待5位贵族",4,5,500),
+            new Award("金牌餐厅","累计营业30天",7,30,1500),
+            new Award("百年老店","累计营业100天",2,100,5000),
+            new Award("财源滚滚","累计营业额达10万",5,100000,2000)
+        };
+        public int AwardProgress(int id)
+        {
+            long value=id switch {
+                2 => perfectDay || (lastServed>0 && lastLost==0) ? 1 : 0,
+                3 => roster.Count, 7 => roster.Count,
+                4 => nobleOrders, 11 => nobleOrders,
+                5 => bestDishCount, 10 => bestDishCount,
+                8 => Math.Max(bestService,lastServed),
+                9 => totalRevenue, 14 => totalRevenue,
+                _ => daysClosed
+            };
+            return (int)Math.Min(value,Awards[id].goal);
+        }
+        public bool Completed(int id) => (awardClaims & (1<<id))!=0 || AwardProgress(id)>=Awards[id].goal;
+        public bool CanClaim(int id) => (awardClaims & (1<<id))==0 && Completed(id);
+        public int MedalCount {
+            get { int n=0; for(int i=0;i<Awards.Length;i++) if(Completed(i)) n++; return n; }
+        }
+        public const int ChestCount=3;
+        public static int ChestGoal(int tier) => tier*5;
+        public static int ChestReward(int tier) => tier switch {
+            1 => 10000,
+            2 => 30000,
+            3 => 100000,
+            _ => throw new ArgumentOutOfRangeException(nameof(tier))
+        };
+        public int NextChest {
+            get { for(int i=1;i<=ChestCount;i++) if((chestClaims & (1<<i))==0) return i; return 0; }
+        }
+        public bool ChestReady => NextChest>0 && MedalCount>=ChestGoal(NextChest);
+        public bool HasAwards {
+            get { for(int i=0;i<Awards.Length;i++) if(CanClaim(i)) return true; return ChestReady; }
+        }
+        public bool ClaimAward(int id,bool chest=false)
+        {
+            if(chest ? id!=NextChest || !ChestReady : id<0 || id>=Awards.Length || !CanClaim(id)) return false;
+            int amount=chest?ChestReward(id):Awards[id].reward;
+            if(coins>int.MaxValue-amount) return false;
+            coins+=amount;
+            if(chest) chestClaims|=1<<id;
+            else awardClaims|=1<<id;
+            return true;
+        }
+
         public void RecordDay(DayService service)
         {
+            perfectDay |= (lastServed>0 && lastLost==0) || (service.served>0 && service.lost==0);
+            bestService=Math.Max(bestService,Math.Max(lastServed,service.served));
+            bestDishCount=Math.Max(bestDishCount,service.dishesServed);
+            nobleOrders+=service.noblesServed;
             daysClosed++;
             lastServed = service.served;
             lastLost = service.lost;

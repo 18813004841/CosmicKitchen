@@ -37,6 +37,8 @@ namespace CosmicKitchen
             service = new DayService(game, Tutorial, servingSkills,
                 daySmoke ? new System.Random(246) : new System.Random());
             service.flightDuration = SkillFlight;
+            dishFlights.Clear();
+            service.DishesCompleted += LaunchDishes;
             service.TrayLoaded+=()=>{ trayFlight=cashClock; PlayCue(Cue.FriesLift); };
             service.SideDelivered+=(slot,drink)=>{
                 if(drink) { drinkTarget=slot; serveDrinkFlight=cashClock; }
@@ -76,6 +78,9 @@ namespace CosmicKitchen
         {
             if (service == null || servicePaused) return;
             cashClock += dt;
+            for (int i = dishFlights.Count - 1; i >= 0; i--)
+                if (cashClock - dishFlights[i].start >= DishTravel + .16f || dishFlights[i].guest != FirstGuest)
+                    dishFlights.RemoveAt(i);
             if (coinLanding>0 && cashClock>=coinLanding)
             {
                 coinLanding=0;
@@ -129,7 +134,11 @@ namespace CosmicKitchen
                 }
                 if(target>=0) CreditPickup(CollectDrop(target));
             }
-            if (stolen > 0) CounterNotice("小偷偷走了 " + stolen + " 金币");
+            if (stolen > 0)
+            {
+                CounterNotice("小偷偷走了 " + stolen + " 金币");
+                Save();
+            }
             if (frying && service.FryReady && !service.Ended) PlayCue(Cue.Coin);
             bool warn = false, healed = false;
             bool nobleActive = service.NobleActive;
@@ -248,6 +257,12 @@ namespace CosmicKitchen
             }
             if (!pressed) return;
             if ((p - down).sqrMagnitude > 100) dragged = true;
+            if (end && dragged && service==null && nightPage==NightPage.Awards)
+            {
+                Vector2 delta=p-down;
+                float distance=Mathf.Abs(delta.y)>Mathf.Abs(delta.x)?delta.y:delta.x;
+                if(Mathf.Abs(distance)>75) TurnAwards(distance<0?1:-1);
+            }
             if (end) { ServicePointerUp(p.x, p.y); pressed = false; }
             else if (!start) ServicePointerMove(p.x, p.y);
         }

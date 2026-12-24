@@ -137,16 +137,37 @@ namespace CosmicKitchen
         }
 
         const int RecruitHeight=940;
+        void DormTabs(float y)
+        {
+            void Tab(int i,string label,NightPage page)
+            {
+                float x=55+i*206;
+                if(nightPage==page) CrewButton(x,y,198,59,label,()=>crewPage=0,true,26);
+                else
+                {
+                    PaperTile(x,y,198,59,29);
+                    Text(x,y,198,59,label,26,forest);
+                    HitBox(x,y,198,59,()=>{
+                        if(page==NightPage.Pool) { OpenDayPool(); poolOrigin=NightPage.Lobby; }
+                        else nightPage=page;
+                    });
+                }
+            }
+            Tab(0,"员工",NightPage.Pool);
+            Tab(1,"排班",NightPage.Crew);
+            Tab(2,"招募",NightPage.Recruit);
+        }
         void DrawDayRecruit()
         {
-            float y=DrawCrewClipboard("招募助手",RecruitHeight,CrewIcon.Horn,wallet:true);
+            float y=DrawCrewClipboard("员工宿舍",RecruitHeight,CrewIcon.Moon);
+            DormTabs(y+125);
             var back=Texture(RecruitArt+"Back");
             var uv=new Rect(0,0,1,1);
             // Card pivots are at the upper left. Fan the pair around the center card.
-            ui.Picture(back,uv,98,y+208,206,294,angle:14);
-            ui.Picture(back,uv,422,y+158,206,294,angle:-14);
-            Image(RecruitArt+"Back",360,y+141,248,354);
-            Glint(134,y+163,44);
+            ui.Picture(back,uv,146,y+263,160,225,angle:14);
+            ui.Picture(back,uv,392,y+224,160,225,angle:-14);
+            Image(RecruitArt+"Back",360,y+204,201,287);
+            Glint(165,y+222,44);
             Glint(569,y+456,52);
             Glint(195,y+467,26);
             Text(50,y+505,620,40,"每次招募获得普通卡，重复时转为 1 枚专属碎片",23,forest);
@@ -231,10 +252,7 @@ namespace CosmicKitchen
             int count=residents.Count;
             float h=count>0 && count<=3?684:980;
             float y=DrawCrewClipboard("员工宿舍",h,CrewIcon.Moon);
-            PaperTile(56,y+128,293,62,31);
-            Text(56,y+128,293,62,"上阵助手",26,forest);
-            HitBox(56,y+128,293,62,()=>nightPage=NightPage.Crew);
-            CrewButton(368,y+128,293,62,$"已入住 {count} 人",()=>crewPage=0,true,25);
+            DormTabs(y+128);
             int pages=Math.Max(1,(count+DormPageSize-1)/DormPageSize);
             crewPage=Mathf.Clamp(crewPage,0,pages-1);
             int start=crewPage*DormPageSize, visible=Math.Min(DormPageSize,count-start);
@@ -272,7 +290,9 @@ namespace CosmicKitchen
             bool reserves=game.roster.Exists(Reserve);
             int filled=0;
             foreach(var member in dayTeam) if(member!=null) filled++;
-            float y=DrawCrewClipboard(placing?"选择上阵位置":"上阵助手",794,CrewIcon.Check);
+            float y=placing ? DrawCrewClipboard("选择上阵位置",794,CrewIcon.Check)
+                : DrawCrewClipboard("员工宿舍",874,CrewIcon.Moon)+80;
+            if(!placing) DormTabs(y+45);
             PaperTile(55,y+405,610,180,24);
             float firstRow=y+495-filled*27, row=firstRow;
             for(int i=0;i<dayTeam.Length;i++)

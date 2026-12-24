@@ -56,6 +56,9 @@ namespace CosmicKitchen
 #endif
             if (wechatProgress == null) game = Read(path);
             if (game == null) game = Diner.NewDayGame();
+#if CK_PACKED_ART && !UNITY_EDITOR
+            if(!daySmoke && !loadError) CKRankSave(game.rankSaveId ?? "");
+#endif
             var recipes = JsonUtility.FromJson<RecipeBook>(Resources.Load<TextAsset>("RestaurantConfig/Menu").text);
             var pantry = JsonUtility.FromJson<Pantry>(Resources.Load<TextAsset>("RestaurantConfig/Ingredients").text);
             game.Bind(recipes.rows, pantry.rows);

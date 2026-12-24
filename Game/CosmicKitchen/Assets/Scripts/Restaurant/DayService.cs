@@ -12,7 +12,8 @@ namespace CosmicKitchen
         public bool[] done;
         public float patience;
         public bool soothed, vip, regular, noble, gotDrink, drink, fries, gotFries;
-        public int chainTip;
+        public int QuantityPercent => noble ? 0 : orders.Length == 3 ? 50 : orders.Length == 2 ? 25 : 0;
+        public int QuantityBonus => (int)((price * (long)QuantityPercent + 50) / 100);
         internal double time;
         public float remaining => (float)time;
         public const float WarningRatio = .25f;
@@ -43,9 +44,11 @@ namespace CosmicKitchen
         public readonly int day;
         public readonly TutorialProgress Progression;
         bool CanArrive => queue.Count < 3 && (!Progression.Guided || sequence < Progression.GuestLimit);
-        public int chainEarned, drinkEarned;
+        public int quantityEarned, drinkEarned;
         // A completed recipe ticket stays with its owner until packing completes.
         public event Action<DayService> OrderReady;
+        public event Action<DayGuest,int,bool> DishesCompleted;
+        public const int LossPercent = 35;
         public bool AtCounter { get; private set; }
         public bool Filled { get; private set; }
         public bool DrinkServed => queue.Count>0 && queue[0].gotDrink;
@@ -61,7 +64,7 @@ namespace CosmicKitchen
         // Cash from the same order shares one breakdown, regardless of pickup order.
         sealed class Sale
         {
-            public int food, promotion, streak, chain, drink;
+            public int food, promotion, streak, quantity, drink;
             public static int Take(ref int due, ref int paid)
             {
                 int part = Math.Min(due, paid);
@@ -210,9 +213,11 @@ namespace CosmicKitchen
         {
             int multiplier = NobleActive ? 2 : 1;
             var sale = new Sale { food=multiplier*queue[0].basePrice, promotion=multiplier*Math.Max(0,queue[0].price-queue[0].basePrice),
-                streak=multiplier*lockedStreak, chain=multiplier*queue[0].chainTip, drink=multiplier*DrinkTip(queue[0]) };
+                streak=multiplier*lockedStreak, quantity=queue[0].QuantityBonus, drink=multiplier*DrinkTip(queue[0]) };
             foreach (int piece in Change(CounterPrice)) { cash.Add(piece); sales.Add(sale); }
             PendingCash += CounterPrice;
+            dishesServed+=queue[0].orders.Length;
+            if(NobleActive) noblesServed++;
             served++;
             if (streakBonus > 0) streak = Math.Min(streak + 1, 5);
             AtCounter = false;
@@ -325,6 +330,7 @@ namespace CosmicKitchen
             {
                 cash[target] = 0;
                 PendingCash -= best;
+                game.totalStolen += best;
                 Fleeing = true;
                 return best;
             }
@@ -345,7 +351,7 @@ namespace CosmicKitchen
             Sale.Take(ref sale.food, ref value);
             promotionEarned += Sale.Take(ref sale.promotion, ref value);
             streakEarned += Sale.Take(ref sale.streak, ref value);
-            chainEarned += Sale.Take(ref sale.chain, ref value);
+            quantityEarned += Sale.Take(ref sale.quantity, ref value);
             drinkEarned += Sale.Take(ref sale.drink, ref value);
             if (Progression.Guided && served == Progression.GuestLimit && !Collecting) Close(true);
             return true;
@@ -381,13 +387,13 @@ namespace CosmicKitchen
         }
 
         int DrinkTip(DayGuest guest) => guest.drink && day >= 4 ? Math.Max(1, (guest.basePrice + 2) / 5) : 0;
-        long Quote(DayGuest guest) => (guest.noble ? 2L : 1L) * (OrderValue(guest) + guest.chainTip + DrinkTip(guest));
+        long Quote(DayGuest guest) => (guest.noble ? 2L : 1L) * (OrderValue(guest) + guest.QuantityBonus + DrinkTip(guest));
         long OrderValue(DayGuest guest) => guest.price + (long)streak * streakBonus;
         public int NextPrice => AtCounter ? CounterPrice : queue.Count == 0 ? 0 : (int)Math.Min(
             int.MaxValue - (long)game.coins - PendingCash, Quote(queue[0]));
         public bool Ended => seconds <= 0;
         public DayGuest[] ClosingGuests { get; private set; }
-        public int earned, served, lost, penalty;
+        public int earned, served, lost, penalty, dishesServed, noblesServed;
         public int promotionRate => bonus;
         public int promotionEarned, streakEarned;
         public float flightDuration;
@@ -569,7 +575,7 @@ namespace CosmicKitchen
                     else
                     {
                         // Round each incomplete order to the nearest coin. A player never incurs debt.
-                        int fee = (int)Math.Min(Math.Max(0, game.coins), (OrderValue(guest) + 2) / 5);
+                        int fee = (int)Math.Min(Math.Max(0, game.coins), (Quote(guest) * LossPercent + 50) / 100);
                         game.coins -= fee;
                         penalty += fee;
                         queue.RemoveAt(i);
@@ -882,16 +888,7 @@ namespace CosmicKitchen
                 guest.done[i] = true;
                 count++;
             }
-            if (!automatic && day >= 2)
-            {
-                if (count >= 2)
-                {
-                    int value = 0;
-                    for (int i = 0; i < guest.orders.Length; i++)
-                        if ((mask & (1 << i)) != 0) value += game.DayDishPrice(guest.orders[i]);
-                    guest.chainTip = (value * (count == 3 ? 60 : 25) + 50) / 100;
-                }
-            }
+            DishesCompleted?.Invoke(guest, mask, automatic);
             // Apply tea before advancing the queue, including on the last dish.
             if (tea > 0)
                 for (int i = 1; i < queue.Count; i++)
