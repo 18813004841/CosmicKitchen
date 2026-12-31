@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 45ca4710afe3279499356890f1b02ae9, type: 3}
+  m_Name: BattleAssets
+  m_EditorClassIdentifier: 
+  monsters:
+  - {fileID: 6941820500372068320, guid: 337b15a80982d3a4f8c2b04d7b4e966e, type: 3}
+  - {fileID: 8107710019423143007, guid: 7dee1efbf0c87644391d76ca5a5a1070, type: 3}
+  - {fileID: 8040263063439762972, guid: c997236aa03143a4a90441bea565b412, type: 3}
+  - {fileID: 4204111726322132588, guid: c876982983d241141be3a74e3ec3fd2f, type: 3}
+  - {fileID: 8066780397760746926, guid: 9f8af2bec0c033041a050bb17cb38c2a, type: 3}
+  outfits:
+  - {fileID: -1165551560923648285, guid: 8fd1120fe63120a428978e65607a64a0, type: 3}
+  - {fileID: 7286557438681591406, guid: 8fd1120fe63120a428978e65607a64a0, type: 3}
+  - {fileID: -2063538871166097406, guid: 8fd1120fe63120a428978e65607a64a0, type: 3}
+  - {fileID: 2127330922799563452, guid: 8fd1120fe63120a428978e65607a64a0, type: 3}
+  - {fileID: 2068093792258461491, guid: 8fd1120fe63120a428978e65607a64a0, type: 3}
+  material: {fileID: 2100000, guid: 5fe0479778db23a4189485660bba5f61, type: 2}

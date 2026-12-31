@@ -1,0 +1,6 @@
+Zombie — Quaternius
+https://poly.pizza/m/VlXjG0N8Eg
+Public Domain (CC0 1.0) https://creativecommons.org/publicdomain/zero/1.0/
+Original GLB https://static.poly.pizza/c4002f69-6979-42e8-ad6e-2f4e14fc3a9d.glb
+SHA256 3AFD2837B117F264AFD037A350759B96D6F837FC9B381CCA35CF6796B4BAB09D
+Use in this preview: isolated head, eyelids, tongue and atlas, resized and attached to StickmanMobile Head bone. Optional blue emission applied to eyes in ZombieBlue.blend. CC0 describes the source asset only.

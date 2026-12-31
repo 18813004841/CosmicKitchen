@@ -1,36 +1,33 @@
-# Tuanjie/Unity generated data and local editor state
-/Game/CosmicKitchen/Library/
-/Game/CosmicKitchen/Temp/
-/Game/CosmicKitchen/Obj/
-/Game/CosmicKitchen/obj/
-/Game/CosmicKitchen/Logs/
-/Game/CosmicKitchen/UserSettings/
-/Game/CosmicKitchen/MemoryCaptures/
-/Game/CosmicKitchen/Recordings/
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/UserSettings/
+/MemoryCaptures/
+/Recordings/
+/[Bb]uild*/
+*.csproj
+*.sln
+*.slnx
+*.user
+/.vs/
+/.idea/
 
-# Local player builds
-/Builds/Optimization/
-/Builds/CabinPreview/
-/Builds/Android/
-/Builds/APK1213/
-*.apk
-*.aab
-/Game/CosmicKitchen/[Bb]uild/
-/Game/CosmicKitchen/[Bb]uilds/
-
-# Generated IDE projects and local IDE state
-/Game/CosmicKitchen/*.csproj
-/Game/CosmicKitchen/*.sln
-/Game/CosmicKitchen/*.slnx
-/Game/CosmicKitchen/*.user
-/Game/CosmicKitchen/.vs/
-/Game/CosmicKitchen/.idea/
-
-# Local runtime and licensing logs
-/Game/CosmicKitchen/sysinfo.txt
-/SafeNet Sentinel/**/*.log
-
-# OS metadata
+# Local logs, tool caches and spreadsheet inspection reports
+*.log
+__pycache__/
+*.py[cod]
+node_modules/
+~$*.xlsx
+/outputs/**/*.inspect.ndjson
+*.blend[0-9]*
 .DS_Store
 Thumbs.db
-Desktop.ini
+
+# Export archives duplicated by the unpacked design sources
+/Concepts/RoundedHero-v4.zip
+/Design/Shelters-06-15.zip
+/Design/Shelters-06-15-SciFi.zip
+/Design/HeroCards/CardParts.zip
+/Design/HeroCards/HeroCards-Custom.zip
+/Design/HeroCards/HeroCards-HD.zip

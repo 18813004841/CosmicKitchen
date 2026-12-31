@@ -1,0 +1,17 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!221 &22100000
+AnimatorOverrideController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: RightGrip
+  m_Controller: {fileID: 9100000, guid: 53f2250173646c94183b4e4c92679606, type: 2}
+  m_Clips:
+  - m_OriginalClip: {fileID: -5329530256398134388, guid: 16b7bfb812f530346bcdf52ad0171ed2, type: 3}
+    m_OverrideClip: {fileID: -2284212045299824253, guid: 16b7bfb812f530346bcdf52ad0171ed2, type: 3}
+  - m_OriginalClip: {fileID: 785342402130316836, guid: 16b7bfb812f530346bcdf52ad0171ed2, type: 3}
+    m_OverrideClip: {fileID: -165823438372275785, guid: 16b7bfb812f530346bcdf52ad0171ed2, type: 3}
+  - m_OriginalClip: {fileID: -6405601366498837085, guid: 16b7bfb812f530346bcdf52ad0171ed2, type: 3}
+    m_OverrideClip: {fileID: -4436073370162266958, guid: 16b7bfb812f530346bcdf52ad0171ed2, type: 3}

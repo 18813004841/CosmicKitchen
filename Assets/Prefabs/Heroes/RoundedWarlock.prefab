@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!1001 &701147501137261229
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 803494344768901965, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2457171230018803663, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_Name
+      value: RoundedWarlock
+      objectReference: {fileID: 0}
+    - target: {fileID: 3013618279861481497, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: m_Enabled
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6370417305893593363, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}
+      propertyPath: attack
+      value: 4
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 8bc95d51164022e44961e6f6350fc359, type: 3}

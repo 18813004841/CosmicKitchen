@@ -1,0 +1,23 @@
+Cage vertices 17354 bones Root, Hips, Spine, Chest, Neck, Head, Crown, Clavicle.L, Arm.L, Axilla.L, Bend01.L, Bend02.L, Bend03.L, Bend04.L, Bend05.L, Bend06.L, Bend07.L, Bend08.L, Bend09.L, Bend10.L, Bend11.L, Forearm.L, Twist.L, Hand.L, Little1.L, Little2.L, Little3.L, Ring1.L, Ring2.L, Ring3.L, Middle1.L, Middle2.L, Middle3.L, Index1.L, Index2.L, Index3.L, Thumb1.L, Thumb2.L, Thumb3.L, Grip.L, String, Arrow, Clavicle.R, Arm.R, Axilla.R, Bend01.R, Bend02.R, Bend03.R, Bend04.R, Bend05.R, Bend06.R, Bend07.R, Bend08.R, Bend09.R, Bend10.R, Bend11.R, Forearm.R, Twist.R, Hand.R, Little1.R, Little2.R, Little3.R, Ring1.R, Ring2.R, Ring3.R, Middle1.R, Middle2.R, Middle3.R, Index1.R, Index2.R, Index3.R, Thumb1.R, Thumb2.R, Thumb3.R, Grip.R, Blade, Cape, Focus, Pelvis.L, Thigh.L, Shin.L, Foot.L, Pelvis.R, Thigh.R, Shin.R, Foot.R
+T-pose verified before Idle Assets/Art/Rounded/Heroes.fbx
+T-pose verified before Idle Assets/Prefabs/Heroes/RoundedHero.prefab
+Elbow radius range 0.07524769 to 0.07524996
+Outer upper arm radius range 0.07524785 to 0.07524989
+Finger rig verified Punch Idle
+Hero verified Punch vertical 0 to 1.99698
+Finger rig verified Slash RightIdle
+Hero verified Slash vertical 0 to 1.997058
+Finger rig verified Fireball Idle
+Hero verified Fireball vertical 0 to 1.997018
+Finger rig verified Heal RightIdle
+Hero verified Heal vertical 0 to 1.997121
+Finger rig verified Shoot BowIdle
+Hero verified Shoot vertical 0 to 1.997008
+Finger rig verified Bless Idle
+Hero verified Bless vertical 0 to 1.997153
+BATTLE TESTS PASSED: 47
+ROUNDED HERO TESTS PASSED
+LocomotionPreview verified
+ElementPreview verified
+HOME TESTS PASSED
+Exiting without the bug reporter. Application will terminate with return code 0

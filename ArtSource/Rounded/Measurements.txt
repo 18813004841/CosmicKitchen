@@ -1,0 +1,34 @@
+Landmark  |  target px  |  mesh px  |  absolute difference px
+Standing height            594.0  594.13    0.13
+Rounded arm span           557.4  557.16    0.24
+Skull front                178.0  178.52    0.52
+Skull side                 181.0  181.10    0.10
+Chest front                116.0  111.65    4.35
+Chest side                 101.0  101.63    0.63
+Abdomen front              155.0  155.21    0.21
+Abdomen side               136.0  135.62    0.38
+Hips front                 148.0  147.17    0.83
+Hips side                  107.0  106.86    0.14
+Knees front                142.0  141.48    0.52
+Knees side                  71.0   70.34    0.66
+Ankles front               140.0  140.61    0.61
+Ankles side                 70.0   69.65    0.35
+Feet front                 169.0  169.50    0.50
+Feet side                  117.0  117.11    0.11
+Upper arm                   45.0   44.70    0.30
+Elbow                       45.0   44.70    0.30
+Forearm                     45.0   44.70    0.30
+Axilla -1 drop 11.38 px
+Arm -1 center variation 0.00002 px, diameter variation 0.00185 px
+Axilla +1 drop 11.38 px
+Arm +1 center variation 0.00004 px, diameter variation 0.00185 px
+Back at row 230            178.0  178.52    0.52
+Back at row 390            116.0  111.65    4.35
+Back at row 480            156.0  155.21    0.79
+Back at row 520            148.0  147.17    0.83
+Back at row 610            142.0  141.48    0.52
+Back at row 670            140.0  140.61    0.61
+Back at row 720            170.0  169.50    0.50
+Quad cage including eye surfaces: 4080 faces
+Non-manifold body vertices excluding the two eye surfaces: 0
+Bones: 86

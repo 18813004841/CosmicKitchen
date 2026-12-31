@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:yousandi.cn,2023:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9eae8a5335204144878cad234a2f287, type: 3}
+  m_Name: Hollow
+  m_EditorClassIdentifier: 
+  type: 2
+  prefab: {fileID: 852503951226674623, guid: 29ce9382feefc364899b4c61cd2a15be, type: 3}
+  headMesh: {fileID: 4300000, guid: ceaa18a8eb5ae9342992e400449cc675, type: 2}
+  defaultMaterial: {fileID: 2100000, guid: 4fbbc5be9f21e2b40aea7b37a168ca9f, type: 2}
+  defaultHead: {fileID: 0}
+  zombie: 1
+  scale: 0.96
+  tint: {r: 1, g: 1, b: 1, a: 1}
+  style: 0
