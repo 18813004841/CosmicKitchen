@@ -10,13 +10,42 @@ namespace CosmicKitchen
         int drawIndex, batchFocus;
         Employee lastDraw=>draws[drawIndex].hero;
         void IllustratedCard(UnitSpec unit,float x,float top,float w,float h,Employee employee,int? drawGrade=null){
-            Region(unit.card,x,top,w,h,0,0,1,1);
+            var art=CardPortrait(unit,out var uv);
+            ui.Picture(Texture(art),uv,x,top,w,h);
             int grade=drawGrade??(employee==null?0:game.DayGrade(employee));
             DayCardCaption(unit,grade,x,top,w,h);
         }
+        // Both sheets use the lobby staff order. Inset the edges to avoid mip bleed.
+        const string SpringCardsA="Stars/RecruitSpringA", SpringCardsB="Stars/RecruitSpringB";
+        static string CardPortrait(UnitSpec unit,out Rect uv,bool reveal=false)
+        {
+            if(!SpringFestival)
+            {
+                uv=reveal ? new Rect(.155f,.205f,.69f,.69f) : new Rect(0,0,1,1);
+                return unit.card;
+            }
+            int slot=unit.id switch {
+                "Luma"=>0, "Yan"=>1, "Jinjin"=>2, "Bobo"=>3,
+                "AuntGu"=>4, "Motuan"=>5, "Rongqiu"=>6, "Taoyu"=>7,
+                _=>throw new System.ArgumentException("Missing festival card: "+unit.id)
+            };
+            uv=new Rect((slot%2)*.5f+.007f,(1-(slot/2)%2)*.5f+.005f,.486f,.49f);
+            return slot<4 ? SpringCardsA : SpringCardsB;
+        }
+
+        void SpringCardBust(UnitSpec unit,float x,float y,float w,float h)
+        {
+            var art=CardPortrait(unit,out var uv);
+            float crop=uv.width*(5f/7f)*h/w;
+            uv.y=uv.yMax-crop;
+            uv.height=crop;
+            ui.Picture(Texture(art),uv,x,y,w,h);
+        }
+
         float drawTime;
         const float DrawReady=.77f, TurnEdge=DrawReady*.57f;
         const string RecruitArt="Stars/Recruit";
+        public static string RecruitCardBack => SpringFestival ? RecruitArt+"SpringBack" : RecruitArt+"Back";
         static readonly Color[] RecruitColors={Hex(0xc5e6ff),Hex(0x69ffdf),Hex(0xe1beff),Hex(0xffdb73),Hex(0xffc3f5)};
         bool DrawSummary=>drawIndex==draws.Length;
         void ShowRecruit(int index)
@@ -84,6 +113,7 @@ namespace CosmicKitchen
         void RevealArt(string status=null,string progress=null)
         {
             DrawRecruitRoom();
+            SpringHeader(42);
             var result=draws[drawIndex];
             float t=drawTime/DrawReady, mid=height*.5f;
             float lift=RevealEase(t/.22f), settle=RevealEase((t-.22f)/.12f);
@@ -100,12 +130,13 @@ namespace CosmicKitchen
             if(Mathf.Abs(yaw)>86) Box(357,cy-h/2,6,h,Gold,3);
             var unit=result.hero.spec;
             if(!front)
-                ui.CardLayer(Texture(RecruitArt+"Back"),uv,360,cy,w,h,yaw,tilt,Color.white);
+                ui.CardLayer(Texture(RecruitCardBack),uv,360,cy,w,h,yaw,tilt,Color.white);
             else
             {
                 ui.CardLayer(whiteTex,uv,360,cy,w,h,yaw,0,Hex(0xffedac));
                 ui.CardLayer(whiteTex,uv,360,cy,w-5,h-5,yaw,0,Hex(0xf7b341));
-                ui.CardLayer(Texture(unit.card),new Rect(.155f,.205f,.69f,.69f),
+                var art=CardPortrait(unit,out var frontUV,true);
+                ui.CardLayer(Texture(art),frontUV,
                     360,cy,w-22,h-22,yaw,0,Color.white);
                 if(t>.67f && t<1.12f)
                     ui.CardLayer(whiteTex,uv,360,cy,w-22,h-22,yaw,0,Tint(1,1,1,.38f),(t-.67f)*3);

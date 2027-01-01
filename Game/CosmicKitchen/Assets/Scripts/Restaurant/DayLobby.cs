@@ -403,6 +403,7 @@ namespace CosmicKitchen
             Box(45,y+3,630,h-6,Gold,43);
             Box(51,y+9,618,h-18,nightInk,38);
             Box(54,y+12,612,h-24,Hex(0x13304a),35);
+            SpringHeader(y);
             Text(96,y+38,528,68,title,37,nightGold);
             float offset=Math.Min(204,title.Length*18+32);
             Glint(360-offset,y+72,28);
@@ -509,7 +510,7 @@ namespace CosmicKitchen
                 if(step<.1f)
                 {
                     float width=115*(1-RevealEase(step/.1f));
-                    if(width>1) Region(RecruitArt+"Back",x+(115-width)/2,y, width,193,0,0,1,1);
+                    if(width>1) Region(RecruitCardBack,x+(115-width)/2,y, width,193,0,0,1,1);
                     continue;
                 }
                 float t=RevealEase((step-.1f)/.14f);
@@ -613,11 +614,12 @@ namespace CosmicKitchen
 
         void UpgradeBanner(Employee hero,float top,int grade,bool max)
         {
-            if(hero.id=="Luma") Region("Stars/UpgradeLuma",50,top,620,340,0,0,1,1);
+            if(!SpringFestival && hero.id=="Luma") Region("Stars/UpgradeLuma",50,top,620,340,0,0,1,1);
             else
             {
                 // Keep the printed rank and wage out of the landscape crop.
-                Region(hero.spec.card,50,top,400,340,.045f,.135f,.91f,.555f);
+                if(SpringFestival) SpringCardBust(hero.spec,50,top,400,340);
+                else Region(hero.spec.card,50,top,400,340,.045f,.135f,.91f,.555f);
                 Region("Stars/UpgradeFade",50,top,620,340,0,0,1,1);
             }
             Region("Stars/UpgradeFrame",50,top,620,340,0,0,1,1);
@@ -673,6 +675,7 @@ namespace CosmicKitchen
             Box(24,y,672,980,Hex(0x643013),47);
             Box(26,y+2,668,976,Gold,45);
             Box(33,y+9,654,962,Hex(0x13304a),38);
+            SpringHeader(y-10);
             Glint(84,y+41,32);
             Text(115,y+21,240,69,"英雄升级",42,nightGold,true);
             Wallet(387,y+30,188,53);
@@ -730,6 +733,11 @@ namespace CosmicKitchen
                 string effect=skill.timed ? (skill.kind==DaySkillKind.Assist?"代炒 ":"两格 ")+skill.power+"秒" : skill.summary;
                 Text(x,y+h*.909f,w,h*.061f,skill.name+" · "+effect,(int)size,nightGold);
             }
+            if(SpringFestival)
+            {
+                x+=w*.31f;
+                if(unit.id=="Bobo") y+=h*.18f; // Clear the raised right eye.
+            }
             Box(x+w*.331f,y+h*.024f,w*.338f,h*.084f,trim,w*.047f);
             Box(x+w*.34f,y+h*.030f,w*.32f,h*.072f,Ink,w*.04f);
             if(readable)
@@ -764,7 +772,13 @@ namespace CosmicKitchen
             DrawScrim(Tint(.02f,.05f,.09f,.66f));
             HitBox(0,0,720,y,LobbyBack);
             HitBox(0,y+panelHeight,720,y,LobbyBack);
-            Region("MenuBoard",6,y,708,panelHeight,0,0,1,1);
+            if(SpringFestival)
+            {
+                string menu=SeasonArt("MenuBoard");
+                Region(menu,6,y,708,106,0,0,1,.15f);
+                Region(menu,6,y+106,708,panelHeight-106,0,.15f,1,.85f);
+            }
+            else Region("MenuBoard",6,y,708,panelHeight,0,0,1,1);
             Box(589,y+24,61,61,coffee,31);
             Box(592,y+26,55,55,Hex(0xc8432d),28);
             Text(587,y+16,66,70,"×",42,Cream);
@@ -902,7 +916,8 @@ namespace CosmicKitchen
             float pop=PhaseAt(.18f,.32f);
             float bounce=(float)Math.Sin(pop*Math.PI);
             ui.cardOpacity=pop;
-            Region("DayGuests",279,y-124+62*(1-pop)-22*bounce,162,157,crop.x/1536,crop.y/1024,crop.width/1536,crop.height/1024);
+            if (SpringFestival) Ornament(Fortune,360,y-119+62*(1-pop)-22*bounce,190);
+            else Region("DayGuests",279,y-124+62*(1-pop)-22*bounce,162,157,crop.x/1536,crop.y/1024,crop.width/1536,crop.height/1024);
             for(int s=-1;s<=1;s+=2)
             {
                 float flash=(float)Math.Sin(Math.PI*PhaseAt(.29f,.54f));
@@ -918,8 +933,10 @@ namespace CosmicKitchen
             ui.cardOpacity=.58f*paperAlpha;
             Region("ButtonGlass",86,y+7,548,72,0,0,1,1);
             ui.cardOpacity=paperAlpha;
-            Icon(Symbol.Star,139,y+43,48);
-            Icon(Symbol.Star,581,y+43,48);
+            if (SpringFestival) Ornament(Packet,139,y+11,64);
+            else Icon(Symbol.Star,139,y+43,48);
+            if (SpringFestival) Ornament(Packet,581,y+11,64,true);
+            else Icon(Symbol.Star,581,y+43,48);
             Text(160,y+6,400,72,"营业结算",45,Hex(0x942016));
             Text(160,y+2,400,72,"营业结算",45,Cream);
 

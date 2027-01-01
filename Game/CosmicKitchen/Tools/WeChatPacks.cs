@@ -34,6 +34,11 @@ namespace CosmicKitchen
             public bool Failed => attempts>=3;
             public Pack(string group) { this.group=group; }
             public T Asset<T>(string key) where T:UnityEngine.Object => bundle ? bundle.LoadAsset<T>(key) : null;
+            public AudioClip Music(string regular,string seasonal)
+            {
+                string key=seasonal.ToLowerInvariant();
+                return Asset<AudioClip>(SpringFestival && bundle.Contains(key) ? key : regular);
+            }
             public void Retry() { attempts=0; next=0; }
             public bool Ready()
             {

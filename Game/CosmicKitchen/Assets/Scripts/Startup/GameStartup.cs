@@ -153,6 +153,7 @@ namespace CosmicKitchen
             DrawCover(screen);
 
             float width = Mathf.Min(screen.width, screen.height * 9f / 16f);
+            RestaurantMainScene.DrawSpringCover(screen, width);
             var safe = GameViewport.SafeArea;
             float y = screen.height - Mathf.Max(width * .16f, safe.yMin + width * .12f);
             var bar = new Rect(screen.center.x - width * .36f, y, width * .72f, width * .018f);

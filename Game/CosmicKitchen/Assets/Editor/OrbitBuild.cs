@@ -72,24 +72,41 @@ public static class OrbitBuild
         if(!reopened.OwnsDayDish(4) || sale.queue[0].orders[0]!=4 ||
             !sale.Submit(sale.queue[0].id,sale.Hint(0),0))
             throw new Exception("Purchased recipe after reload");
-        foreach(var unit in rules.units) Require(unit.card);
-        foreach(var name in new[]{"Back","Spark","Halo"})Require("Stars/Recruit"+name);
-        foreach(var name in new[]{"Luma","Fade","Frame","Ticket","Wok"})Require("Stars/Upgrade"+name);
-        foreach(var name in new[]{"DayGuests","CabinPlate","ButtonGlass","CitrusSoda","CoinVacuum","OrderPaw","OrderPending","PaperFold","TutorialHand"}) Require(name);
-        Require("DinerLobby");
+        if(RestaurantMainScene.SpringFestival)
+        {
+            Require("Stars/RecruitSpringA",5,7);
+            Require("Stars/RecruitSpringB",5,7);
+        }
+        else
+        {
+            foreach(var unit in rules.units) Require(unit.card);
+            Require("Stars/UpgradeLuma");
+        }
+        Require(RestaurantMainScene.RecruitCardBack,22,31);
+        foreach(var name in new[]{"Spark","Halo"})Require("Stars/Recruit"+name);
+        foreach(var name in new[]{"Fade","Frame","Ticket","Wok"})Require("Stars/Upgrade"+name);
+        Require(RestaurantMainScene.SeasonArt("DayGuests"),3,2);
+        foreach(var name in new[]{"CabinPlate","ButtonGlass","CitrusSoda","CoinVacuum","OrderPaw","OrderPending","PaperFold","TutorialHand"}) Require(name);
+        if (RestaurantMainScene.SpringFestival)
+        {
+            Require("SpringFestival",1,1);
+            Require("SpringSky",3,1);
+            Require("SpringCouplets",1,1);
+        }
+        Require(RestaurantMainScene.SeasonArt("DinerLobby"));
         Require("DinerFriends",1,1);
         Require("DinerTrophy",1,1);
         Require("AwardIcons",1,1);
         Require("HonorCharms",3,1);
         Require("JinjinLoading",9,16);
-        Require("CrewClipboard");
+        Require(RestaurantMainScene.SeasonArt("CrewClipboard"));
         Require("CrewControls",1,1);
         foreach(var name in new[]{"Menu","Dorm","Open","Ledger","Stations"}) Require("Diner"+name);
         Require("CounterAtlas");
-        Require("NobleDuke");
-        Require("DinerStaffA",1,1);
-        Require("DinerStaffB",1,1);
-        Require("MenuBoard",2,3);
+        Require(RestaurantMainScene.SeasonArt("NobleDuke"),1,1);
+        Require(RestaurantMainScene.SeasonArt("DinerStaffA"),1,1);
+        Require(RestaurantMainScene.SeasonArt("DinerStaffB"),1,1);
+        Require(RestaurantMainScene.SeasonArt("MenuBoard"),2,3);
         Require("FlightSky",1,1);
         Require("CabinIcons",576,384);
         Require("CabinStools",220,330);

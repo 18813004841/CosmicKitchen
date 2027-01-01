@@ -89,6 +89,13 @@ try {
     Copy-Item "$PSScriptRoot/NotoSC-OFL.txt" "$art/NotoSC-OFL.txt"
     Set-Content -LiteralPath "$art/WeChatBuildLabel.txt" -Value $label -Encoding utf8NoBOM -NoNewline
     $images=Get-ChildItem -LiteralPath $art -Filter '*.png' -File -Recurse
+    # Keep existing bundle addresses. Only the disposable stage receives the active art.
+    $theme=Get-Content "$project/Assets/Scripts/Restaurant/SpringFestival.cs" -Raw
+    if ($theme -cnotmatch 'public static readonly bool SpringFestival\s*=\s*(true|false);') {
+        throw 'Cannot determine the SpringFestival setting'
+    }
+    $spring=$Matches[1] -eq 'true'
+    $variants='DinerLobby.png','CrewClipboard.png','MenuBoard.png','DayGuests.png','NobleDuke.png','DinerStaffA.png','DinerStaffB.png'
     foreach ($file in $images) {
         $rel=[IO.Path]::GetRelativePath($art,$file.FullName).Replace('\','/')
         $row=@($rows.Where({$_.source -ceq $rel -and $_.output -ceq "Resources/$rel.bytes"}))
@@ -97,7 +104,16 @@ try {
         }
         $packed=Get-Item -LiteralPath "$batch/Resources/$rel.bytes"
         if ($packed.Length -ne $row[0].after) { throw "Invalid packed file: $rel" }
-        Copy-Item -LiteralPath $packed.FullName -Destination ($file.FullName+'.bytes')
+        $key=$rel
+        if ((!$spring -and $rel -match '^Stars/RecruitSpring([AB]|Back)\.png$') -or
+            ($spring -and $rel -match '^Stars/(Recruit(Back|Luma|Yan|Jinjin|Bobo|AuntGu|Motuan|Rongqiu|Taoyu)|UpgradeLuma)\.png$')) {
+            $key=$null
+        } elseif ($rel.StartsWith('Spring') -and $rel.Substring(6) -in $variants) {
+            $key=if ($spring) { $rel.Substring(6) } else { $null }
+        } elseif (($spring -and $rel -in $variants) -or (!$spring -and $rel -in 'SpringFestival.png','SpringSky.png','SpringCouplets.png')) {
+            $key=$null
+        }
+        if ($key) { Copy-Item -LiteralPath $packed.FullName -Destination "$art/$key.bytes" }
         Rename-Item -LiteralPath ($file.FullName+'.meta') -NewName ($file.Name+'.meta~')
         Rename-Item -LiteralPath $file.FullName -NewName ($file.Name+'.source~')
     }
@@ -129,8 +145,24 @@ try {
             Move-KitchenPackInput $file.FullName 'crew'
         }
     }
-    Move-KitchenPackInput "$project/Assets/Audio/Resources/PicnicOrbit.wav" 'homebgm'
-    Move-KitchenPackInput "$project/Assets/Audio/Resources/BounceBean-Full-Loop.ogg" 'daybgm'
+    function Select-KitchenMusic([string]$group,[string]$regular,[string]$seasonal) {
+        $audio="$project/Assets/Audio/Resources"
+        $selected,$inactive=$regular,$seasonal
+        if ($spring -and (Test-Path -LiteralPath "$audio/$seasonal")) {
+            $selected,$inactive=$seasonal,$regular
+        } elseif ($spring) {
+            Write-Warning "Missing $seasonal. Using $regular for $group."
+        }
+        Move-KitchenPackInput "$audio/$selected" $group
+        # Exclude the other track from the startup data in this disposable copy.
+        foreach ($file in $inactive,"$inactive.meta") {
+            if (Test-Path -LiteralPath "$audio/$file") {
+                Rename-Item -LiteralPath "$audio/$file" -NewName "$file~"
+            }
+        }
+    }
+    Select-KitchenMusic 'homebgm' 'PicnicOrbit.wav' 'SpringClementine.ogg'
+    Select-KitchenMusic 'daybgm' 'BounceBean-Full-Loop.ogg' 'SpringFolkChinese.ogg'
     Add-Content "$project/Assets/csc.rsp" "`n-define:CK_PACKED_ART`n-define:CK_WX_PACKS" -Encoding utf8NoBOM
     Copy-Item "$PSScriptRoot/WXExport.cs" "$project/Assets/Editor/"
     New-Item -ItemType Directory -Force -Path "$project/Assets/Plugins/WebGL" | Out-Null

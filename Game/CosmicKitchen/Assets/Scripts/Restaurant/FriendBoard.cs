@@ -163,7 +163,9 @@ namespace CosmicKitchen
             Box(34,y+9,652,930,coffee,46);
             Box(34,y,652,930,Gold,46);
             Box(40,y+6,640,918,Hex(0x172759),41);
-            Region("DinerLobby",74,y+13,572,111,.30f,.12f,.42f,.12f);
+            if (SpringFestival) Region("SpringSky",74,y+13,572,111,0,.38f,1,.62f);
+            else Region("DinerLobby",74,y+13,572,111,.30f,.12f,.42f,.12f);
+            SpringHeader(y-20);
             Box(311,y-58,98,98,Gold,49);
             Box(316,y-53,88,88,Hex(0x172759),44);
             Region("DinerFriends",326,y-37,68,56,.34f,.30f,.32f,.26f);

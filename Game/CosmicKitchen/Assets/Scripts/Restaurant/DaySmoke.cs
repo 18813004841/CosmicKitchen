@@ -300,9 +300,16 @@ namespace CosmicKitchen
             Check(service != null && service.left == DayService.DurationSeconds && service.queue.Count == 0, "New day");
             Check(!ServicePointerDown(CellX(0), CellY(0)), "No stroke before the first order");
             Check(Resources.Load<AudioClip>("BounceBean-Full-Loop")?.length > 119, "Full day music imported");
+            var homeTrack=HomeTrack();
+            dayMusic=ServiceTrack();
+            Check(homeTrack && homeTrack.name==(SpringFestival ? SpringHome : "PicnicOrbit"),"Lobby soundtrack");
+            if(SpringFestival) Check(homeTrack.length>66 && homeTrack.length<67,"Spring piano recording");
+            Check(dayMusic && dayMusic.samples>0 && dayMusic.name==
+                (SpringFestival ? SpringDay : "BounceBean-Full-Loop"),"Service soundtrack");
+            if(SpringFestival) Check(dayMusic.length>65 && dayMusic.length<66,"Spring service loop");
             foreach(string cueName in Enum.GetNames(typeof(Cue)))
                 Check(Resources.Load<AudioClip>(cueName)?.samples > 0, "Sound imported: " + cueName);
-            Check(Texture("DayGuests") && Texture("OrderPaw") && Texture("OrderPending"), "Day order artwork");
+            Check(Texture(GuestAtlas) && Texture(DukePortrait) && Texture("OrderPaw") && Texture("OrderPending"), "Day order artwork");
             yield return "Opening";
             CheckKitchen(false);
             AdvanceService(17);
@@ -322,6 +329,15 @@ namespace CosmicKitchen
             yield return "NobleBothDelivered";
             first.noble = first.gotFries = first.gotDrink = false;
             yield return "GuestsRestored";
+            if (SpringFestival)
+            {
+                int[] faces={first.face,waiting.face,service.queue[2].face};
+                first.face=0; waiting.face=1; service.queue[2].face=2;
+                yield return "SpringGuestsA";
+                first.face=3; waiting.face=4; service.queue[2].face=0;
+                yield return "SpringGuestsB";
+                first.face=faces[0]; waiting.face=faces[1]; service.queue[2].face=faces[2];
+            }
             float patience = waiting.remaining;
             int wallet = game.coins;
             Drag(1);
@@ -590,6 +606,13 @@ namespace CosmicKitchen
             Employee Hero(string id) => game.roster.Find(hero => hero.id == id);
             Check(game.EquipHelper(Hero("AuntGu"), 0) && game.EquipHelper(Hero("Luma"), 1) &&
                 game.EquipHelper(Hero("Yan"), 2), "Three hired assistants");
+            if (SpringFestival)
+            {
+                foreach (var id in new[]{"Luma","Yan","Jinjin","Bobo"})
+                    Check(lobbyPortraits[id].texture==Texture(StaffAtlasA),"Spring staff portrait "+id);
+                foreach (var id in new[]{"AuntGu","Motuan","Rongqiu","Taoyu"})
+                    Check(lobbyPortraits[id].texture==Texture(StaffAtlasB),"Spring staff portrait "+id);
+            }
             yield return "OriginalCrew";
             int beforeRepeats = game.coins;
             TapProp(dormSign);
@@ -636,6 +659,16 @@ namespace CosmicKitchen
             yield return "UpgradeLastHero";
             TapDayButton(670, poolTop + 275);
             Check(chosen == firstHire && crewPage == 0 && game.coins == beforeUpgrade, "Next wraps without spending");
+            // Cycle all festival portraits before capturing the first hero again.
+            if(SpringFestival)
+            {
+                for(int i=0;i<8;i++)
+                {
+                    yield return "SpringUpgrade"+chosen.id;
+                    TapDayButton(670,poolTop+275);
+                }
+                Check(chosen==firstHire,"Spring card carousel wraps");
+            }
             yield return "UpgradeFirstHero";
             TapDayButton(475, poolTop + 909);
             var upgraded = Read(path);
@@ -651,6 +684,15 @@ namespace CosmicKitchen
             TapDayButton(DetailCardX + DetailCardWidth / 2, poolTop + 245);
             AdvanceDayRecruitment(CardOpenTime);
             Check(zoomHero == firstHire && zoomTime >= CardOpenTime, "Enlarge the upgraded hero card");
+            if(SpringFestival)
+            {
+                for(int i=0;i<8;i++)
+                {
+                    yield return "SpringZoom"+chosen.id;
+                    TapDayButton(670,height/2-24);
+                }
+                Check(zoomHero==firstHire,"Spring zoom carousel wraps");
+            }
             yield return "HeroZoom";
             TapDayButton(670, height / 2 - 24);
             Check(chosen == Hero("Yan") && zoomHero == chosen && !zoomClosing, "Next card stays enlarged");
@@ -913,6 +955,7 @@ namespace CosmicKitchen
             BeginService();
             AdvanceService(17);
             shift = service;
+            if (SpringFestival) yield return "SpringPromotion";
             int baseSales = service.queue[0].basePrice + service.queue[1].basePrice;
             FinishOrder();
             FinishOrder();

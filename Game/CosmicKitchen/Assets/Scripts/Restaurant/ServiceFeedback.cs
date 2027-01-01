@@ -116,13 +116,17 @@ namespace CosmicKitchen
         }
         AudioSource music;
         AudioClip kitchenMusic, dayMusic;
+        const string SpringHome="SpringClementine", SpringDay="SpringFolkChinese";
         bool musicPaused;
-        AudioClip LoadMusic(string name)
+        AudioClip LoadMusic(string regular,string seasonal)
         {
-            var clip=Resources.Load<AudioClip>(name);
-            if(!clip)Debug.LogWarning("Missing music resource: "+name,this);
+            var clip=SpringFestival ? Resources.Load<AudioClip>(seasonal) : null;
+            if(!clip) clip=Resources.Load<AudioClip>(regular);
+            if(!clip) Debug.LogWarning("Missing music resource: "+regular,this);
             return clip;
         }
+        AudioClip HomeTrack() => LoadMusic("PicnicOrbit",SpringHome);
+        AudioClip ServiceTrack() => LoadMusic("BounceBean-Full-Loop",SpringDay);
         void StartFeedback()
         {
             int defaultOn=PlayerPrefs.GetInt("ck.silent",0)==1?0:1;
@@ -146,8 +150,8 @@ namespace CosmicKitchen
             bagAudio=CueSource(Cue.BagFold,false);
             patienceAlert=CueSource(Cue.PatienceAlert,false);
 #if !CK_WX_PACKS || UNITY_EDITOR
-            kitchenMusic=LoadMusic("PicnicOrbit");
-            dayMusic=LoadMusic("BounceBean-Full-Loop");
+            kitchenMusic=HomeTrack();
+            dayMusic=ServiceTrack();
 #endif
             music=gameObject.AddComponent<AudioSource>();
             music.playOnAwake=false;
@@ -169,9 +173,9 @@ namespace CosmicKitchen
 #if CK_WX_PACKS && !UNITY_EDITOR
             if(!musicEnabled)return;
             if(service!=null && !dayMusic && dayPack.Ready())
-                dayMusic=dayPack.Asset<AudioClip>("bouncebean-full-loop");
+                dayMusic=dayPack.Music("bouncebean-full-loop",SpringDay);
             if(service==null && !kitchenMusic && homePack.Ready())
-                kitchenMusic=homePack.Asset<AudioClip>("picnicorbit");
+                kitchenMusic=homePack.Music("picnicorbit",SpringHome);
             var target=service!=null ? dayMusic : kitchenMusic;
 #else
             var target=service!=null && dayMusic ? dayMusic : kitchenMusic;

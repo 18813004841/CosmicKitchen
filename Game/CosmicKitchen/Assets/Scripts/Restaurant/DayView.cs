@@ -54,6 +54,12 @@ namespace CosmicKitchen
             var r = portrait.rect;
             float side = Mathf.Min(r.width, r.height*.74f);
             float offset = hero.id=="Motuan" ? .14f : .015f;
+            if (SpringFestival)
+            {
+                // The festive atlases leave room beside narrow figures. Include collars and headdresses.
+                side = r.height*.85f;
+                offset = hero.id=="Jinjin" || hero.id=="Motuan" ? .075f : 0;
+            }
             var face = new Rect(r.center.x-side/2, r.yMax-side-r.height*offset, side, side);
             ui.Portrait(portrait.texture, StaffUV(portrait,face), cx, cy, size);
         }
@@ -149,6 +155,15 @@ namespace CosmicKitchen
         void DrawDayGame()
         {
             if (service == null) { DrawDayLobby(); return; }
+            if (SpringFestival)
+            {
+                float skyHeight=RecipeTop+topInset+6;
+                var skyArt=Texture("SpringSky");
+                ui.Backdrop(skyArt,new Rect(0,-topInset,720,skyHeight),Color.white);
+                ui.Lanterns(skyArt,-topInset,skyHeight,false);
+                if (!servicePaused && !service.Ended && !Unlocking)
+                    ui.Fireworks(-topInset,skyHeight,false);
+            }
             DrawDayHeader();
             for (int i = 0; i < VisibleGuests.Count; i++) DrawGuestTicket(VisibleGuests[i], i);
             if (!service.Ended) DrawDayPayments();
@@ -174,16 +189,18 @@ namespace CosmicKitchen
                 AudioSwitch(69,y+226,"音效",effectsEnabled,ToggleEffects);
                 AudioSwitch(367,y+226,"背景音乐",musicEnabled,ToggleMusic);
                 y+=92;
+                bool folk=SpringFestival && dayMusic && dayMusic.name==SpringDay;
                 void Tip(int row,string title,string first,string second)
                 {
-                    float top=y+230+row*137;
-                    PaperTile(69,top,582,122,22);
-                    if(row==0) Image(game.dishes[0].icon,132,top+18,84,84);
-                    else if(row==2) CrewMark(CrewIcon.Coin,132,top+60,84);
-                    else if (Tutorial.Fries) Equipment(23,91,top+18,83,84);
-                    Text(194,top+6,442,39,title,26,forest,true);
-                    Text(194,top+45,442,32,first,21,cocoa,true);
-                    Text(194,top+78,442,32,second,21,cocoa,true);
+                    float top=y+230+row*(folk?112:137);
+                    float h=folk?102:122;
+                    PaperTile(69,top,582,h,22);
+                    if(row==0) Image(game.dishes[0].icon,132,top+h/2-42,84,84);
+                    else if(row==2) CrewMark(CrewIcon.Coin,132,top+h/2,84);
+                    else if (Tutorial.Fries) Equipment(23,91,top+h/2-42,83,84);
+                    Text(194,top+(folk?0:6),442,39,title,26,forest,true);
+                    Text(194,top+(folk?36:45),442,32,first,21,cocoa,true);
+                    Text(194,top+(folk?65:78),442,32,second,21,cocoa,true);
                 }
                 Tip(0,"连线出餐","横竖连接食材，滑回上一格可撤销",Tutorial.Guided ? "完成后长按打包按钮" : "双份 +25%，三份 +50%，贵族 +100%");
                 if (!Tutorial.Fries) Tip(1,"打包","做好餐点后，按住打包按钮","进度满后自动交给顾客");
@@ -192,6 +209,12 @@ namespace CosmicKitchen
                 if (Tutorial.Guided) Tip(2,"收取金币","打包后横向滑动收取金币","收齐最后一单的金币后结算");
                 else if (Tutorial.ShowHand) Tip(2,"记得收款","滑过钱币收款，点击小偷赶走它","超时按原价赔偿，打烊后散钱不计入");
                 else Tip(2,"小心小偷","点击小偷就能赶走它","顾客超时离开，按整单菜品原价赔偿");
+                if (folk)
+                {
+                    Text(60,y+561,600,24,"Folk_Chinese (loop) / PeriTune / CC BY 4.0",18,cocoa);
+                    Text(60,y+585,600,24,"https://peritune.com/blog/2018/01/14/folk_chinese/",17,cocoa);
+                    Text(60,y+609,600,24,"https://creativecommons.org/licenses/by/4.0/",17,cocoa);
+                }
                 Text(61,y+640,598,50,Tutorial.Guided?"本次营业不限时":
                     "贵族光临时优先服务，其他顾客暂停消耗耐心",21,forest);
                 CrewButton(67,y+701,275,78,"回到餐厅",ReturnToDiner,false,29);
@@ -222,7 +245,8 @@ namespace CosmicKitchen
         {
             const float pause = 46;
             float y = DayHeaderY;
-            DayFrame(pause - 30, y - 30, 60, 60, deepSea, 30);
+            var headerColor = SpringFestival ? Hex(0x972435) : deepSea;
+            DayFrame(pause - 30, y - 30, 60, 60, headerColor, 30);
             Box(pause - 12, y - 14, 9, 26, Gold, 5);
             Box(pause + 3, y - 14, 9, 26, Gold, 5);
             if (!Unlocking && !servicePaused && !service.Ended) HitBox(pause - 37, Mathf.Max(0, y - 37), 74, 74, () =>
@@ -235,7 +259,7 @@ namespace CosmicKitchen
             string time = guided ? "不限时" : $"{seconds / 60:00}:{seconds % 60:00}";
             string total = game.coins.ToString();
             float s = infoScale;
-            DayFrame(InfoLeft, y - 30, InfoWidth * s, 60, deepSea, 30);
+            DayFrame(InfoLeft, y - 30, InfoWidth * s, 60, headerColor, 30);
             Icon(Symbol.Sun, InfoLeft + 42 * s, y - 1, 52 * s);
             Text(InfoLeft + 68 * s, y - 31, 108 * s, 58, time, (int)(32 * s),
                 !guided && seconds <= 10 ? Pink : butter);
@@ -281,7 +305,7 @@ namespace CosmicKitchen
             Box(116,y-4,488,118,nightGold,46);
             Box(121,y+1,478,108,Hex(0x42185f),42);
             Box(126,y+6,468,70,Hex(0x782ba0),35);
-            Image("NobleDuke",360,y-126,126,126);
+            Image(DukePortrait,360,y-126,126,126);
             Text(134,y+19,452,60,"贵 族 光 临",44,Hex(0x351444));
             Text(134,y+15,452,60,"贵 族 光 临",44,nightGold);
             Text(135,y+72,450,32,"金币 ×2   ·   其他顾客耐心冻结",21,Cream);
@@ -303,8 +327,8 @@ namespace CosmicKitchen
             float shake = Mathf.Clamp01((guest.warningAt - service.left) / .68f);
             float dx = Mathf.Sin(shake * 6 * Mathf.PI) * 12 * (1 - shake);
             ui.Grayscale=service.NobleActive && !guest.noble;
-            if (guest.noble) Image("NobleDuke",cx+dx,portraitTop,size,size);
-            else Region("DayGuests", cx + dx - portraitWidth / 2, portraitTop, portraitWidth, size,
+            if (guest.noble) Image(DukePortrait,cx+dx,portraitTop,size,size);
+            else Region(GuestAtlas, cx + dx - portraitWidth / 2, portraitTop, portraitWidth, size,
                 crop.x / 1536, crop.y / 1024, crop.width / 1536, crop.height / 1024);
 
             // Keep the count off the face, including when a customer is nearly out of patience.
@@ -316,11 +340,12 @@ namespace CosmicKitchen
             if (guest.noble) { Badge(x+2,badgeY,53,36,Hex(0x682584)); Text(x+2,badgeY,53,34,"×2",22,Gold); }
             else if (guest.drink)
             {
-                float cup = badgeX - 28;
-                Box(cup + 13,badgeY - 5,5,18,sea,2);
-                Box(cup,badgeY + 8,24,28,coffee,6);
-                Box(cup + 3,badgeY + 11,18,22,Hex(0xff9235),4);
-                Box(cup - 2,badgeY + 6,28,7,Mint,3);
+                float cup = SpringFestival ? badgeX+24 : badgeX-28;
+                float cupY = SpringFestival ? Mathf.Min(badgeY+45,top-39) : badgeY;
+                Box(cup + 13,cupY - 5,5,18,sea,2);
+                Box(cup,cupY + 8,24,28,coffee,6);
+                Box(cup + 3,cupY + 11,18,22,Hex(0xff9235),4);
+                Box(cup - 2,cupY + 6,28,7,Mint,3);
             }
             if (active && questionTime > 0)
             {
@@ -373,7 +398,8 @@ namespace CosmicKitchen
             DayFrame(x, top, w, h, Hex(0xfff8e7), 30, true);
             if (guest == null)
             {
-                Icon(Symbol.Dish, 222, top + h / 2, 75);
+                if (SpringFestival) Ornament(Fortune,181,top+h/2-43,125);
+                else Icon(Symbol.Dish, 222, top + h / 2, 75);
                 Text(253, top, 271, h, service.Ended ? "今日已打烊" : Tutorial.Guided && service.Collecting ? "收齐金币后结算" : "等待顾客入座…", 30, coffee);
                 DrawOrderIndicator(null, x, cy);
                 return;
@@ -680,8 +706,8 @@ namespace CosmicKitchen
             }
             Panel(0,3,600,116,coffee,26);
             Panel(0,0,600,116,Gold,26);
-            Panel(4,4,592,108,Mint,23);
-            Panel(7,7,586,102,Hex(0x006762),20);
+            Panel(4,4,592,108,SpringFestival ? butter : Mint,23);
+            Panel(7,7,586,102,SpringFestival ? Hex(0x9e2020) : Hex(0x006762),20);
             if (Tutorial.Drinks) Panel(232,16,3,84,Hex(0x4cac99),1);
             PressTile(26,15,13,92,94,DayService.Pack);
             float p = service.PourProgress;
@@ -863,10 +889,10 @@ namespace CosmicKitchen
             Box(x, y + 9, w, w, Tint(.18f,.06f,.02f,.58f), 48);
             Box(x - 2, y - 2, w + 4, w + 4, caramel, 49);
             Box(x, y, w, w, butter, 48);
-            Box(x + 3, y + 3, w - 6, w - 6, Hex(0x65d1c3), 45);
-            Box(x + 6, y + 9, w - 12, w - 14, Hex(0x117875), 42);
+            Box(x + 3, y + 3, w - 6, w - 6, SpringFestival ? Hex(0xffac43) : Hex(0x65d1c3), 45);
+            Box(x + 6, y + 9, w - 12, w - 14, SpringFestival ? Hex(0xd42918) : Hex(0x117875), 42);
             Box(x + 14, y + 14, w - 28, w - 28, Hex(0xecbb66), 34);
-            Box(x + 17, y + 17, w - 34, w - 34, Hex(0x063d47), 31);
+            Box(x + 17, y + 17, w - 34, w - 34, SpringFestival ? Hex(0x661626) : Hex(0x063d47), 31);
             for (int i = 0; i < 4; i++)
             {
                 float a = i % 2 == 0 ? x + 23 : x + w - 23;
@@ -876,10 +902,11 @@ namespace CosmicKitchen
                 DayCircle(a - 2, b - 3, 3, Cream);
             }
             float span = pitch * (service.GridSize - 1);
+            var gridLine = SpringFestival ? Tint(1,.77f,.4f,.46f) : Tint(.62f,.88f,.8f,.4f);
             for (int i = 0; i < service.GridSize; i++)
             {
-                Box(CellX(i) - 2, CellY(0), 4, RowPitch * (service.GridSize - 1), Tint(.62f,.88f,.8f,.4f));
-                Box(CellX(0), CellY(i * service.GridSize) - 2, span, 4, Tint(.62f,.88f,.8f,.4f));
+                Box(CellX(i) - 2, CellY(0), 4, RowPitch * (service.GridSize - 1), gridLine);
+                Box(CellX(0), CellY(i * service.GridSize) - 2, span, 4, gridLine);
             }
             IList<int> path = stroke;
             bool demonstrate = CurrentGuide == TutorialAction.Swipe;

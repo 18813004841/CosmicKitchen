@@ -21,6 +21,7 @@ namespace CosmicKitchen
         {
             mainCamera.backgroundColor=Ink;
             SetupShapes();
+            if (loadingAtlas) { art[FestivalAtlas] = loadingAtlas; loadingAtlas = null; }
             groundFloor.Setup(Texture("Suite0DayKitchen"), Texture("CabinStools"));
             InitSky();
             ui=servicePanel;
@@ -74,7 +75,10 @@ namespace CosmicKitchen
             if(!data) data=DeferredArt(name);
 #endif
             if(!data) throw new InvalidOperationException("Missing packed texture "+name);
-            var texture=new Texture2D(2,2,TextureFormat.RGBA32,false) { name=name };
+            bool portraitArt=SpringFestival && (name==GuestAtlas || name==DukePortrait || name==CoupletAtlas ||
+                name==StaffAtlasA || name==StaffAtlasB || name==SpringCardsA || name==SpringCardsB || name==RecruitCardBack);
+            var texture=new Texture2D(2,2,TextureFormat.RGBA32,portraitArt) { name=name };
+            if(portraitArt) texture.filterMode=FilterMode.Trilinear;
             try
             {
                 if(!texture.LoadImage(data.bytes,true))

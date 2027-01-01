@@ -95,7 +95,22 @@ assert.equal(raw.length,kit.launch.data.fileSize)
 assert.equal(raw.toString('ascii',34,43),'data.tj3d')
 const offset=raw.readUInt32LE(22)
 const player=unityFiles(raw.subarray(offset,offset+raw.readUInt32LE(26)))
-const rows=read(report).files.filter(r=>r.output.startsWith('Resources/'))
+const art=read(report).files.filter(r=>r.output.startsWith('Resources/'))
+const festival=art.find(r=>r.source==='SpringFestival.png')
+const spring=festival && player.includes(fs.readFileSync(path.join(path.dirname(report),festival.output)))
+const rows=art.filter(r=>{
+    if(baseline || !festival) return true
+    if(/^Stars\/RecruitSpring([AB]|Back)\.png$/.test(r.source)) return spring
+    if(/^Stars\/(Recruit(Back|Luma|Yan|Jinjin|Bobo|AuntGu|Motuan|Rongqiu|Taoyu)|UpgradeLuma)\.png$/.test(r.source)) return !spring
+    if(r===festival || r.source==='SpringSky.png' || r.source==='SpringCouplets.png') return spring
+    if(/^(Spring)?(DinerLobby|CrewClipboard|MenuBoard|DayGuests|NobleDuke|DinerStaff[AB])\.png$/.test(r.source))
+        return r.source.startsWith('Spring')===spring
+    return true
+})
+for(const r of art.filter(r=>!rows.includes(r))){
+    const bytes=fs.readFileSync(path.join(path.dirname(report),r.output))
+    assert(!player.includes(bytes),'Inactive theme in startup payload: '+r.source)
+}
 const menu=read(new URL('../Assets/Configs/Resources/RestaurantConfig/Menu.json',import.meta.url))
 const later=new Set(menu.rows.slice(40).map(d=>d.icon+'.png'))
 if(verified.lobby){
@@ -109,7 +124,7 @@ let first=0
 for(const r of rows){
     const bytes=fs.readFileSync(path.join(path.dirname(report),r.output))
     assert.equal(bytes.length,r.after)
-    const delayed=!baseline && (later.has(r.source) || /^(Diner(StaffA|StaffB|Ledger|Lobby|Stations|Menu|Dorm|Trophy|Open)|MenuBoard)\.png$/.test(r.source)
+    const delayed=!baseline && (later.has(r.source) || /^(Diner(StaffA|StaffB|Ledger|Lobby|Stations|Menu|Dorm|Trophy|Open)|MenuBoard|SpringDinerLobby|SpringMenuBoard|SpringDinerStaff[AB])\.png$/.test(r.source)
         || (r.source.startsWith('Stars/') && !['Stars/RecruitHalo.png','Stars/RecruitSpark.png'].includes(r.source)))
     assert.equal(player.includes(bytes),!delayed,'Unexpected startup payload: '+r.source)
     if(!delayed)first++

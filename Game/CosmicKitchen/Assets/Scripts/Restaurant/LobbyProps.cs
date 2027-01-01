@@ -126,7 +126,7 @@ namespace CosmicKitchen
                 lobbySprites.Add(sprite);
                 return sprite;
             }
-            var room = Texture("DinerLobby");
+            var room = Texture(SeasonArt("DinerLobby"));
             lobbyRoom = Piece("Diner",100);
             lobbyRoom.sprite = Slice(room,0,0,941,1672);
             // Cover the original dish shelf with a clean patch of the same painted wall.
@@ -136,15 +136,17 @@ namespace CosmicKitchen
             crewWall = Piece("Crew wall",101);
             crewWall.sprite = Slice(room,630,502,311,254);
             crewWall.flipX = true;
+            // The festival room already has a clear wall.
+            stationWall.enabled = crewWall.enabled = !SpringFestival;
             worktop = Piece("Counter",115);
             worktop.sprite = Slice(room,0,926,941,48);
             for(int i=0;i<lobbyStaff.Length;i++) lobbyStaff[i] = Piece("Employee"+i,110+i);
-            var a = Texture("DinerStaffA");
-            var b = Texture("DinerStaffB");
+            var a = Texture(StaffAtlasA);
+            var b = Texture(StaffAtlasB);
             lobbyPortraits["Luma"] = Slice(a,118,25,485,563);
             lobbyPortraits["Yan"] = Slice(a,696,24,418,564);
-            lobbyPortraits["Jinjin"] = Slice(a,213,632,333,568);
-            lobbyPortraits["Bobo"] = Slice(a,697,631,394,569);
+            lobbyPortraits["Jinjin"] = SpringFestival ? Slice(a,204,632,342,568) : Slice(a,213,632,333,568);
+            lobbyPortraits["Bobo"] = SpringFestival ? Slice(a,688,631,404,569) : Slice(a,697,631,394,569);
             lobbyPortraits["AuntGu"] = Slice(b,150,6,413,578);
             lobbyPortraits["Motuan"] = Slice(b,676,9,460,575);
             lobbyPortraits["Rongqiu"] = Slice(b,96,638,510,565);
@@ -183,6 +185,10 @@ namespace CosmicKitchen
             float roomHeight = Mathf.Max(height+BottomInset,top+1672*sy)-roomTop;
             sy = roomHeight/1672;
             RestaurantFloor.Fit(lobbyRoom,360,roomTop,720,roomHeight);
+            if (SpringFestival && nightPage==NightPage.Lobby && !friendsOpen && !Unlocking)
+                ui.Fireworks(roomTop+180*sy,286*sy,true);
+            if (SpringFestival)
+                ui.Lanterns(lobbyRoom.sprite.texture,roomTop,roomHeight,true);
             RestaurantFloor.Fit(stationWall,456*sx,roomTop+508*sy,290*sx,217*sy);
             RestaurantFloor.Fit(crewWall,155.5f*sx,roomTop+502*sy,311*sx,254*sy);
             RestaurantFloor.Fit(worktop,360,roomTop+926*sy,720,48*sy);
@@ -233,6 +239,8 @@ namespace CosmicKitchen
                 float y = target.center.y-h/2+2*prop.pressure;
                 prop.artwork=new Rect(target.center.x-w/2,y,w,h);
                 RestaurantFloor.Fit(prop.art,target.center.x,y,w,h);
+                if(SpringFestival && prop==dormSign && !flying)
+                    DrawDoorFortune(prop.artwork);
                 if(prop==openSign)
                     RestaurantFloor.Fit(prop.shadow,target.center.x,y-5,w+11,h+10);
                 else

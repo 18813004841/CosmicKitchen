@@ -89,17 +89,27 @@ namespace CosmicKitchen
                 HitBox(0,0,720,y,LobbyBack);
                 HitBox(0,y+h,720,y,LobbyBack);
             }
-            // Stretch only the blank paper so the brass clip keeps its proportions.
-            float cap=Mathf.Min(150,y+62);
-            Region("CrewClipboard",12,y+62-cap,696,cap,0,0,1,.132f);
-            Region("CrewClipboard",12,y+62,696,h-152,0,.132f,1,.788f);
-            Region("CrewClipboard",12,y+h-90,696,90,0,.92f,1,.08f);
+            // On short screens stretch the silk beside the lion, keeping its face round.
+            string sheet=SeasonArt("CrewClipboard");
+            float join=SpringFestival ? 53 : 62;
+            float cap=Mathf.Min(SpringFestival ? 196 : 150,y+join);
+            float cut=SpringFestival ? .18f : .132f;
+            if (SpringFestival && cap<196)
+            {
+                float middle=cap*1.63f, side=(696-middle)/2;
+                Region(sheet,12,y+join-cap,side,cap,0,0,.24f,cut);
+                Region(sheet,360-middle/2,y+join-cap,middle,cap,.24f,0,.52f,cut);
+                Region(sheet,360+middle/2,y+join-cap,side,cap,.76f,0,.24f,cut);
+            }
+            else Region(sheet,12,y+join-cap,696,cap,0,0,1,cut);
+            Region(sheet,12,y+join,696,h-join-90,0,cut,1,.92f-cut);
+            Region(sheet,12,y+h-90,696,90,0,.92f,1,.08f);
             bool dorm=wallet || icon==CrewIcon.Moon;
             int size=title.Length>6?36:46;
             float center=dorm?231:394;
             CrewMark(icon,center-title.Length*size*.5f-46,y+85,57);
             Text(center-200,y+46,400,70,title,size,Hex(0xe6bb79));
-            Text(center-200,y+43,400,70,title,size,forest);
+            Text(center-200,y+43,400,70,title,size,SpringFestival ? Hex(0x931b21) : forest);
             if(dorm) CrewWallet(382,y+58);
             else if(title.Length<=4)
             {
@@ -118,7 +128,8 @@ namespace CosmicKitchen
             int grade=game.DayGrade(hero);
             PaperTile(x,y,196,dorm?288:263,21);
             float cropTop=hero.id=="Bobo" || hero.id=="Taoyu" ? .095f : .117f;
-            Region(hero.spec.card,x+7,y+7,182,158,.064f,cropTop,.872f,.54f);
+            if(SpringFestival) SpringCardBust(hero.spec,x+7,y+7,182,158);
+            else Region(hero.spec.card,x+7,y+7,182,158,.064f,cropTop,.872f,.54f);
             Box(x+57,y+144,82,32,Hex(0xb28b53),16);
             Box(x+57,y+142,82,32,RecruitColors[grade],16);
             Text(x+57,y+142,82,32,game.rules.qualityNames[grade],20,Ink);
@@ -161,12 +172,12 @@ namespace CosmicKitchen
         {
             float y=DrawCrewClipboard("员工宿舍",RecruitHeight,CrewIcon.Moon);
             DormTabs(y+125);
-            var back=Texture(RecruitArt+"Back");
+            var back=Texture(RecruitCardBack);
             var uv=new Rect(0,0,1,1);
             // Card pivots are at the upper left. Fan the pair around the center card.
             ui.Picture(back,uv,146,y+263,160,225,angle:14);
             ui.Picture(back,uv,392,y+224,160,225,angle:-14);
-            Image(RecruitArt+"Back",360,y+204,201,287);
+            Image(RecruitCardBack,360,y+204,201,287);
             Glint(165,y+222,44);
             Glint(569,y+456,52);
             Glint(195,y+467,26);
@@ -309,7 +320,7 @@ namespace CosmicKitchen
                 {
                     PaperTile(x,top,196,263,21);
                     RecruitOpacity(.18f);
-                    Image(RecruitArt+"Back",x+98,top+9,175,244);
+                    Image(RecruitCardBack,x+98,top+9,175,244);
                     RecruitOpacity(1);
                     Box(x+57,top+51,82,82,Hex(0x638641),41);
                     Box(x+76,top+88,44,8,paperWhite,4);

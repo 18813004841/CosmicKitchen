@@ -142,6 +142,19 @@ namespace CosmicKitchen
         readonly Pool<RawImage> images=new Pool<RawImage>();
         // Full-screen layers never join SafeArea's RectMask2D, even when reused.
         readonly Pool<RawImage> backdrops=new Pool<RawImage>(false);
+        readonly Pool<SpringLanterns> lanterns=new Pool<SpringLanterns>(false);
+        public void Lanterns(Texture background,float top,float height,bool lobby)
+        {
+            var lamps=lanterns.Take(transform,"Spring lanterns",order++,0,top,720,height);
+            lamps.texture=background;
+            lamps.Pose(lobby,Time.unscaledTime);
+        }
+        readonly Pool<SpringFireworks> fireworks=new Pool<SpringFireworks>(false);
+        public void Fireworks(float top,float height,bool lobby)
+        {
+            fireworks.Take(transform,"Spring fireworks",order++,0,top,720,height)
+                .Draw(lobby,Time.unscaledTime);
+        }
         readonly Pool<RecruitSurface> cards=new Pool<RecruitSurface>();
         public void CardLayer(Texture art,Rect uv,float cx,float cy,float w,float h,float yaw,float tilt,Color tint,float sheen=-1)
         {
@@ -249,6 +262,8 @@ namespace CosmicKitchen
         }
         public void Finish()
         {
+            lanterns.Finish();
+            fireworks.Finish();
             fills.Finish();boxes.Finish();labels.Finish();images.Finish();backdrops.Finish();cards.Finish();portraits.Finish();hits.Finish();
             for(int i=index;i<actions.Count;i++)actions[i]=null;
             index=order=0;
