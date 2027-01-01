@@ -48,7 +48,7 @@ namespace CosmicKitchen
                     case DaySkillKind.Welcome: return $"初始 +{power}秒";
                     case DaySkillKind.Tea: return $"后排 +{power}秒";
                     case DaySkillKind.Attract: return $"间隔 -{power}%";
-                    case DaySkillKind.Streak: return $"每层 +{power}金";
+                    case DaySkillKind.Streak: return $"每层 +{power}%";
                     case DaySkillKind.Shortcut: return $"两格 · {power}秒";
                     default: throw new ArgumentOutOfRangeException(nameof(kind));
                 }
@@ -67,7 +67,7 @@ namespace CosmicKitchen
                     case DaySkillKind.Welcome: return $"每位顾客的初始耐心增加{power}秒";
                     case DaySkillKind.Tea: return $"每上道菜，后排顾客恢复{power}秒耐心";
                     case DaySkillKind.Attract: return $"首位顾客入座后，来客间隔缩短{power}%";
-                    case DaySkillKind.Streak: return $"连单每层多赚{power}金，最多5层，流失清零";
+                    case DaySkillKind.Streak: return $"连单每层加菜价的{power}%，最多5层，流失清零";
                     case DaySkillKind.Shortcut: return $"连两格自动成菜，成功后冷却{power}秒";
                     default: throw new ArgumentOutOfRangeException(nameof(kind));
                 }
@@ -181,16 +181,48 @@ namespace CosmicKitchen
         public bool OwnsDayDish(int index) => index >= 0 && index < dishes.Length &&
             (BaseDayDish(dishes[index].id) || (menu != null && index < menu.Length && menu[index]));
 
+        public const int MenuEditorCost=100000, MinimumListed=10;
+        [OptionalField] public bool menuEditor;
+        [OptionalField] public bool[] unlistedDishes;
+
+        public bool BuyMenuEditor()
+        {
+            if(menuEditor || coins<MenuEditorCost) return false;
+            coins-=MenuEditorCost;
+            menuEditor=true;
+            return true;
+        }
+
+        // Older saves have no exclusions. Ownership and price never depend on listing.
+        public bool Listed(int index) => OwnsDayDish(index) &&
+            (!menuEditor || unlistedDishes==null || index>=unlistedDishes.Length || !unlistedDishes[index]);
+
+        public int ListedCount()
+        {
+            int n=0;
+            for(int i=0;i<dishes.Length;i++) if(Listed(i)) n++;
+            return n;
+        }
+
+        public bool SetListed(int index,bool listed)
+        {
+            if(!menuEditor || !OwnsDayDish(index) || Listed(index)==listed) return false;
+            if(!listed && ListedCount()<=MinimumListed) return false;
+            Array.Resize(ref unlistedDishes,dishes.Length);
+            unlistedDishes[index]=!listed;
+            return true;
+        }
+
         public int[] DayMenu()
         {
             var orders = new List<int>(dishes.Length);
             foreach (string id in dayBasics)
             {
                 int index = Array.FindIndex(dishes, dish => dish.id == id);
-                if (index >= 0) orders.Add(index);
+                if (Listed(index)) orders.Add(index);
             }
             for (int i = 0; i < dishes.Length; i++)
-                if (!BaseDayDish(dishes[i].id) && OwnsDayDish(i)) orders.Add(i);
+                if (!BaseDayDish(dishes[i].id) && Listed(i)) orders.Add(i);
             return orders.ToArray();
         }
 
@@ -217,6 +249,7 @@ namespace CosmicKitchen
             if (cost <= 0 || coins < cost) return false;
             coins -= cost;
             menu[index] = true;
+            if(unlistedDishes!=null && index<unlistedDishes.Length) unlistedDishes[index]=false;
             lastDayDish = dish.id;
             return true;
         }
@@ -225,19 +258,33 @@ namespace CosmicKitchen
         // Older saves only have a peak, so start both cumulative counters at zero.
         [OptionalField] public long totalRevenue, todayRevenue;
         [OptionalField] public int revenueDay;
-        [OptionalField] public long totalStolen;
+        [OptionalField] public long totalStolen, todayStolen;
         [OptionalField] public string rankSaveId;
 
         public static int BeijingDay(long seconds) => (int)((seconds + 8 * 3600) / 86400);
 
-        public void RecordRevenue(int value, long seconds)
+        // Both counters share a Beijing date, whichever event happens first.
+        void BeginRankDay(long seconds)
         {
             int day = BeijingDay(seconds);
             if (day != revenueDay)
             {
                 revenueDay = day;
                 todayRevenue = 0;
+                todayStolen = 0;
             }
+        }
+
+        public void RecordTheft(int value, long seconds)
+        {
+            BeginRankDay(seconds);
+            totalStolen += value;
+            todayStolen += value;
+        }
+
+        public void RecordRevenue(int value, long seconds)
+        {
+            BeginRankDay(seconds);
             totalRevenue += value;
             todayRevenue += value;
         }

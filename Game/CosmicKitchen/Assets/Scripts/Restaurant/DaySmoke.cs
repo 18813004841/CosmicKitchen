@@ -412,7 +412,7 @@ namespace CosmicKitchen
             var departing = FirstGuest;
             int beforeFee = game.coins;
             AdvanceService(departing.remaining);
-            Check(service.lost == 1 && service.penalty == ((departing.price + departing.QuantityBonus) * 35 + 50) / 100 &&
+            Check(service.lost == 1 && service.penalty == Math.Min(beforeFee,departing.basePrice) &&
                 departureFee == service.penalty && game.coins == beforeFee - service.penalty &&
                 Read(path).coins == game.coins && !service.queue.Contains(departing), "Visible and saved timeout fee");
             yield return "Penalty";
@@ -805,7 +805,7 @@ namespace CosmicKitchen
                 "Automatic last dish, payment, save and separate cooldowns");
             yield return "AutoPayment";
             AdvanceService(6);
-            Check(service.streak == 1 && service.NextPrice == FirstGuest.price + FirstGuest.QuantityBonus + game.SkillFor(dayTeam[2]).power + (FirstGuest.drink && service.day>=4?(FirstGuest.basePrice+2)/5:0),
+            Check(service.streak == 1 && service.NextPrice == FirstGuest.price + FirstGuest.QuantityBonus + (FirstGuest.basePrice * game.SkillFor(dayTeam[2]).power + 50) / 100 + (FirstGuest.drink && service.day>=4?(FirstGuest.basePrice+2)/5:0),
                 "Next order streak preview");
             yield return "Streak";
             AdvanceService(DayService.DurationSeconds+1);
@@ -993,6 +993,26 @@ namespace CosmicKitchen
             AdvanceDayRecruitment(.8f);
             Check(DrawSummary && game.coins==0 && Read(path).roster.Count==game.roster.Count,"Skip preserves rewards");
             yield return "PartnerSummary";
+
+            draws=null;
+            nightPage=NightPage.Stations;
+            game.coins=Diner.MenuEditorCost;
+            for(int i=0;i<game.dishes.Length && game.ListedCount()<11;i++) game.menu[i]=true;
+            float editorY=(height-Mathf.Min(1050,height-16))/2+945;
+            yield return "MenuEditor";
+            TapDayButton(535,editorY);
+            Check(game.menuEditor && game.coins==0 && Read(path).menuEditor,"Buy menu editor");
+            yield return "MenuEditorOwned";
+            TapDayButton(535,editorY);
+            Check(nightPage==NightPage.Shop && game.ListedCount()==11,"Manage menu");
+            yield return "EditableMenu";
+            TapDayButton(560,shopTop+317);
+            Check(game.ListedCount()==10 && !game.Listed(4) && Read(path).unlistedDishes[4],"Remove dish and save");
+            yield return "MenuMinimum";
+            Check(!TryTapDayButton(560,shopTop+442) && game.ListedCount()==10,"Disable further removals");
+            TapDayButton(560,shopTop+317);
+            Check(game.ListedCount()==11 && game.Listed(4) && !Read(path).unlistedDishes[4],"Restore dish and save");
+            yield return "MenuRestored";
         }
     }
 }

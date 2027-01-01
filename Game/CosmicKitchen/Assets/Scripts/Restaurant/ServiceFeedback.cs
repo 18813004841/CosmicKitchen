@@ -35,6 +35,9 @@ namespace CosmicKitchen
         void ToggleMusic()
         {
             musicEnabled=!musicEnabled;
+#if CK_WX_PACKS && !UNITY_EDITOR
+            if(musicEnabled) { dayPack.Retry(); homePack.Retry(); }
+#endif
             if(music)music.mute=!musicEnabled;
             SaveAudioSetting(MusicKey,musicEnabled);
         }
@@ -142,8 +145,10 @@ namespace CosmicKitchen
             pourAudio=CueSource(Cue.DrinkPour,true);
             bagAudio=CueSource(Cue.BagFold,false);
             patienceAlert=CueSource(Cue.PatienceAlert,false);
+#if !CK_WX_PACKS || UNITY_EDITOR
             kitchenMusic=LoadMusic("PicnicOrbit");
             dayMusic=LoadMusic("BounceBean-Full-Loop");
+#endif
             music=gameObject.AddComponent<AudioSource>();
             music.playOnAwake=false;
             music.loop=true;
@@ -161,7 +166,16 @@ namespace CosmicKitchen
                 else music.UnPause();
             }
             if(musicPaused)return;
+#if CK_WX_PACKS && !UNITY_EDITOR
+            if(!musicEnabled)return;
+            if(service!=null && !dayMusic && dayPack.Ready())
+                dayMusic=dayPack.Asset<AudioClip>("bouncebean-full-loop");
+            if(service==null && !kitchenMusic && homePack.Ready())
+                kitchenMusic=homePack.Asset<AudioClip>("picnicorbit");
+            var target=service!=null ? dayMusic : kitchenMusic;
+#else
             var target=service!=null && dayMusic ? dayMusic : kitchenMusic;
+#endif
             float step=Time.unscaledDeltaTime*1.2f;
             if(music.clip!=target){
                 music.volume=Mathf.MoveTowards(music.volume,0f,step);

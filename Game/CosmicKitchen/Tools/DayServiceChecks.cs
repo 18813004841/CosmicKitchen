@@ -45,13 +45,31 @@ static class DayServiceChecks
         cutter.Tick(cutter.ReadyTime+.5f);
         Check(cutter.Fries>0,"automatic slicing continues after release");
         Check(game.FryBatchSize==4,"extra portion");
-        game.kitchenLevels[0]=5;
+        game.kitchenLevels=new[]{4,2,4,3};
+        var tap=Simulation(game,1,0,0,0,new Random(246));
+        tap.Tick(1);
+        Check(tap.FryTime<0 && !tap.Pouring && !tap.Filled && tap.StartPour() && tap.StartFrying(),"level four waits for a tap");
+        game.kitchenLevels=new[]{5,2,5,3};
+        var refill=Simulation(game,1,0,0,0,new Random(246));
+        refill.Tick(.1f);
+        Check(refill.AutoSlice && refill.AutoPour && refill.Pouring && Near(refill.FryTime,.1f),"start both when idle");
+        refill.Tick(refill.ReadyTime);
+        Check(refill.Filled && !refill.Pouring && !refill.DrinkServed && refill.FryReady && refill.FryerPortions==5,"hold completed stock");
+        for(int i=0;i<4;i++) Check(refill.TakeFries(),"manual transfer");
+        refill.Tick(.2f);
+        Check(refill.FryerPortions==1 && refill.FryReady && refill.TakeFries() && refill.ServeDrink(),"wait for empty stations");
+        refill.Tick(.1f);
+        Check(refill.Pouring && !refill.Filled && refill.FryerPortions==5 && Near(refill.FryTime,.1f),"restart after manual transfers");
+        refill.Close();
+        refill.Tick(1);
+        Check(!refill.Pouring && !refill.Filled && refill.FryTime<0,"no refill after close");
+        game.kitchenLevels=new[]{5,3,3,3};
         var manual=Simulation(game,1,0,0,0,new Random(246));
         Check(manual.StartPour() && !manual.StartPour() && manual.StartFrying(),"start prep");
         manual.CancelHold();
         manual.Tick(manual.ReadyTime+2);
         Check(manual.Fries==5 && manual.Filled && !manual.DrinkServed,"full tray and tap pour without delivery");
-        Check(manual.StartFrying(),"second batch");
+        Check(manual.FryTime>=0 && !manual.StartFrying(),"second batch already started");
         manual.Tick(manual.ReadyTime+1);
         Check(manual.FryerPortions==5 && manual.ServeFries(),"full tray keeps batch");
         manual.Tick(.1f);
@@ -70,19 +88,18 @@ static class DayServiceChecks
         front.drink=front.fries=false;
         var waiting=new DayGuest { id=999, time=100, patience=100, drink=true, fries=true };
         line.queue.Add(waiting);
-        Check(line.StartFrying() && line.StartPour(),"prepare extra stock");
+        Check(line.FryTime>=0 && line.StartPour(),"prepare extra stock");
         line.Tick(line.ReadyTime+1);
         Check(!waiting.gotDrink && !waiting.gotFries && line.Filled && line.Fries>0,
             "no early service for a waiting guest");
         line.queue.RemoveAt(0);
         line.Tick(.05f);
         Check(waiting.gotDrink && waiting.gotFries,"release stock to new current guest");
+        game.kitchenLevels[2]=5;
         var s=Simulation(game,1,0,0,0,new Random(246));
-        s.StartFrying();
-        s.StartPour();
         s.Tick(3);
         var first=s.queue[0];
-        Check(first.gotDrink && !s.Filled && !first.gotFries,"deliver prefilled drink");
+        Check(first.gotDrink && (s.Pouring || s.Filled) && !first.gotFries,"auto delivery starts next cup");
         for(int i=0;i<first.orders.Length;i++) Check(s.Submit(first.id,s.Hint(i),i),"complete dish");
         Check(!s.Packing && !s.Hold(DayService.Pack,3),"wait for fries");
         s.Tick(s.ReadyTime-3+.2f);
@@ -177,7 +194,7 @@ static class DayServiceChecks
             if(s.Visits>1 && s.DismissThief()) dismissed++;
         }
         Check(s.VisitCount>=1 && s.VisitCount<=3 && dismissed==s.VisitCount-1,"one to three visits");
-        Check(diner.totalStolen==75+highest && diner.totalRevenue==0,"only successful thefts accumulate separately from revenue");
+        Check(diner.totalStolen==75+highest && diner.todayStolen==highest && diner.totalRevenue==0,"only successful thefts accumulate separately from revenue");
         Check(stolen==highest && s.PendingCash==total-highest && s.earned==0,"only highest loose money taken");
     }
 
@@ -358,8 +375,15 @@ static class DayServiceChecks
         totals.RecordRevenue(100, 57598);
         totals.RecordRevenue(200, 57599);
         Check(totals.totalRevenue==300 && totals.todayRevenue==300,"combined payments");
+        totals.RecordTheft(75,57599);
+        Check(totals.todayStolen==75 && totals.todayRevenue==300,"same day theft");
         totals.RecordRevenue(60, 57600);
+        Check(totals.todayStolen==0 && totals.totalStolen==75,"income first after midnight");
         Check(totals.totalRevenue==360 && totals.todayRevenue==60,"Beijing midnight rollover");
+        totals.RecordTheft(18,144000);
+        totals.RecordTheft(12,144001);
+        Check(totals.todayStolen==30 && totals.totalStolen==105 && totals.todayRevenue==0 && totals.totalRevenue==360,
+              "theft first after midnight, multiple losses");
         TestWarnings();
         TestTutorial(game);
         TestStations(game);
@@ -368,6 +392,7 @@ static class DayServiceChecks
         TestVisitors(game);
         TestTimeoutCharges(game);
         TestDayShop(game);
+        TestMenuEditor(game);
         TestBoardRefresh(game);
         TestFirstHire(game);
         TestDayUpgrades(game);
@@ -530,22 +555,22 @@ static class DayServiceChecks
         var guest = partial.queue[0];
         Check(guest.price == 72 && partial.Submit(guest.id, partial.Hint(0)), "partly served ticket");
         partial.Tick(guest.remaining);
-        Check(partial.lost == 1 && partial.earned == 0 && partial.penalty == 38 &&
-            partial.NetEarned == -38 && game.coins == 62, "round against the whole ticket, including served dishes");
+        Check(partial.lost == 1 && partial.earned == 0 && partial.penalty == 72 &&
+            partial.NetEarned == -72 && game.coins == 28, "whole ticket at menu price including finished dishes");
 
-        // With promotion and one +5 streak stack the next two tickets cost 43 and 53.
-        // Each ticket rounds independently.
-        game.coins = 0;
+        // Only dish prices count, even with promotion and streak bonuses.
+        game.coins = 100;
         var line = Shift(game, 5, new DaySkill(DaySkillKind.Promote, 15), new DaySkill(DaySkillKind.Streak, 5));
         line.Tick(17);
-        Check(line.Submit(line.queue[0].id, line.Hint(0)) && line.earned == 29 && line.NextPrice == 43,
+        Check(line.Submit(line.queue[0].id, line.Hint(0)) && line.earned == 29 && line.NextPrice == 40,
             "promoted first sale and next quote");
+        int fees = line.queue.Take(2).Sum(g=>g.orders.Sum(game.DayDishPrice));
         line.queue[0].time = line.queue[1].time = .5;
         line.Tick(.5f);
-        Check(line.lost == 2 && line.streak == 0 && line.penalty == 29 && line.earned == 29 &&
-            line.NetEarned == 0 && game.coins == 0, "simultaneous fees retain pre-expiry streak, including back row");
+        Check(line.lost == 2 && line.streak == 0 && line.penalty == fees && line.earned == 29 &&
+            line.NetEarned == 29-fees && game.coins == 129-fees, "simultaneous losses exclude all bonuses");
         line.Tick(.5f);
-        Check(line.penalty == 29 && game.coins == 0, "each departure charged once");
+        Check(line.penalty == fees && game.coins == 129-fees, "each departure charged once");
 
         game.coins = 2;
         var soothed = Shift(game, 5, new DaySkill(DaySkillKind.Soothe, 50));
@@ -563,6 +588,38 @@ static class DayServiceChecks
         Check(saved.lastLost > 1 && saved.coins == 0 && saved.lastEarned == 0 && saved.lastPenalty == 2 &&
             soothed.NetEarned == -2, "persist actual charges, not unpaid debt");
         Console.WriteLine("PASS DayService: timeout charges, simultaneous losses, patience refill and wallet floor");
+    }
+
+    static void TestMenuEditor(Diner source)
+    {
+        var game=NewGame(source);
+        int[] starters=game.DayMenu();
+        int[] extra=Enumerable.Range(0,game.dishes.Length).Except(starters).ToArray();
+        game.coins=99999;
+        Check(!game.BuyMenuEditor() && !game.SetListed(starters[0],false),"editor needs purchase");
+        game.coins++;
+        Check(game.BuyMenuEditor() && game.coins==0 && game.ListedCount()==5,"unlock editor");
+        game.coins=1000000;
+        Check(!game.BuyMenuEditor() && game.coins==1000000 && !game.SetListed(extra[0],true),"no double charge or free dishes");
+        for(int i=0;i<6;i++)
+        {
+            Check(!game.SetListed(starters[0],false),"cannot remove recipes at or below minimum");
+            Check(game.BuyDayDish(extra[i]) && game.Listed(extra[i]),"new dish automatically listed");
+        }
+        int latest=extra[5], wallet=game.coins;
+        Check(game.SetListed(latest,false) && !game.SetListed(starters[0],false),"minimum enforced");
+        game=Reload(game);
+        Check(game.menuEditor && game.OwnsDayDish(latest) && !game.Listed(latest) && !game.BuyDayDish(latest)
+            && game.DayMenu().Length==10,"unlisting persists without losing ownership");
+        for(int seed=0;seed<30;seed++)
+        {
+            var day=Simulation(game,12,0,0,0,new Random(seed));
+            day.Tick(17);
+            Check(day.queue.Count>0 && day.queue.All(g=>g.orders.All(game.Listed)),"no hidden featured or random dishes");
+        }
+        Check(game.SetListed(latest,true) && game.SetListed(starters[0],false) && game.coins==wallet &&
+            !game.DayMenu().Contains(starters[0]) && game.DayMenu().Contains(latest),"swap a starter without spending");
+        Console.WriteLine("PASS menu editor, minimum, re-listing, order selection and saves");
     }
 
     static void TestDayShop(Diner source)
@@ -815,7 +872,7 @@ static class DayServiceChecks
             "single-dish automatic payment immediately refreshes an empty counter");
         s.Tick(19.75f);
         int second = s.NextPrice;
-        Check(s.assists == 1 && s.assistLeft == .25f && second == 41, "second price includes streak");
+        Check(s.assists == 1 && s.assistLeft == .25f && second == 39, "second price includes streak");
         s.Tick(.25f);
         Check(s.assists == 2 && s.served == 2 && s.streak == 2 && s.earned == first + second &&
             diner.coins == wallet + s.earned, "repeated automatic payment");
@@ -911,7 +968,7 @@ static class DayServiceChecks
             if (s.queue.Count == 0) s.Tick(7);
             var guest = s.queue[0];
             int basePrice = (guest.orders.Sum(i => diner.dishes[i].salePrice) * 115 + 50) / 100;
-            int due = basePrice + guest.QuantityBonus + Math.Min(n, 5) * 3;
+            int due = basePrice + guest.QuantityBonus + (guest.basePrice * Math.Min(n, 5) * 3 + 50) / 100;
             for (int i = 0; i < guest.orders.Length; i++)
             {
                 Check(s.streak == Math.Min(n, 5) && s.NextPrice == due && diner.coins == wallet,
@@ -920,6 +977,30 @@ static class DayServiceChecks
             }
             wallet += due;
             Check(diner.coins == wallet && s.served == n + 1, "streak payment and five-stack cap");
+        }
+
+        // Use only the ten most expensive dishes to exercise percentage payouts at late-game prices.
+        var rich=Diner.NewDayGame();
+        rich.Bind(diner.dishes,diner.foods);
+        rich.menuEditor=true;
+        var premium=Enumerable.Range(0,rich.dishes.Length).OrderByDescending(rich.DayDishPrice).Take(10).ToArray();
+        foreach(int i in premium) rich.menu[i]=true;
+        foreach(int i in rich.DayMenu().Except(premium).ToArray()) Check(rich.SetListed(i,false),"premium menu");
+        var late=WithCashier(Simulation(rich,12,new[]{Diner.DaySkillAt("Jinjin",4)},new Random(246)));
+        late.Tick(17);
+        for(int n=0;n<7;n++)
+        {
+            if(late.queue.Count==0) late.Tick(7);
+            var ticket=late.queue[0];
+            int percent=Math.Min(n,5)*12;
+            int multiplier=ticket.noble?2:1;
+            int extra=(ticket.basePrice*percent+50)/100;
+            int drink=ticket.drink?(ticket.basePrice+2)/5:0;
+            int quote=multiplier*(ticket.basePrice+extra+ticket.QuantityBonus+drink);
+            int start=rich.coins, prior=late.streakEarned;
+            Check(late.StreakPercent==percent && late.NextPrice==quote,"late-game streak preview");
+            for(int i=0;i<ticket.orders.Length;i++) Check(late.Submit(ticket.id,late.Hint(i),i),"premium dish");
+            Check(rich.coins==start+quote && late.streakEarned==prior+multiplier*extra,"late-game streak receipt");
         }
 
         // Seed 3's third customer runs out of patience before the second one.
@@ -931,9 +1012,9 @@ static class DayServiceChecks
         var front = line.queue[0];
         var waiting = line.queue[1];
         line.Tick(waiting.remaining);
-        Check(waiting.soothed && line.streak == 1 && line.NextPrice == front.price + front.QuantityBonus + 3, "soothe preserves streak");
+        Check(waiting.soothed && line.streak == 1 && line.NextPrice == front.price + front.QuantityBonus + (front.basePrice * 3 + 50) / 100, "soothe preserves streak");
         int before = diner.coins;
-        int fee = (int)Math.Round((waiting.price + waiting.QuantityBonus + 3) * .35);
+        int fee = waiting.orders.Sum(diner.DayDishPrice);
         line.Tick(waiting.remaining);
         Check(line.lost == 1 && line.queue[0] == front && !line.queue.Contains(waiting) && line.streak == 0 &&
             line.NextPrice == front.price + front.QuantityBonus && line.penalty == fee && diner.coins == before - fee,

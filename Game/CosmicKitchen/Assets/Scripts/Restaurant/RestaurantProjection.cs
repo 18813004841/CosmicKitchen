@@ -70,6 +70,9 @@ namespace CosmicKitchen
         {
 #if CK_PACKED_ART
             var data=Resources.Load<TextAsset>(name+".png");
+#if CK_WX_PACKS
+            if(!data) data=DeferredArt(name);
+#endif
             if(!data) throw new InvalidOperationException("Missing packed texture "+name);
             var texture=new Texture2D(2,2,TextureFormat.RGBA32,false) { name=name };
             try
@@ -79,7 +82,12 @@ namespace CosmicKitchen
                 texture.wrapMode=name=="FlightSky" || name=="PaperFold" ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
                 return texture;
             }
-            finally { Resources.UnloadAsset(data); }
+            finally {
+#if CK_WX_PACKS && UNITY_EDITOR
+                if(!UnityEditor.AssetDatabase.GetAssetPath(data).StartsWith("Assets/CKDeferred/"))
+#endif
+                Resources.UnloadAsset(data);
+            }
 #else
             return Resources.Load<Texture2D>(name);
 #endif
@@ -130,7 +138,11 @@ namespace CosmicKitchen
             float fullHeight=worldHeight+BarLayout.FooterHeight;
             groundFloor.Layout(fullHeight,-topInset);
             DetailSky(new RoomFrame(fullHeight,-topInset));
-            if(lobbyObjects.activeSelf!=(service==null))lobbyObjects.SetActive(service==null);
+#if CK_WX_PACKS && !UNITY_EDITOR
+            // A UI click or a shift ending can change the page after Update.
+            if(PreparingView()) { DrawPackWait(); ui.Finish(); return; }
+#endif
+            if(lobbyObjects && lobbyObjects.activeSelf!=(service==null))lobbyObjects.SetActive(service==null);
             if(service==null) PlaceLobbyProps();
 #if CK_PACKED_ART && !UNITY_EDITOR
             UpdateHonorShelf();

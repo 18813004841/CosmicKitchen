@@ -39,14 +39,15 @@ function read(user,key) {
     const score = value.wxgame.score
     if (!valid(score) || !valid(value.today) || !valid(value.day) || value.today > score)
         throw Error('invalid revenue')
-    // Build 011 and older did not store thefts.
-    const stolen = valid(value.stolen) ? value.stolen : 0
+    // Old records contain lifetime thefts, including slot 2 of every save.
+    // Preserve their revenue checkpoints without importing any of those losses.
+    const dailyLosses = valid(value.todayStolen)
     // A damaged checkpoint must not cause a full lifetime score to be added again.
     if (key!==keys[0] && (!Array.isArray(value.saves) || !value.saves.length ||
         value.saves.some(row=>!Array.isArray(row) || row.length!==5 ||
             typeof row[0]!=='string' || !row.slice(1).every(valid)))) throw Error('invalid rank saves')
-    return {score, today:value.today, day:value.day, stolen, tag:value.tag, honors:(value.honors|0)&7,
-        saves:value.saves || []}
+    return {score, today:value.today, day:value.day, stolen:dailyLosses ? value.todayStolen : 0, tag:value.tag, honors:(value.honors|0)&7,
+        saves:dailyLosses ? value.saves || [] : (value.saves || []).map(([id,total,_,date,income])=>[id,total,0,date,income])}
 }
 function records(user,ownKey) {
     return keys.map(key=>{
@@ -62,7 +63,7 @@ function combine(parts,day) {
     const tags=parts.filter(Boolean).map(p=>p.tag).filter(Boolean)
     // V2 was the larger local counter, never an extra contribution.
     function sum(field) {
-        const val=p=>p && (field!=='today' || p.day===day) ? p[field] : 0
+        const val=p=>p && (field==='score' || p.day===day) ? p[field] : 0
         return Math.max(val(legacy),val(phone)+val(pc))
     }
     return {score:sum('score'),today:sum('today'),stolen:sum('stolen'),day,tags,
@@ -75,12 +76,13 @@ function advance(old,snapshot,day,newHonors) {
     const index=saves.findIndex(row=>row[0]===snapshot.save)
     const [,prev,prevStolen,prevDay,prevToday]=index<0 ? [null,0,0,0,0] : saves.splice(index,1)[0]
     const delta=Math.max(0,snapshot.score-prev)
-    const loss=Math.max(0,snapshot.stolen-prevStolen)
+    const priorLoss=prevDay===day ? prevStolen : 0
+    const loss=snapshot.day===day ? Math.max(0,snapshot.stolen-priorLoss) : 0
     const prior=prevDay===day ? prevToday : 0
     const daily=snapshot.day===day ? Math.max(0,snapshot.today-prior) : 0
-    saves.unshift([snapshot.save,prev+delta,prevStolen+loss,day,prior+daily])
+    saves.unshift([snapshot.save,prev+delta,priorLoss+loss,day,prior+daily])
     const score=(old?old.score:0)+delta
-    const stolen=(old?old.stolen:0)+loss
+    const stolen=(old && old.day===day?old.stolen:0)+loss
     const today=(old && old.day===day?old.today:0)+daily
     if(!valid(score)||!valid(stolen)||!valid(today)||today>score) throw Error('invalid counters')
     return {score,stolen,today,day,saves:saves.slice(0,6),
@@ -92,7 +94,7 @@ function recordHonors() {
     const self = entries.find(e=>e.self)
     if (!self || !mine) return
     const day = beijingDay()
-    const scores = e=>[e.day===day?e.today:0,e.score,e.stolen]
+    const scores = e=>[e.day===day?e.today:0,e.score,e.day===day?e.stolen:0]
     scores(self).forEach((score,i)=>{
         if (score>0 && entries.every(e=>scores(e)[i]<=score)) earnedHonors |= 1<<i
     })
@@ -106,9 +108,9 @@ async function sync() {
     if (!snapshot) return
     const next=advance(old,snapshot,day,earnedHonors & ~mine.honors)
     const {score,stolen,today,tag,honors,saves}=next
-    if (old && old.honors===honors && old.tag && score===old.score && stolen===old.stolen &&
+    if (old && old.honors===honors && old.tag && score===old.score && stolen===(old.day===day ? old.stolen : 0) &&
         today===(old.day===day ? old.today : 0)) return
-    const value = JSON.stringify({wxgame:{score, update_time:Math.floor(Date.now()/1000)},today,day,stolen,tag,honors,saves})
+    const value = JSON.stringify({wxgame:{score, update_time:Math.floor(Date.now()/1000)},today,day,todayStolen:stolen,tag,honors,saves})
     await request('setUserCloudStorage',{KVDataList:[{key,value}]})
     parts[slot]=next
     mine=combine(parts,day)
@@ -124,7 +126,7 @@ function upload() {
 }
 function scoreFor(entry, day) {
     if (!entry) return 0
-    if (tab===STOLEN) return entry.stolen
+    if (tab===STOLEN) return entry.day===day ? entry.stolen : 0
     if (tab===TODAY) return entry.day===day ? entry.today : 0
     return entry.score
 }
@@ -179,7 +181,11 @@ async function show(message) {
             let record=combine(parts,beijingDay())
             const self=!!mine && record.tags.some(tag=>mine.tags.includes(tag))
             if(self) {
-                for(const field of ['score','today','stolen']) record[field]=Math.max(record[field],mine[field])
+                record.score=Math.max(record.score,mine.score)
+                if(record.day===mine.day) {
+                    record.today=Math.max(record.today,mine.today)
+                    record.stolen=Math.max(record.stolen,mine.stolen)
+                }
                 record.honors|=mine.honors
                 mine=record
             }
@@ -395,7 +401,7 @@ function paint() {
     tabs.forEach((label,i)=>{
         const x=5+(i+.5)*width, color=tab===i?ink:'#886748'
         text(label,x,i===STOLEN?26:36,26,color)
-        if(i===STOLEN) text('累计被偷金额',x,52,16,color)
+        if(i===STOLEN) text('今日被偷金额',x,52,16,color)
     })
 
     ctx.save()
@@ -411,7 +417,7 @@ function paint() {
         for(let dx=15;dx<580;dx+=8) box(dx,top,4,1.5,.7,'#e6bf84')
         line(rows[i],top+rowHeight/2,false)
     }
-    const empty=tab===STOLEN ? (ownRank?'暂无其他好友被偷':'还没有人被偷，继续守好金币！')
+    const empty=tab===STOLEN ? (ownRank?'今日暂无其他好友被偷':'今天还没有人被偷，继续守好金币！')
         : tab===TODAY ? '今日暂无好友成绩' : '暂无好友成绩'
     if(!rows.length || (rows.length===1 && ownRank))
         text(status || empty,300,rows.length?396:243,26,ink)
@@ -477,7 +483,7 @@ wx.onMessage(data=>{
     }
     if(data.type==='revenue' && valid(data.score) && valid(data.day) && valid(data.today) && data.today<=data.score) {
         const save=/^[a-f0-9]{32}$/.test(data.save) ? data.save : 'legacy'
-        target={score:data.score,day:data.day,today:data.today,stolen:valid(data.stolen)?data.stolen:0,
+        target={score:data.score,day:data.day,today:data.today,stolen:valid(data.todayStolen)?data.todayStolen:0,
                 desktop:data.desktop===true,save}
         upload()
     } else if(data.type==='WXRender') {

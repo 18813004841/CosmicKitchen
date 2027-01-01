@@ -6,6 +6,7 @@ import path from 'node:path'
 import os from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {spawnSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {archive,inspect,scan,deploy} from './WeChatRelease.mjs'
 
 const key='wxgame/0123456789abcdef.data.bin'
@@ -72,6 +73,29 @@ test('archive, wrong project, private files and extra upload files',t=>{
     assert.throws(()=>inspect(dest),/额外文件/)
     write(base+'/'+m.id+'/minigame/project.config.json',{appid:'wrong'})
     assert.throws(()=>inspect(dest),/微信项目/)
+})
+
+test('archive pins the preloaded lobby by hash and rejects mixed or unsafe paths',t=>{
+    const {dir,write,base,src}=fixture(t)
+    const file=src+'minigame/wx-game-kit/config.json'
+    const kit=JSON.parse(fs.readFileSync(path.join(dir,file)))
+    const digest=createHash('sha256').update('lobby').digest('hex')
+    const relative='StreamingAssets/lobby-'+digest.slice(0,32)+'.bundle'
+    kit.network.preload={preloadList:[relative]}
+    kit.loadingPage.textConfig.initText='v0.1.7 (Build 017)'
+    write(file,kit)
+    write(src+'version.txt',kit.loadingPage.textConfig.initText)
+    write(src+'webgl/'+relative,'lobby')
+    const m=archive(path.join(dir,base),path.join(dir,src),'preload')
+    assert.equal(m.lobby.sha256,digest)
+    assert.equal(m.lobby.key,'wxgame/'+relative)
+    assert.equal(m.lobby.url,kit.network.dataFileCDN+'/'+relative)
+    const root=base+'/'+m.id
+    write(root+'/'+m.lobby.key,'tamper')
+    assert.throws(()=>inspect(path.join(dir,root)),/哈希/)
+    kit.network.preload.preloadList=['../outside']
+    write(root+'/minigame/wx-game-kit/config.json',kit)
+    assert.throws(()=>inspect(path.join(dir,root)),/路径/)
 })
 
 test('Windows CLI contract: preview, upload receipt, rollback, tamper and cleanup',{skip:process.platform!=='win32'},t=>{

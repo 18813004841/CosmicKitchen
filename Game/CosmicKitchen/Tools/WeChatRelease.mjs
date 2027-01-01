@@ -51,6 +51,14 @@ function git(...args) {
     const r=spawnSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true})
     return r.status===0?r.stdout.trim():null
 }
+function lobbyPath(kit) {
+    const paths=kit.network.preload?.preloadList ?? []
+    ensure(Array.isArray(paths) && paths.length<=1,'预下载清单异常')
+    if(!paths.length)return null
+    ensure(typeof paths[0]==='string' && /^StreamingAssets\/lobby-[0-9a-f]{32}\.bundle$/.test(paths[0])
+        && !kit.network.streamingCDN && !kit.fileSystem?.streamingPrefix,'大厅资源路径异常')
+    return paths[0]
+}
 export function inspect(dir) {
     const game=path.join(dir,'minigame')
     const config=json(path.join(game,'project.config.json'))
@@ -60,10 +68,18 @@ export function inspect(dir) {
     const key='wxgame/'+data.fileMD5+'.data.bin'
     ensure(resourcePattern.test(key) && kit.network.dataFileCDN.replace(/\/$/,'')===cdn && !data.subPrefix && !data.loadFromSubpackage,'云端资源地址错误')
     ensure(/^[a-f0-9]{16,32}$/.test(code) && fs.existsSync(path.join(game,'wasmcode',code+'.wasm.br')) && fs.existsSync(path.join(game,'game.js')),'缺少小游戏代码')
-    ensure(files(path.join(dir,'wxgame')).join('')===path.basename(key),'归档的 wxgame 目录包含额外文件')
+    const lobby=lobbyPath(kit), expected=[path.basename(key)], extra={}
+    if(lobby){
+        expected.push(lobby)
+        const file=plain(path.join(dir,'wxgame',lobby))
+        const checksum=sha(file)
+        ensure(lobby==='StreamingAssets/lobby-'+checksum.slice(0,32)+'.bundle','大厅资源哈希不一致')
+        extra.lobby={key:'wxgame/'+lobby,url:cdn+'/'+lobby,sha256:checksum,bytes:fs.statSync(file).size}
+    }
+    ensure(JSON.stringify(files(path.join(dir,'wxgame')).sort())===JSON.stringify(expected.sort()),'归档的 wxgame 目录包含额外文件')
     const file=plain(path.join(dir,key)), size=fs.statSync(file).size
     ensure(size>0 && size===Number(data.isCompressed?data.optFileSize:data.fileSize),'资源长度不一致')
-    return {key,bytes:size,sha256:sha(file),url:cdn+'/'+path.basename(key),...digest(game)}
+    return {key,bytes:size,sha256:sha(file),url:cdn+'/'+path.basename(key),...extra,...digest(game)}
 }
 export function archive(base,source,note,role='测试',revision=null) {
     const label=text(path.join(source,'version.txt'))
@@ -82,6 +98,11 @@ export function archive(base,source,note,role='测试',revision=null) {
     fs.cpSync(src,path.join(temp,'minigame'),{recursive:true,filter:f=>!['project.private.config.json','.plugincache','.git','node_modules'].includes(path.basename(f))})
     fs.mkdirSync(path.join(temp,'wxgame'))
     fs.copyFileSync(path.join(source,'webgl',name),path.join(temp,'wxgame',name))
+    const lobby=lobbyPath(kit)
+    if(lobby){
+        fs.mkdirSync(path.join(temp,'wxgame','StreamingAssets'))
+        fs.copyFileSync(plain(path.join(source,'webgl',lobby)),path.join(temp,'wxgame',lobby))
+    }
     const m={id,app,version,number,label,note,role,revision,created:now(),updated:now(),status:'已归档',events:[],...inspect(temp)}
     save(path.join(temp,'manifest.json'),m)
     fs.renameSync(temp,dest)
@@ -96,7 +117,8 @@ function load(id) {
 const history=()=>fs.readdirSync(home).filter(id=>idPattern.test(id)).map(load).sort((a,b)=>Number(b.number)-Number(a.number))
 function check(m) {
     const actual=inspect(path.join(home,m.id))
-    for(const k of Object.keys(actual)) ensure(m[k]===actual[k],'归档校验失败 '+m.id+' '+k)
+    for(const k of new Set([...Object.keys(actual),'lobby']))
+        ensure(JSON.stringify(m[k])===JSON.stringify(actual[k]),'归档校验失败 '+m.id+' '+k)
 }
 function record(m,status) {
     m.status=status
@@ -277,7 +299,22 @@ async function execute(q) {
         if(mode==='local'){record(m,'本地校验通过');return}
         if(m.role==='退役') m.role='测试'
         record(m,'正在核对腾讯云')
-        await deploy(m,list(),()=>cloud('deploy',path.join(home,m.id,'wxgame'),'wxgame','--retry-count','3'),verify)
+        const rows=list()
+        for(const item of [m.lobby,m].filter(Boolean)){
+            await deploy(item,rows,()=>{
+                // Upload only the missing file, never a sibling that already exists remotely.
+                const dir=fs.mkdtempSync(path.join(home,'.deploy-'))
+                const file=path.join(dir,path.basename(item.key))
+                try {
+                    fs.copyFileSync(path.join(home,m.id,item.key),file)
+                    ensure(sha(file)===item.sha256,'上传副本校验失败')
+                    cloud('deploy',dir,path.posix.dirname(item.key),'--retry-count','3')
+                } finally {
+                    if(fs.existsSync(file))fs.unlinkSync(file)
+                    fs.rmdirSync(dir)
+                }
+            },verify)
+        }
         record(m,'公网 SHA256 校验通过')
         if(mode==='upload' && m.role==='测试')m.role='待核对'
         record(m,mode==='preview'?'正在生成预览码':'正在上传微信开发版')

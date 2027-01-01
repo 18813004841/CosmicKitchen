@@ -43,6 +43,9 @@ namespace CosmicKitchen
                 }
             }
             Array.Resize(ref menu,dishes.Length);
+            // Restore available recipes if an older catalog or incomplete save broke the floor.
+            if(menuEditor && unlistedDishes!=null && ListedCount()<MinimumListed)
+                unlistedDishes=null;
         }
     }
 }

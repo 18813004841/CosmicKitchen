@@ -36,3 +36,20 @@
 ## 回归检查
 
 从仓库根运行 `node --test Game/CosmicKitchen/Tools/WeChatRelease.test.mjs`。集成测试在临时目录里使用模拟 CLI 和模拟网络，不访问生产环境。
+
+### 微信资源分包
+
+`BuildWeChat.ps1` 仅在构建副本中移动资源。自 Build 017 起，伙伴、菜单、两首场景音乐使用微信子包，保留基础菜品和食材在首包。大厅独立文件位于 `wxgame/StreamingAssets/lobby-<hash>.bundle`。WXGameKit 从配置中预下载大厅，客户端使用同一 URL 读取。发布脚本归档并校验大厅和首包，上传前按路径去重。手动部署时须按构建目录的 README.txt 保留两个文件的相对路径。旧版本按原清单回滚。清理页只处理首包，不删除大厅文件。
+
+构建关闭优化建议弹窗，保留性能监测。WASM 未做函数级拆分。微信开发者工具做代码分包时应使用导出副本，保留符号文件，采集首次进入和恢复存档两种启动路径，完成分包后重新验证真机启动，再评估是否纳入发布。
+
+新存档直接进入第一单，后台加载大厅。老存档按页面等待大厅，菜单和伙伴在对应功能解锁后预取。音乐按当前场景、声音开关请求。资源失败会自动重试两次，可见页面可手动重试。切换音乐开关可重试音乐加载。
+
+从仓库根运行以下检查，将参数替换为对应归档和构建日志中的美术报告。旧的无分包版本可追加 `--baseline`。估算只统计本地文件，排除符号文件，不含微信插件、传输开销及后台下载。
+
+```powershell
+node --test Game/CosmicKitchen/Tools/WeChatPacks.test.mjs
+node Game/CosmicKitchen/Tools/CheckWeChatPacks.mjs Builds/Releases/0.1.7_017 Builds/ArtChecks/tmp0m5l0xsy/report.json
+```
+
+真机验收时分别使用新账号和已解锁招募的旧账号。检查第一单、结算返回大厅、购买后期菜品、招募和换班。验证弱网重试、后台恢复、关闭音乐后重启、两首音乐切换，以及第二次进入时的分包缓存。上传前核对开发者工具实际包体和每个子包中的 `assets.bin`，不要以本地估算替代微信回执。

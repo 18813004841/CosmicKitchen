@@ -141,6 +141,9 @@ namespace CosmicKitchen
             height = safe.height / scale;
             left = safe.center.x - scale * 360;
             bottom = height - 168;
+#if CK_WX_PACKS && !UNITY_EDITOR
+            if(PreparingView())return;
+#endif
             if(friendsOpen)
             {
                 if(Input.GetKeyDown(KeyCode.Escape))CloseFriends();

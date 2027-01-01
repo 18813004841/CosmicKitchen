@@ -71,7 +71,7 @@ mergeInto(LibraryManager.library, {
             }
             // Opening and closing ordinary lobby panels should not trigger cloud reads.
             if (action !== 4 || !Module.ckRankInitialized) {
-                context.postMessage({type: 'revenue', desktop: Module.ckDesktop, save: Module.ckRankSave, score: score, today: today, day: day, stolen: stolen});
+                context.postMessage({type: 'revenue', desktop: Module.ckDesktop, save: Module.ckRankSave, score: score, today: today, day: day, todayStolen: stolen});
                 Module.ckRankInitialized = true;
             }
             if (action === 0) return 1;

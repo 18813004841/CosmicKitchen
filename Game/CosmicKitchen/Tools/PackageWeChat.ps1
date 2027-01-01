@@ -24,12 +24,23 @@ if ($kit.launch.data.isCompressed) {
 }
 $hash = (Get-FileHash -LiteralPath $data.FullName -Algorithm SHA256).Hash
 $url = "$cdn/$name"
+$stream=$null
+if ($BuildName -eq 'WeChat-Optimized' -and (Test-Path "$build/deferred/lobby.bin")) {
+    $lobbyHash=(Get-FileHash "$build/deferred/lobby.bin").Hash
+    $stream="StreamingAssets/lobby-$($lobbyHash.Substring(0,32).ToLowerInvariant()).bundle"
+}
 if ($CheckRemote) {
     $tmp = [IO.Path]::GetTempFileName()
     try {
         Invoke-WebRequest -Uri $url -OutFile $tmp -TimeoutSec 300 -MaximumRedirection 0
         if ((Get-FileHash -LiteralPath $tmp).Hash -cne $hash) { throw 'Remote data mismatch' }
         "Verified $url"
+        if ($stream) {
+            if ($kit.network.preload.preloadList[0] -cne $stream) { throw 'Unexpected lobby path' }
+            Invoke-WebRequest -Uri "$cdn/$stream" -OutFile $tmp -TimeoutSec 300 -MaximumRedirection 0
+            if ((Get-FileHash $tmp).Hash -cne $lobbyHash) { throw 'Remote lobby mismatch' }
+            "Verified $cdn/$stream"
+        }
     } finally { [IO.File]::Delete($tmp) }
     return
 }
@@ -41,6 +52,34 @@ if ((Get-FileHash -LiteralPath $dest).Hash -cne $hash) { throw 'Upload copy mism
 $project.setting.urlCheck = $true
 $gameFile = Join-Path $game 'game.json'
 $settings = Get-Content -LiteralPath $gameFile -Raw | ConvertFrom-Json -AsHashtable
+if ($BuildName -eq 'WeChat-Optimized' -and (Test-Path "$build/deferred")) {
+    $settings.subpackages = @($settings.subpackages | Where-Object { $_.name -notin 'ck-lobby','ck-crew','ck-menu','ck-homebgm','ck-daybgm' })
+    if (!$stream -or $kit.network.streamingCDN -or $kit.fileSystem.streamingPrefix) { throw 'Unexpected streaming configuration' }
+    # The exporter maps its one suggestion checkbox to both flags.
+    $kit.develop.monitor.enable=$true
+    $kit.develop.monitor.showSuggestModal=$false
+    $kit.develop.monitor.showResultAfterLaunch=$false
+    $kit.network.preload.preloadList=@($stream)
+    foreach ($base in "$build/webgl",$output) {
+        New-Item -ItemType Directory -Force -Path "$base/StreamingAssets" | Out-Null
+        Copy-Item "$build/deferred/lobby.bin" -Destination "$base/$stream" -Force
+        if ((Get-FileHash "$base/$stream").Hash -cne $lobbyHash) { throw 'Invalid lobby copy' }
+    }
+    if (Test-Path "$game/ck-lobby") {
+        $backup=Join-Path $build ("previous-lobby-"+[guid]::NewGuid().ToString('N'))
+        Move-Item -LiteralPath "$game/ck-lobby" -Destination $backup
+    }
+    foreach ($group in 'crew','menu','homebgm','daybgm') {
+        $bundle=Get-Item -LiteralPath "$build/deferred/$group.bin"
+        if (!$bundle.Length -or $bundle.Length -gt 16MB) { throw "Invalid bundle $group" }
+        $dir=New-Item -ItemType Directory -Force -Path "$game/ck-$group"
+        Copy-Item -LiteralPath $bundle.FullName -Destination "$dir/assets.bin" -Force
+        if ((Get-FileHash "$dir/assets.bin").Hash -ne (Get-FileHash $bundle.FullName).Hash) { throw "Corrupt bundle $group" }
+        Set-Content -LiteralPath "$dir/game.js" -Value '// Resource subpackage' -Encoding utf8NoBOM
+        $settings.subpackages += @{name="ck-$group";root="ck-$group/"}
+        Write-Host "ck-$group $($bundle.Length) bytes"
+    }
+}
 $settings['openDataContext'] = 'friend-rank'
 $rankDir = Join-Path $game 'friend-rank'
 New-Item -ItemType Directory -Force -Path $rankDir | Out-Null
@@ -78,7 +117,8 @@ $kit | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $kitFile -Encoding ut
     "字节数  $($data.Length)"
     "SHA256  $hash"
     "微信 downloadFile 合法域名  $(([Uri]$cdn).GetLeftPart([UriPartial]::Authority))"
-    '将文件上传到静态托管根目录下的 wxgame 文件夹，保留原文件名。无需替换网页首页。'
+    if ($stream) { "大厅预下载  $output/$stream"; "目标网址  $cdn/$stream"; "SHA256  $lobbyHash" }
+    '上传以上文件到 wxgame，保留相对路径和文件名。'
     "在微信开发者工具中导入本目录下的 minigame。上传后运行 PackageWeChat.ps1 -BuildName $BuildName -CheckRemote 校验内容。"
 ) | Set-Content -LiteralPath (Join-Path $build 'README.txt') -Encoding utf8BOM
 Get-Content -LiteralPath (Join-Path $build 'README.txt')

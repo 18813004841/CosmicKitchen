@@ -87,7 +87,7 @@ namespace CosmicKitchen
                 thickness, color, r, round, -Mathf.Atan2(dy, dx) * Mathf.Rad2Deg);
         }
 
-        string SlicePrompt => service.TapSlice ? "点击土豆切条" : "按住土豆切条";
+        string SlicePrompt => service.AutoSlice ? "自动切条" : service.TapSlice ? "点击土豆切条" : "按住土豆切条";
 
         const float DishTravel = .42f;
         readonly List<(DayGuest guest, int slot, Vector2 origin, float start)> dishFlights =
@@ -187,11 +187,11 @@ namespace CosmicKitchen
                 }
                 Tip(0,"连线出餐","横竖连接食材，滑回上一格可撤销",Tutorial.Guided ? "完成后长按打包按钮" : "双份 +25%，三份 +50%，贵族 +100%");
                 if (!Tutorial.Fries) Tip(1,"打包","做好餐点后，按住打包按钮","进度满后自动交给顾客");
-                else Tip(1,"提前备餐",(service.TapSlice?"点击切条，":"按住切条，")+(service.AutoTray?"自动装盘":"点锅装盘")+"，"+(game.autoServe?"成品自动送餐":"点盘送餐"),
-                    !Tutorial.Drinks ? "备好餐点后长按打包" : (service.TapPour?"点击接饮料":"长按接饮料")+(game.autoServe?"，自动递送":"，点按递送")+(service.AutoPack?"，自动打包":"，长按打包"));
+                else Tip(1,"提前备餐",(service.AutoSlice?"自动切条，":service.TapSlice?"点击切条，":"按住切条，")+(service.AutoTray?"自动装盘":"点锅装盘")+"，"+(game.autoServe?"成品自动送餐":"点盘送餐"),
+                    !Tutorial.Drinks ? "备好餐点后长按打包" : (service.AutoPour?"自动接饮料":service.TapPour?"点击接饮料":"长按接饮料")+(game.autoServe?"，自动递送":"，点按递送")+(service.AutoPack?"，自动打包":"，长按打包"));
                 if (Tutorial.Guided) Tip(2,"收取金币","打包后横向滑动收取金币","收齐最后一单的金币后结算");
-                else if (Tutorial.ShowHand) Tip(2,"记得收款","滑过钱币收款，点击小偷赶走它",$"超时扣单价的 {DayService.LossPercent}%，打烊后散钱不计入");
-                else Tip(2,"小心小偷","点击小偷就能赶走它",$"顾客等候超时会扣除单价的 {DayService.LossPercent}%");
+                else if (Tutorial.ShowHand) Tip(2,"记得收款","滑过钱币收款，点击小偷赶走它","超时按原价赔偿，打烊后散钱不计入");
+                else Tip(2,"小心小偷","点击小偷就能赶走它","顾客超时离开，按整单菜品原价赔偿");
                 Text(61,y+640,598,50,Tutorial.Guided?"本次营业不限时":
                     "贵族光临时优先服务，其他顾客暂停消耗耐心",21,forest);
                 CrewButton(67,y+701,275,78,"回到餐厅",ReturnToDiner,false,29);
@@ -400,7 +400,7 @@ namespace CosmicKitchen
                 Text(right-263,cy-22,138,41,guest.fries && !guest.gotFries ?
                     (service.Fries>0 ? (game.autoServe?"自动送餐":"点盘送薯条") : service.FryTime<0 ? SlicePrompt :
                     !service.FryReady ? "油炸中" : service.AutoTray?"自动装盘":"点锅取薯条") :
-                    guest.drink && !service.DrinkServed ? service.Filled ? (game.autoServe?"自动送餐":"点击递饮料") : service.Pouring?"接饮料中":service.TapPour?"点击接饮料":"长按接饮料" : service.AutoPack?"自动打包":"长按打包",23,sea);
+                    guest.drink && !service.DrinkServed ? service.Filled ? (game.autoServe?"自动送餐":"点击递饮料") : (service.Pouring || service.AutoPour)?"接饮料中":service.TapPour?"点击接饮料":"长按接饮料" : service.AutoPack?"自动打包":"长按打包",23,sea);
             }
             else if (Tutorial.GuestLimit != 1)
             {
@@ -1155,8 +1155,8 @@ namespace CosmicKitchen
                 else if (remaining > 0) effect = assist ? $"{Mathf.CeilToInt(remaining)}秒后代炒" : $"冷却 {Mathf.CeilToInt(remaining)} 秒";
                 else if (shortcut) effect = "两格成菜";
                 else if (assist) effect = stroke.Count > 0 ? "松手后代炒" : "自动代炒";
-                else if (skill.kind == DaySkillKind.Streak && service.streak > 0)
-                    effect = $"本单 +{service.streak * skill.power}金";
+                else if (skill.kind == DaySkillKind.Streak && service.StreakPercent > 0)
+                    effect = $"本单 +{service.StreakPercent}%";
                 float center=y+h/2;
                 Text(x + 89, center - 33, 117, 37, skill.name, 27, ready ? coffee : justUsed ? Gold : Cream);
                 Text(x + 88, center, 119, 29, effect, 19, ready ? coffee : Mint);

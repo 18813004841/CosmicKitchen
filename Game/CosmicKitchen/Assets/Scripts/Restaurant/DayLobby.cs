@@ -31,7 +31,9 @@ namespace CosmicKitchen
         void InitDayCrew()
         {
             dayTeam = game.BindDayCrew();
+#if !CK_WX_PACKS || UNITY_EDITOR
             InitLobbyProps();
+#endif
         }
 
         void ShowDayReport()
@@ -96,7 +98,7 @@ namespace CosmicKitchen
         readonly int[] awardOrder=new int[Diner.Awards.Length];
         static readonly uint[] AwardTints={0xffebbf,0xdff3da,0xece0fc,0xddeefa,0xffe0cc,0xf1f3cf};
         static readonly string[] RankTitles={"今日销冠","宇宙首富","倒霉蛋"};
-        static readonly string[] RankGoals={"当日营业额第一","累计营业额第一","累计被偷金额第一"};
+        static readonly string[] RankGoals={"当日营业额第一","累计营业额第一","当日被偷金额第一"};
         void OpenAwards()
         {
             nightPage=NightPage.Awards;
@@ -300,34 +302,35 @@ namespace CosmicKitchen
             for(int i=0;i<4;i++)
             {
                 int slot=i, level=game.StationLevel(i), cost=game.StationCost(i);
-                float y=top+115+i*147;
+                float y=top+115+i*130;
                 bool max=level>=5, buy=!max && game.coins>=cost;
-                PaperTile(66,y,588,139,24);
-                DayCircle(147,y+72,56,Hex(0xd19542));
-                DayCircle(147,y+71,53,Hex(0xffdd92));
-                DayCircle(147,y+68,49,Hex(0xfff6d6));
+                PaperTile(66,y,588,123,24);
+                DayCircle(147,y+63,54,Hex(0xd19542));
+                DayCircle(147,y+62,51,Hex(0xffdd92));
+                DayCircle(147,y+59,47,Hex(0xfff6d6));
                 float w=i==0?58:i==1?102:82,h=i==1?76:86;
-                Equipment(Diner.StationTiles[i],147-w/2,y+70-h/2,w,h);
-                Text(218,y+4,221,40,Diner.StationNames[i]+"  Lv."+level,28,coffee,true);
+                Equipment(Diner.StationTiles[i],147-w/2,y+61-h/2,w,h);
+                Text(218,y+1,221,37,Diner.StationNames[i]+"  Lv."+level,28,coffee,true);
                 string time=game.StationSeconds(i).ToString("0.##")+"秒";
                 if(!max) time+=" → "+game.StationSeconds(i,1).ToString("0.##")+"秒";
-                Text(218,y+40,222,34,time,23,Hex(0x006762),true);
-                for(int j=0;j<5;j++) Box(219+j*41,y+78,35,11,j<level?Hex(0x0ba483):Hex(0xe1be88),6);
-                string perk=i==0 ? (level>=5?"点击切条 · 每锅5包":level>=3?"点击切条 · 5级5包":"3级点击切条 · 4包") :
-                    (level>=3?"已开启 · ":"3级 · ")+(i==1?"自动装盘":i==2?"点击接饮料":"自动打包");
-                Text(218,y+97,222,38,perk,20,level>=3?forest:cocoa,true);
+                Text(218,y+34,222,31,time,23,Hex(0x006762),true);
+                for(int j=0;j<5;j++) Box(219+j*41,y+68,35,10,j<level?Hex(0x0ba483):Hex(0xe1be88),6);
+                string perk=i==0 ? (max?"空锅自动切条 · 5包":level>=3?"点击切条 · 5级自动":"3级点击切条 · 4包") :
+                    i==2 ? (max?"空杯自动接饮料":level>=3?"点击接饮料 · 5级自动":"3级 · 点击接饮料") :
+                    (level>=3?"已开启 · ":"3级 · ")+(i==1?"自动装盘":"自动打包");
+                Text(218,y+81,222,36,perk,20,level>=3?forest:cocoa,true);
                 Action upgrade=null;
                 if(buy) upgrade=()=>{
                     if(game.UpgradeStation(slot)) { PlayCue(Cue.Recipe); Save(); }
                 };
-                Text(440,y+6,190,34,max?"已满级":"升级",21,forest);
-                CrewButton(447,y+42,179,58,max?"完成":cost.ToString("N0"),upgrade,false,24,
+                Text(440,y+1,190,32,max?"已满级":"升级",21,forest);
+                CrewButton(447,y+32,179,54,max?"完成":cost.ToString("N0"),upgrade,false,24,
                     buy?(CrewIcon?)CrewIcon.Coin:null);
                 string note=max?"已提速至上限":buy?$"节省 {game.StationSeconds(i)-game.StationSeconds(i,1):0.##} 秒":$"还差 {cost-game.coins:N0}";
-                Text(440,y+102,190,33,note,20,buy||max?Hex(0x006762):Hex(0xb44c25));
+                Text(440,y+88,190,32,note,20,buy||max?Hex(0x006762):Hex(0xb44c25));
             }
-            float row=top+703;
-            PaperTile(66,row,588,118,24);
+            float row=top+635;
+            PaperTile(66,row,588,110,24);
             Equipment(23,85,row+17,80,80);
             Equipment(15,138,row+27,65,72);
             Text(218,row+10,220,40,"自动出餐",28,forest,true);
@@ -340,9 +343,9 @@ namespace CosmicKitchen
             Text(437,row+6,202,37,owned?"永久生效":purchase==null?$"还差 {Diner.AutoServeCost-game.coins:N0}":"永久购买",21,forest);
             CrewButton(447,row+44,179,58,owned?"已拥有":Diner.AutoServeCost.ToString("N0"),purchase,false,24,
                 purchase!=null?(CrewIcon?)CrewIcon.Coin:null);
-            row+=126;
+            row+=117;
             int lv=game.VacuumLevel, price=game.VacuumCost;
-            PaperTile(66,row,588,133,24);
+            PaperTile(66,row,588,119,24);
             Image("CoinVacuum",143,row+20,116,90);
             Text(218,row+6,228,40,"自动收币机  Lv."+lv,26,forest,true);
             Text(218,row+47,225,32,"巡逻并自动吸取钱币",21,cocoa,true);
@@ -351,11 +354,24 @@ namespace CosmicKitchen
             if(lv<5 && game.coins>=price)
                 vacuum=()=>{ if(game.UpgradeVacuum()) { PlayCue(Cue.Recipe); Save(); } };
             Text(440,row+3,190,34,lv==5?"已满级":lv==0?"永久购买":"升级",21,forest);
-            CrewButton(447,row+37,179,58,lv==5?"完成":price.ToString("N0"),vacuum,false,24,
+            CrewButton(447,row+32,179,54,lv==5?"完成":price.ToString("N0"),vacuum,false,24,
                 vacuum!=null?(CrewIcon?)CrewIcon.Coin:null);
-            Text(437,row+97,200,32,lv==5?"已解锁拖尾":vacuum==null?$"还差 {price-game.coins:N0}":lv==0?"自动收款":"提升收币速度",20,
+            Text(437,row+86,200,30,lv==5?"已解锁拖尾":vacuum==null?$"还差 {price-game.coins:N0}":lv==0?"自动收款":"提升收币速度",20,
                 vacuum==null && lv<5?Hex(0xb44c25):forest);
-            Text(100,top+970,520,40,"备餐设备每级缩短基础用时的 10%",22,forest);
+            row+=126;
+            PaperTile(66,row,588,111,24);
+            Image("DinerMenu",145,row+6,100,99);
+            Text(218,row+5,222,37,"菜单修改器",27,forest,true);
+            Text(218,row+43,222,29,"已解锁菜品可上下架",20,cocoa,true);
+            Text(218,row+71,222,29,$"至少保留 {Diner.MinimumListed} 道菜",20,cocoa,true);
+            bool enabled=game.menuEditor;
+            Action edit=null;
+            if(enabled) edit=()=>{ SelectShopGroup(0); nightPage=NightPage.Shop; };
+            else if(game.coins>=Diner.MenuEditorCost)
+                edit=()=>{ if(game.BuyMenuEditor()) { PlayCue(Cue.Recipe); Save(); } };
+            Text(437,row+4,202,36,enabled?$"已上架 {game.ListedCount()} 道":edit==null?$"还差 {Diner.MenuEditorCost-game.coins:N0}":"永久购买",21,forest);
+            CrewButton(447,row+41,179,56,enabled?"管理菜单":Diner.MenuEditorCost.ToString("N0"),edit,enabled,24,
+                !enabled && edit!=null?(CrewIcon?)CrewIcon.Coin:null);
         }
 
         void NightButton(float y, string label, Action action)
@@ -629,7 +645,7 @@ namespace CosmicKitchen
                 case DaySkillKind.Welcome: label="额外耐心";unit="秒";description="增加每位顾客的初始耐心";break;
                 case DaySkillKind.Tea: label="恢复耐心";unit="秒";description="上菜时为后排顾客恢复耐心";break;
                 case DaySkillKind.Attract: label="间隔缩短";unit="%";description="首位顾客入座后加快来客";break;
-                case DaySkillKind.Streak: label="每层奖励";unit="金";description="连单最多5层，顾客流失清零";break;
+                case DaySkillKind.Streak: label="每层加成";unit="%";description="连单最多5层，顾客流失清零";break;
                 default: throw new ArgumentOutOfRangeException();
             }
             Region("Stars/UpgradeTicket",66,top,588,252,0,0,1,1);
@@ -755,7 +771,13 @@ namespace CosmicKitchen
             HitBox(581,y+15,78,78,LobbyBack);
             int owned=0;
             for(int i=0;i<game.dishes.Length;i++) if(game.OwnsDayDish(i)) owned++;
-            Text(85,y+116,190,50,$"已解锁  {owned} / {game.dishes.Length}",23,Cream,true);
+            int listed=game.menuEditor?game.ListedCount():owned;
+            if(game.menuEditor)
+            {
+                Text(85,y+105,190,34,$"已上架 {listed} 道",23,nightGold,true);
+                Text(85,y+138,190,30,$"已解锁 {owned} / {game.dishes.Length}",19,Cream,true);
+            }
+            else Text(85,y+116,190,50,$"已解锁  {owned} / {game.dishes.Length}",23,Cream,true);
             Text(280,y+103,160,67,"菜单",41,nightGold);
             Glint(289,y+139,27);
             Glint(431,y+139,27);
@@ -775,17 +797,19 @@ namespace CosmicKitchen
             {
                 int item=ShopRows*shopPage+row;
                 if(item>=shopDishes.Count) break;
-                DrawShopDish(shopDishes[item],y+248+125*row);
+                DrawShopDish(shopDishes[item],y+248+125*row,listed);
             }
             void Turn(int step) { shopPage+=step; boughtDish=-1; }
             if(shopPage>0) Button(79,y+877,120,54,"‹ 上一页",butter,()=>Turn(-1),21);
             if(shopPage+1<pages) Button(521,y+877,120,54,"下一页 ›",butter,()=>Turn(1),21);
             Text(205,y+864,310,40,Diner.BaseDayDish(game.dishes[shopDishes[shopPage*ShopRows]].id) ? "初始菜品" : $"第 {shopCategory*4+shopPage+(shopCategory==0?1:0)} 阶  ·  售价逐阶翻倍",23,Cream);
             string note=boughtDish>=0 ? game.dishes[boughtDish].label+"已加入菜单" : "解锁后顾客就能点这道菜";
+            if(game.menuEditor && boughtDish<0)
+                note=listed<=Diner.MinimumListed?$"至少上架 {Diner.MinimumListed} 道，请先增加菜品":"仅上架菜品可被点单";
             Text(201,y+904,318,38,note,20,boughtDish>=0?nightGold:Mint);
         }
 
-        void DrawShopDish(int index, float top)
+        void DrawShopDish(int index, float top,int listed)
         {
             var dish=game.dishes[index];
             bool owned=game.OwnsDayDish(index);
@@ -807,6 +831,20 @@ namespace CosmicKitchen
             }
             if(owned)
             {
+                if(game.menuEditor)
+                {
+                    bool active=game.Listed(index);
+                    bool blocked=active && listed<=Diner.MinimumListed;
+                    Text(485,top+3,148,37,active?"已上架":"已下架",21,active?Mint:Muted);
+                    Action toggle=null;
+                    if(!blocked) toggle=()=>{
+                        if(nightPage!=NightPage.Shop || !game.SetListed(index,!active)) return;
+                        boughtDish=-1;
+                        Save();
+                    };
+                    CrewButton(497,top+42,125,54,active?"下架":"上架",toggle,!active,23);
+                    return;
+                }
                 Text(489,top+21,139,38,"已解锁",23,Mint);
                 Text(489,top+57,139,32,Diner.BaseDayDish(dish.id)?"初始菜品":"已加入菜单",17,Cream);
                 return;
@@ -941,7 +979,7 @@ namespace CosmicKitchen
             ui.cardOpacity=PhaseAt(.82f,.19f);
             Box(145,y+506,430,2,Hex(0xeac999));
             Row(y+514,"当前余额",game.coins.ToString("N0"),ink);
-            Text(118,y+566,484,39,$"每笔超时订单扣 {DayService.LossPercent}%，余额最低为 0",21,Hex(0x95532b));
+            Text(118,y+566,484,39,"超时按整单菜品原价赔偿，余额最低为 0",21,Hex(0x95532b));
             ui.cardOpacity=PhaseAt(.98f,.22f);
             if (t<.98f) HitBox(0,0,720,height,()=>reportTime=ReportDuration);
             else

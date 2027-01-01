@@ -83,7 +83,7 @@ namespace CosmicKitchen
                     shelfScreen=screen;
                     shelfAttempted=true;
                     shelfVisible=BeginRankView(CKFriendBoard(4,game.totalRevenue,screen.x,screen.y,
-                        screen.width,screen.height,game.todayRevenue,game.revenueDay,game.totalStolen),true);
+                        screen.width,screen.height,game.todayRevenue,game.revenueDay,game.todayStolen),true);
                 }
                 if(shelfVisible) shelfVisible=DrawRankView(x,y,w,h);
             }
@@ -100,7 +100,7 @@ namespace CosmicKitchen
             {
                 if(!awardRanksVisible) awardRanksVisible=BeginRankView(CKFriendBoard(3,game.totalRevenue,(left+52*scale)/Screen.width,
                     (topInset+y+step-63)*scale/Screen.height,616*scale/Screen.width,(step+40)*scale/Screen.height,
-                    game.todayRevenue,game.revenueDay,game.totalStolen));
+                    game.todayRevenue,game.revenueDay,game.todayStolen));
                 if(awardRanksVisible) awardRanksVisible=DrawRankView(52,y+step-63,616,step+40);
             }
             catch(Exception e) { Debug.LogWarning(e.Message); }
@@ -120,7 +120,7 @@ namespace CosmicKitchen
         {
 #if CK_PACKED_ART && !UNITY_EDITOR
             if(daySmoke || loadError) return;
-            try { CKFriendBoard(SyncScore,game.totalRevenue,0,0,0,0,game.todayRevenue,game.revenueDay,game.totalStolen); }
+            try { CKFriendBoard(SyncScore,game.totalRevenue,0,0,0,0,game.todayRevenue,game.revenueDay,game.todayStolen); }
             catch(Exception e) { Debug.LogWarning("Friend score: "+e.Message); }
 #endif
         }
@@ -183,7 +183,7 @@ namespace CosmicKitchen
                 {
                     friendVisible=!daySmoke && !loadError && BeginRankView(CKFriendBoard(ShowBoard,game.totalRevenue,
                         (left+60*scale)/Screen.width,(topInset+y+132)*scale/Screen.height,
-                        600*scale/Screen.width,780*scale/Screen.height,game.todayRevenue,game.revenueDay,game.totalStolen));
+                        600*scale/Screen.width,780*scale/Screen.height,game.todayRevenue,game.revenueDay,game.todayStolen));
                 }
                 catch(Exception e) { Debug.LogWarning("Friend board: "+e.Message); }
             }
@@ -194,7 +194,8 @@ namespace CosmicKitchen
 #endif
             Image("DinerFriends",360,y+222,200,200);
             Text(60,y+440,600,68,"我的累计营业额  "+game.totalRevenue.ToString("N0"),32,coffee);
-            Text(60,y+510,600,60,"累计被偷金额  "+game.totalStolen.ToString("N0"),27,coffee);
+            long lostToday=game.revenueDay==Diner.BeijingDay(Now)?game.todayStolen:0;
+            Text(60,y+510,600,60,"今日被偷金额  "+lostToday.ToString("N0"),27,coffee);
             Text(60,y+582,600,60,hint,25,coffee);
         }
     }

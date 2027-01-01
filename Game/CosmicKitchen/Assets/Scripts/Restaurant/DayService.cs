@@ -48,7 +48,6 @@ namespace CosmicKitchen
         // A completed recipe ticket stays with its owner until packing completes.
         public event Action<DayService> OrderReady;
         public event Action<DayGuest,int,bool> DishesCompleted;
-        public const int LossPercent = 35;
         public bool AtCounter { get; private set; }
         public bool Filled { get; private set; }
         public bool DrinkServed => queue.Count>0 && queue[0].gotDrink;
@@ -94,6 +93,8 @@ namespace CosmicKitchen
         public int HoldingTask { get; private set; }
         public float Progress { get; private set; }
         public const int TrayCapacity = 5;
+        public bool AutoSlice => !Progression.Guided && Progression.Fries && game.StationLevel(0)>=5;
+        public bool AutoPour => !Progression.Guided && Progression.Drinks && game.StationLevel(2)>=5;
         public bool TapSlice => game.StationLevel(0)>=3;
         public bool AutoTray => !Progression.Guided && game.StationLevel(1)>=3;
         public bool TapPour => game.StationLevel(2)>=3;
@@ -130,6 +131,9 @@ namespace CosmicKitchen
                 trayDelay=.38; // Reserve the portion until it lands on the tray.
                 TrayLoaded?.Invoke();
             }
+            // Refill after transfers, including the last portion moved onto a full tray.
+            if(AutoSlice && fryTime<0) StartFrying();
+            if(AutoPour && !Filled && !Pouring) StartPour();
             if(AutoPack && !Packing && CanPack) packLeft=game.StationSeconds(3);
         }
 
@@ -192,7 +196,9 @@ namespace CosmicKitchen
 
         public const int Pack = 1, Pour = 2;
         public int CounterPrice { get; private set; }
-        int lockedStreak;
+        int lockedStreakPercent;
+        public int StreakPercent => AtCounter ? lockedStreakPercent : streak * streakPercentPerLayer;
+        int StreakCoins(DayGuest guest) => (int)((guest.basePrice * (long)StreakPercent + 50) / 100);
         public void CancelHold() { HoldingTask = 0; Progress = 0; }
 
         public bool Hold(int task, float dt)
@@ -213,13 +219,13 @@ namespace CosmicKitchen
         {
             int multiplier = NobleActive ? 2 : 1;
             var sale = new Sale { food=multiplier*queue[0].basePrice, promotion=multiplier*Math.Max(0,queue[0].price-queue[0].basePrice),
-                streak=multiplier*lockedStreak, quantity=queue[0].QuantityBonus, drink=multiplier*DrinkTip(queue[0]) };
+                streak=multiplier*StreakCoins(queue[0]), quantity=queue[0].QuantityBonus, drink=multiplier*DrinkTip(queue[0]) };
             foreach (int piece in Change(CounterPrice)) { cash.Add(piece); sales.Add(sale); }
             PendingCash += CounterPrice;
             dishesServed+=queue[0].orders.Length;
             if(NobleActive) noblesServed++;
             served++;
-            if (streakBonus > 0) streak = Math.Min(streak + 1, 5);
+            if (streakPercentPerLayer > 0) streak = Math.Min(streak + 1, 5);
             AtCounter = false;
             queue.RemoveAt(0);
             if (Progression.Guided && served == Progression.GuestLimit)
@@ -330,7 +336,7 @@ namespace CosmicKitchen
             {
                 cash[target] = 0;
                 PendingCash -= best;
-                game.totalStolen += best;
+                game.RecordTheft(best, System.DateTimeOffset.UtcNow.ToUnixTimeSeconds());
                 Fleeing = true;
                 return best;
             }
@@ -388,7 +394,7 @@ namespace CosmicKitchen
 
         int DrinkTip(DayGuest guest) => guest.drink && day >= 4 ? Math.Max(1, (guest.basePrice + 2) / 5) : 0;
         long Quote(DayGuest guest) => (guest.noble ? 2L : 1L) * (OrderValue(guest) + guest.QuantityBonus + DrinkTip(guest));
-        long OrderValue(DayGuest guest) => guest.price + (long)streak * streakBonus;
+        long OrderValue(DayGuest guest) => (long)guest.price + StreakCoins(guest);
         public int NextPrice => AtCounter ? CounterPrice : queue.Count == 0 ? 0 : (int)Math.Min(
             int.MaxValue - (long)game.coins - PendingCash, Quote(queue[0]));
         public bool Ended => seconds <= 0;
@@ -407,7 +413,7 @@ namespace CosmicKitchen
         readonly Random boardRandom;
         readonly int[] boardPool;
 
-        readonly int soothe, bonus, cooldown, welcome, tea, attract, streakBonus, shortcutCooldown;
+        readonly int soothe, bonus, cooldown, welcome, tea, attract, streakPercentPerLayer, shortcutCooldown;
         readonly int[] menu;
         readonly int featured;
         readonly int[][] hints = new int[3][];
@@ -449,7 +455,7 @@ namespace CosmicKitchen
                     case DaySkillKind.Welcome: welcome = skill.power; break;
                     case DaySkillKind.Tea: tea = skill.power; break;
                     case DaySkillKind.Attract: attract = Math.Min(100, skill.power); break;
-                    case DaySkillKind.Streak: streakBonus = skill.power; break;
+                    case DaySkillKind.Streak: streakPercentPerLayer = skill.power; break;
                     case DaySkillKind.Shortcut: shortcutCooldown = skill.power; break;
                 }
             }
@@ -574,8 +580,10 @@ namespace CosmicKitchen
                     }
                     else
                     {
-                        // Round each incomplete order to the nearest coin. A player never incurs debt.
-                        int fee = (int)Math.Min(Math.Max(0, game.coins), (Quote(guest) * LossPercent + 50) / 100);
+                        // The entire ticket is refunded at menu prices, excluding VIP and other bonuses.
+                        long original = 0;
+                        foreach (int dish in guest.orders) original += game.DayDishPrice(dish);
+                        int fee = (int)Math.Min(Math.Max(0, game.coins), original);
                         game.coins -= fee;
                         penalty += fee;
                         queue.RemoveAt(i);
@@ -583,7 +591,6 @@ namespace CosmicKitchen
                         if (i == 0) RefreshBoard();
                     }
                 }
-                // Simultaneous departures all use the quote from before the streak broke.
                 if (lost != lostBefore) streak = 0;
                 if (CanArrive && untilArrival <= epsilon) Arrive();
                 AutoAssist(drawingGuestId);
@@ -899,7 +906,7 @@ namespace CosmicKitchen
                 }
             if (Array.IndexOf(guest.done, false) >= 0) return;
             CounterPrice = NextPrice;
-            lockedStreak = streak * streakBonus;
+            lockedStreakPercent = StreakPercent;
             AtCounter = true;
             flyingTo = 0;
             OrderReady?.Invoke(this);

@@ -83,6 +83,7 @@ try {
     $label="v$version (Build {0:D3})" -f $number
     Write-Host $label
     $art="$project/Assets/Art/Resources"
+    Copy-Item "$PSScriptRoot/WeChatPacks.cs" "$project/Assets/Scripts/Restaurant/"
     & $Python "$PSScriptRoot/WeChatFont.py" "$project/Assets"
     if ($LASTEXITCODE) { throw 'WeChat font generation failed' }
     Copy-Item "$PSScriptRoot/NotoSC-OFL.txt" "$art/NotoSC-OFL.txt"
@@ -100,10 +101,41 @@ try {
         Rename-Item -LiteralPath ($file.FullName+'.meta') -NewName ($file.Name+'.meta~')
         Rename-Item -LiteralPath $file.FullName -NewName ($file.Name+'.source~')
     }
-    Add-Content "$project/Assets/csc.rsp" "`n-define:CK_PACKED_ART" -Encoding utf8NoBOM
+    # Only move files inside the disposable staging copy. Keep Unity GUIDs for audio.
+    $deferred="$project/Assets/CKDeferred"
+    function Move-KitchenPackInput([string]$path,[string]$group) {
+        $folder=New-Item -ItemType Directory -Force -Path "$deferred/$group"
+        Move-Item -LiteralPath $path -Destination $folder.FullName
+        if (Test-Path -LiteralPath "$path.meta") { Move-Item -LiteralPath "$path.meta" -Destination $folder.FullName }
+    }
+    foreach($name in 'DinerStaffA','DinerStaffB','DinerLedger','DinerLobby','DinerStations','DinerMenu','DinerDorm','DinerTrophy','DinerOpen') {
+        Move-KitchenPackInput "$art/$name.png.bytes" 'lobby'
+    }
+    Move-KitchenPackInput "$art/MenuBoard.png.bytes" 'menu'
+    $menu=(Get-Content "$project/Assets/Configs/Resources/RestaurantConfig/Menu.json" -Raw | ConvertFrom-Json).rows
+    $starters='salad','burger','pizza','ramen','moon_potato_soup'
+    $initialFoods=($menu | Where-Object id -in $starters).ingredients.ingredientId
+    foreach($dish in ($menu | Where-Object id -notin $starters)) {
+        if ($dish.icon -notmatch '^Restaurant/Orders/[a-zA-Z0-9_]+$') { throw "Unexpected recipe icon: $($dish.icon)" }
+        Move-KitchenPackInput "$art/$($dish.icon).png.bytes" 'menu'
+    }
+    $pantry=(Get-Content "$project/Assets/Configs/Resources/RestaurantConfig/Ingredients.json" -Raw | ConvertFrom-Json).rows
+    foreach($food in ($pantry | Where-Object id -notin $initialFoods)) {
+        if ($food.icon -notmatch '^Restaurant/Ingredients/[a-zA-Z0-9_]+$') { throw "Unexpected ingredient icon: $($food.icon)" }
+        Move-KitchenPackInput "$art/$($food.icon).png.bytes" 'menu'
+    }
+    foreach($file in Get-ChildItem "$art/Stars" -Filter '*.png.bytes') {
+        if ($file.Name -notin 'RecruitSpark.png.bytes','RecruitHalo.png.bytes') {
+            Move-KitchenPackInput $file.FullName 'crew'
+        }
+    }
+    Move-KitchenPackInput "$project/Assets/Audio/Resources/PicnicOrbit.wav" 'homebgm'
+    Move-KitchenPackInput "$project/Assets/Audio/Resources/BounceBean-Full-Loop.ogg" 'daybgm'
+    Add-Content "$project/Assets/csc.rsp" "`n-define:CK_PACKED_ART`n-define:CK_WX_PACKS" -Encoding utf8NoBOM
     Copy-Item "$PSScriptRoot/WXExport.cs" "$project/Assets/Editor/"
     New-Item -ItemType Directory -Force -Path "$project/Assets/Plugins/WebGL" | Out-Null
     Copy-Item "$PSScriptRoot/WeChatProgress.jslib","$PSScriptRoot/WeChatProgress.jslib.meta" "$project/Assets/Plugins/WebGL/"
+    Copy-Item "$PSScriptRoot/WeChatPacks.jslib" "$project/Assets/Plugins/WebGL/"
     $pkg="$project/Packages"
     $target="$pkg/com.qq.weixin.minigame"
     New-Item -ItemType Directory -Path $target | Out-Null
