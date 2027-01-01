@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 
 namespace Sanctuary.City
 {
-    public sealed class CityBuildings
+    public sealed partial class CityBuildings
     {
         public static readonly string[] Names={"S1 看守小屋","S2 自行车修理铺","S3 双卧民居","M1 社区诊所",
             "M2 街角杂货店","M3 护林员宿舍","L1 民防营房","L2 邮政分拣站","L3 发电机房","XL1 农贸市场","XXL1 机车检修库",
@@ -18,6 +18,8 @@ namespace Sanctuary.City
         {
             public CityPlan.Lot lot;
             public BuildingModel model;
+            public int variant;
+            public bool cast;
             public MeshRenderer renderer;
             public Vector2 Door=>new Vector2(CityPlan.Entry(lot.type),-lot.half.y);
             public Vector2 NearestDoor(Vector2 p)=>lot.Through && p.y>0 ? -Door : Door;
@@ -65,18 +67,80 @@ namespace Sanctuary.City
         SkinnedMeshRenderer visitorBody;
         StickmanSkin visitorPrefab;
         readonly CommandBuffer silhouette=new CommandBuffer{name="City visitor visibility"};
-        public CityBuildings(Transform parent,Camera camera)
+        readonly bool garden;
+        public CityBuildings(Transform parent,Camera camera,bool garden=false)
         {
+            this.garden=garden;
             this.parent=parent;
             this.camera=camera;
             camera.AddCommandBuffer(CameraEvent.AfterForwardOpaque,silhouette);
-            material=new Material(Resources.Load<Shader>("World/S1Cabin")){hideFlags=HideFlags.HideAndDontSave};
-            material.SetTexture("_Floor",Resources.Load<Texture2D>("World/S1Floor"));
-            material.SetTexture("_Wall",Resources.Load<Texture2D>("World/S1Wall"));
-            material.SetTexture("_Atlas",Resources.Load<Texture2D>("World/CityMaterials"));
+            material=new Material(Resources.Load<Shader>(garden?"World/GardenShop":"World/S1Cabin")){hideFlags=HideFlags.HideAndDontSave};
         }
-        public void Place(CityPlan plan,StickmanSkin prefab=null)
+        Vector2 bounds;
+        readonly Stack<MeshRenderer> idle=new Stack<MeshRenderer>();
+        readonly List<House> nearby=new List<House>();
+        bool streaming;
+        Vector2 streamedAt;
+
+        void ShowHouse(House item)
         {
+            var lot=item.lot;
+            int key=lot.type*3+item.variant;
+            var model=models[key]??(models[key]=new BuildingModel(lot,item.variant,garden:garden));
+            MeshRenderer renderer;
+            if(idle.Count>0)renderer=idle.Pop();
+            else
+            {
+                var obj=Child(Names[lot.type],group).gameObject;
+                obj.AddComponent<MeshFilter>();
+                renderer=obj.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial=material;
+            }
+            var house=renderer.transform;
+            house.name=Names[lot.type];
+            house.localPosition=V(lot.center);
+            house.localRotation=Quaternion.LookRotation(V(lot.Back));
+            house.GetComponent<MeshFilter>().sharedMesh=model.mesh;
+            // The battlefield uses its persistent wall grid even when no renderer exists.
+            if(!streaming)foreach(var wall in model.walls)
+            {
+                var box=house.gameObject.AddComponent<BoxCollider>();
+                box.center=V(wall.center,1.425f);
+                box.size=V(wall.size,2.55f);
+            }
+            item.renderer=renderer;
+            house.gameObject.SetActive(true);
+        }
+
+        void Stream()
+        {
+            if((streamedAt-position).sqrMagnitude<4)return;
+            streamedAt=position;
+            nearby.Clear();
+            foreach(var house in houses)
+            {
+                float radius=house.lot.half.magnitude+27+(house.renderer?6:0);
+                if((house.lot.center-position).sqrMagnitude<radius*radius)
+                {
+                    nearby.Add(house);
+                    continue;
+                }
+                if(!house.renderer)continue;
+                house.renderer.SetPropertyBlock(null);
+                house.renderer.gameObject.SetActive(false);
+                idle.Push(house.renderer);
+                house.renderer=null;
+            }
+            foreach(var house in nearby)if(!house.renderer)ShowHouse(house);
+            CastNewHouses();
+        }
+        public void Place(CityPlan plan,StickmanSkin prefab=null,bool stream=false)
+        {
+            streaming=stream;
+            streamedAt=Vector2.positiveInfinity;
+            nearby.Clear();idle.Clear();
+            var layouts=new BuildingModel[CityPlan.BuildingCount];
+            bounds=plan.WalkLimit;
             visitorPrefab=prefab;
             silhouette.Clear();
             if(group){group.gameObject.SetActive(false);Release(group.gameObject);}
@@ -93,28 +157,23 @@ namespace Sanctuary.City
                 int t=lot.type;
                 if(t>=CityPlan.BuildingCount)continue;
                 int variant=lot.Through?Mathf.FloorToInt(lot.center.magnitude)%3:counts[t]++%3;
-                int key=t*3+variant;
-                var model=models[key]??(models[key]=new BuildingModel(lot,variant));
-                var house=Child(Names[t],group);
-                house.localPosition=V(lot.center);
-                house.localRotation=Quaternion.LookRotation(V(lot.Back));
-                house.gameObject.AddComponent<MeshFilter>().sharedMesh=model.mesh;
-                var renderer=house.gameObject.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial=material;
-                foreach(var wall in model.walls)
+                var item=new House{lot=lot,variant=variant};
+                if(streaming)item.model=layouts[t]??(layouts[t]=new BuildingModel(lot,0,true));
+                else
                 {
-                    var box=house.gameObject.AddComponent<BoxCollider>();
-                    box.center=V(wall.center,1.425f);
-                    box.size=V(wall.size,2.55f);
+                    ShowHouse(item);
+                    item.model=models[t*3+variant];
                 }
-                var item=new House{lot=lot,model=model,renderer=renderer};
                 houses.Add(item);
-                if(samples[t]==null || samples[t].lot.center.sqrMagnitude>lot.center.sqrMagnitude)samples[t]=item;
+                // The fixed walkthrough camera sees south-facing storefronts most clearly.
+                if(samples[t]==null || (garden ? lot.right.x>samples[t].lot.right.x :
+                    samples[t].lot.center.sqrMagnitude>lot.center.sqrMagnitude))samples[t]=item;
             }
         }
         public void ShowVisitor(bool visible,int type=0)
         {
             material.SetVector("_Viewer",Vector4.zero);
+            material.SetVector("_RoomBounds",Vector4.zero);
             silhouette.Clear();
             if(doorMarker)doorMarker.enabled=false;
             if(current!=null)current.renderer.SetPropertyBlock(null);
@@ -162,7 +221,7 @@ namespace Sanctuary.City
         }
         bool Blocked(Vector2 point)
         {
-            if(Mathf.Abs(point.x)>CityPlan.Width/2-Radius || Mathf.Abs(point.y)>CityPlan.Depth/2-Radius)return true;
+            if(Mathf.Abs(point.x)>bounds.x || Mathf.Abs(point.y)>bounds.y)return true;
             foreach(var house in houses)
             {
                 if((point-house.lot.center).sqrMagnitude>(house.lot.Through?800:100))continue;
@@ -208,20 +267,33 @@ namespace Sanctuary.City
             position=new Vector2(center.x,center.z);
             Vector3 view=center+Vector3.up*.85f;
             material.SetVector("_Viewer",new Vector4(view.x,view.y,view.z,1));
-            House nearest=current;
+            if(streaming)Stream();
+            House nearest=null;
             float best=float.PositiveInfinity;
-            foreach(var house in houses)
+            foreach(var house in streaming?nearby:houses)
             {
                 var local=house.Local(position);
                 if(house.Contains(local)){nearest=house;break;}
                 float distance=(local-house.NearestDoor(local)).sqrMagnitude;
                 if(distance<best){best=distance;nearest=house;}
             }
-            if(current!=null && current!=nearest)current.renderer.SetPropertyBlock(null);
+            if(current!=null && current.renderer && current!=nearest)current.renderer.SetPropertyBlock(null);
             current=nearest;
+            if(current==null)
+            {
+                material.SetVector("_RoomBounds",Vector4.zero);
+                if(doorMarker)doorMarker.enabled=false;
+                return;
+            }
             Type=current.lot.type;
             float range=Vector2.Distance(Feet,Door);
             Openness=Inside?1:Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.92f,.86f,range));
+            // All streamed facades share this sightline. Only the occupied house
+            // gets _Open, so a foreground tower keeps its own floor concealed.
+            var lot=current.lot;
+            if(Openness>0)
+                material.SetVector("_RoomFrame",new Vector4(lot.center.x,lot.center.y,lot.right.x,lot.right.y));
+            material.SetVector("_RoomBounds",new Vector4(lot.half.x,lot.half.y,Openness,0));
             cutaway.SetFloat("_Open",Openness);
             current.renderer.SetPropertyBlock(cutaway);
             UpdateDoorMarker(range);
@@ -326,6 +398,8 @@ namespace Sanctuary.City
         {
             if(camera)camera.RemoveCommandBuffer(CameraEvent.AfterForwardOpaque,silhouette);
             silhouette.Release();
+            if(canopy){canopy.Release();Release(canopy);}
+            if(sunPass)Release(sunPass);
             if(highlight)Release(highlight);
             if(doorMaterial)Release(doorMaterial);
             if(group)Release(group.gameObject);

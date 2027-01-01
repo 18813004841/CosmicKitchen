@@ -154,15 +154,16 @@ namespace Sanctuary.Home.Editor
 
         static void Grid(Transform hud)
         {
-            var grid=Node(home.transform,"Board 5x5",0,135);
+            const int width=ShelterBoard.Width;
+            var grid=Node(home.transform,$"Board {width}x{width}",0,135);
             Panel(grid,"Frame",-2,0x536C94,1032,1032);
             Panel(grid,"Tray",-1,0x0C152A,1018,1018);
-            home.slots=new ShelterSlot[25];
-            home.labels=new Text[25];
-            for (int i=0;i<25;i++)
+            home.slots=new ShelterSlot[ShelterBoard.Size];
+            home.labels=new Text[ShelterBoard.Size];
+            for (int i=0;i<ShelterBoard.Size;i++)
             {
-                int x=(i%5-2)*196, y=(2-i/5)*196;
-                var t=Node(grid,"Cell "+(i/5+1)+"-"+(i%5+1),x,y);
+                int x=(2*(i%width)-width+1)*98, y=(width-1-2*(i/width))*98;
+                var t=Node(grid,"Cell "+(i/width+1)+"-"+(i%width+1),x,y);
                 var cell=t.gameObject.AddComponent<ShelterSlot>();
                 cell.index=i;
                 cell.home=home;
@@ -191,7 +192,7 @@ namespace Sanctuary.Home.Editor
             Icon(root,"Warrior",home.shelters[ShelterBoard.MaxLevel],225,-395,766);
             Caption(hud,"Title","避难所仓库",-40,767,460,64,White);
             Panel(root,"Counter",-4,0x0D1D36,204,72,351,752);
-            home.capacity=Caption(hud,"Capacity","12 / 25",351,752,200,39,Gold);
+            home.capacity=Caption(hud,"Capacity",home.demoLayout.Count(v=>v>0)+" / "+ShelterBoard.Size,351,752,200,39,Gold);
             Panel(root,"Selection Card",-2,0x364E73,1020,184,0,-665);
             Panel(root,"Card body",-1,0x182944,1012,176,0,-665);
             home.current=Picture(hud,"Selected",-404,home.shelters[1]);

@@ -6,6 +6,7 @@
 /MemoryCaptures/
 /Recordings/
 /[Bb]uild*/
+/Tools/WeChatTarget.json
 *.csproj
 *.sln
 *.slnx

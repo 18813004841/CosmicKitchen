@@ -17,15 +17,14 @@ namespace Sanctuary.World
         readonly RenderTexture atlas;
         const float Height=902, Margin=250, Origin=100;
 
-        public FormationStage(Transform root,Camera camera)
+        public FormationStage(Transform root,Camera camera,Mesh displayMesh)
         {
             this.root=root;
             this.camera=camera;
             camera.transform.rotation=Quaternion.identity;
             root.rotation=camera.transform.rotation;
-            var quad=GameObject.CreatePrimitive(PrimitiveType.Quad);
-            quad.name="Autumn";
-            quad.GetComponent<Collider>().enabled=false;
+            var quad=new GameObject("Autumn",typeof(MeshFilter),typeof(MeshRenderer));
+            quad.GetComponent<MeshFilter>().sharedMesh=displayMesh;
             quad.transform.SetParent(root,false);
             quad.transform.localPosition=Vector3.forward*5;
             quad.transform.localScale=new Vector3(21.6f,38.4f,1);
@@ -52,6 +51,7 @@ namespace Sanctuary.World
             Rect area=GameViewport.SafeArea;
             if(area.width<=0 || area.height<=0)return;
             float scale=Mathf.Min(area.width/1080,area.height/1920);
+            backdrop.SetFloat("_TopInset",Mathf.Max(0,(Screen.height-area.center.y)/scale-960));
             camera.orthographicSize=Screen.height/(400*scale);
             Vector2 offset=(area.center-new Vector2(Screen.width,Screen.height)*.5f)/(200*scale);
             var t=camera.transform;

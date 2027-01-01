@@ -159,6 +159,7 @@ MonoBehaviour:
   mapCamera: {fileID: 1510229628}
   visitorPrefab: {fileID: 852503951226674623, guid: 29ce9382feefc364899b4c61cd2a15be, type: 3}
   seed: 70931
+  gardenStreet: 1
   randomOnPlay: 1
 --- !u!23 &936158731
 MeshRenderer:

@@ -50,7 +50,31 @@ namespace Sanctuary.City.Editor
                 }
                 foreach(var street in city.roads)Require(reached.Contains(street.points[0]),"Disconnected street");
             }
-            Debug.Log("CITY TESTS PASSED: 64 seeds, "+min+" to "+max+" houses");
+            foreach(var size in new[]{new Vector2Int(160,160),new Vector2Int(161,519),
+                new Vector2Int(520,160),new Vector2Int(360,290),new Vector2Int(520,520)})
+            {
+                var city=new CityPlan(70931,size);
+                Require(city.Dimensions==size && city.CabinIndex>=0,"Invalid size or cabin "+size);
+                foreach(var lot in city.lots)Require(lot.Inside(city),"Outside "+size);
+                Require(city.roads[0].points.Exists(p=>p.x>size.x*.5f) &&
+                        city.roads[1].points.Exists(p=>p.y>size.y*.5f),"Road coverage "+size);
+            }
+            Require(CityPlan.ClampSize(Vector2Int.zero)==new Vector2Int(50,50),"Minimum city size");
+            foreach(var size in new[]{new Vector2Int(50,50),new Vector2Int(50,520),
+                new Vector2Int(520,50),new Vector2Int(79,61),new Vector2Int(159,159)})
+            for(int seed=0;seed<(size.x==50 && size.y==50?64:4);seed++)
+            {
+                var city=new CityPlan(seed,size);
+                Require(city.Dimensions==size && city.CabinIndex>=0,"Compact cabin "+size);
+                for(int i=0;i<city.lots.Count;i++)
+                {
+                    var lot=city.lots[i];
+                    Require(city.Clear(lot,i),"Compact lot "+size+" seed "+seed);
+                    if(lot.type<CityPlan.BuildingCount)
+                        Require(CityPlan.Size(lot.type)<(Math.Min(size.x,size.y)<90?2:3),"Oversized house");
+                }
+            }
+            Debug.Log("CITY TESTS PASSED: 64 default seeds, "+min+" to "+max+" houses, 5 custom sizes, 80 compact layouts");
         }
     }
 }

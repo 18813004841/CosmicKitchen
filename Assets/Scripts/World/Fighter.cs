@@ -5,11 +5,24 @@ namespace Sanctuary.World
 {
     public sealed class Fighter
     {
+        internal enum Change { Damage, Healing, ShieldGain, Absorbed }
+        internal event System.Action<Fighter,Change,float> Changed;
         public readonly UnitData data;
-        public readonly Transform body;
+        public Transform body {get;internal set;}
+        public bool alert {get;internal set;}=true;
+        internal bool HasEffects=>effects.Count!=0;
         public readonly int level;
         public Vector3 Pos => body.position;
         public float hp, cooldown, shield;
+        public float AttackHold { get; internal set; }
+        public float bootsTime,swordTime,guardTime,rageTime,cloakTime;
+        public void Protect()
+        {
+            float extra=Mathf.Max(0,.3f*Max-shield);
+            shield+=extra;
+            shieldTime=Mathf.Max(shieldTime,10);
+            if(extra>0)Changed?.Invoke(this,Change.ShieldGain,extra);
+        }
         public float root,stun,slow,weaken,ward,fury,shieldTime,regen,regenTick,regenAmount;
         public float slowRate,weakRate,armorRate,reduction,attackRate,haste;
         public float blessTime;
@@ -27,15 +40,20 @@ namespace Sanctuary.World
             return own?data:null;
         }
         float Rate(string e)=>Element(e)?.a??0;
-        public float Max => Mathf.Round((data.hp+(level-1)*data.hpGain)*(1+Rate("木")+Bonus));
-        public float Attack => Mathf.Floor((data.attack+(level-1)*data.attackGain)*
-            (1+Rate("金")+Bonus+(fury>0?attackRate:0)-(weaken>0?weakRate:0))+.5001f);
+        // Scale both sides equally so a level gap still matters late in the campaign.
+        // Keep armor linear: scaling it again would slow down equal-level fights.
+        readonly float levelScale;
+        public float Max => Mathf.Round((data.hp+(level-1)*data.hpGain)*levelScale*(1+Rate("木")+Bonus));
+        public float Attack => Mathf.Floor((data.attack+(level-1)*data.attackGain)*levelScale*
+            (1+Rate("金")+Bonus+(fury>0?attackRate:0)-(weaken>0?weakRate:0))*(swordTime>0?1.3f:1)+.5001f);
         public float Armor => Mathf.Round((data.armor+(level-1)*data.armorGain)*
-            (1+Rate("土")+Bonus+(ward>0?armorRate:0)));
+            (1+Rate("土")+Bonus+(ward>0?armorRate:0))*(guardTime>0?1.3f:1));
         public float Recovery => (1+Rate("水")+Bonus)*(fury>0 && data.job!="Healer" && data.job!="Warlock"?1+haste:1);
         public Fighter(UnitData d,Transform t,int lv)
         {
-            data=d;body=t;level=lv;hp=Max;
+            data=d;body=t;level=lv;
+            levelScale=Mathf.Pow(1.35f,Mathf.Clamp(lv,1,Home.ShelterBoard.MaxLevel)-1);
+            hp=Max;
         }
         public void Bless(UnitData d)
         {
@@ -49,6 +67,7 @@ namespace Sanctuary.World
             if(!Alive)return 0;
             float amount=Mathf.Min(Max-hp,value);
             hp+=amount;
+            if(amount>0)Changed?.Invoke(this,Change.Healing,amount);
             return amount;
         }
         public float Hurt(float raw,float pierce=0)
@@ -58,6 +77,8 @@ namespace Sanctuary.World
             shield-=blocked;
             float lost=Mathf.Min(hp,hit-blocked);
             hp-=lost;
+            if(blocked>0)Changed?.Invoke(this,Change.Absorbed,blocked);
+            if(lost>0)Changed?.Invoke(this,Change.Damage,lost);
             return lost;
         }
 
@@ -69,6 +90,7 @@ namespace Sanctuary.World
         {
             var d=data;
             float raw=Attack*power;
+            if(rageTime>0 && Random.value<.3f)raw*=2;
             var fire=Element("火");
             var dark=Element("暗");
             Effect effect=null;
@@ -105,6 +127,8 @@ namespace Sanctuary.World
         public void Tick(float dt)
         {
             clock+=dt;
+            AttackHold=Mathf.Max(0,AttackHold-dt);
+            bootsTime-=dt;swordTime-=dt;guardTime-=dt;rageTime-=dt;cloakTime-=dt;
             cooldown-=dt*Recovery;
             if(blessing!=null && (blessTime-=dt)<=0)Bless(null);
             if((shieldTime-=dt)<=0)shield=0;
@@ -144,8 +168,10 @@ namespace Sanctuary.World
                     break;
                 case "金":
                     float actual=Mathf.Min(heal,t.Max-t.hp);
-                    t.shield=Mathf.Max(t.shield,actual*d.a+(heal-actual)*d.b);
+                    float previous=t.shield;
+                    t.shield=Mathf.Max(previous,actual*d.a+(heal-actual)*d.b);
                     t.shieldTime=d.effectTime;
+                    if(t.shield>previous)t.Changed?.Invoke(t,Change.ShieldGain,t.shield-previous);
                     break;
                 case "木":
                     t.regen=d.effectTime;t.regenAmount=heal*d.a;t.regenTick=1;

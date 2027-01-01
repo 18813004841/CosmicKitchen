@@ -14,6 +14,15 @@ namespace Sanctuary.World
         public IReadOnlyList<Vector3> Circles => circles;
         public int Level { get; private set; }
 
+        internal void ReserveEntrance()
+        {
+            for(int i=-1;i<=1;i++)
+            {
+                var p=ShelterGate.Rotation*Vector3.right*(i*.99f);
+                circles.Add(new Vector3(p.x,ShelterGate.Offset+p.z,1.64f));
+            }
+        }
+
         public void Build(int level)
         {
             Level=level;
@@ -121,7 +130,8 @@ namespace Sanctuary.World
                 for (int attempt=0; attempt<900 && sites.Count<limit; attempt++)
                 {
                     var p = new Vector3(Range(-x,x),0,Range(-z,z));
-                    if (p.sqrMagnitude<49 || sites.Exists(other => (other-p).sqrMagnitude<16)) continue;
+                    if (p.sqrMagnitude<49 || (p-Vector3.forward*ShelterGate.Offset).sqrMagnitude<16 ||
+                        sites.Exists(other => (other-p).sqrMagnitude<16)) continue;
                     sites.Add(p);
                 }
                 // Paint from far to near so transparent shadows and foliage layer correctly.

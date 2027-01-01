@@ -18,8 +18,10 @@ namespace Sanctuary.City
         float Range(float lo,float hi)=>Mathf.Lerp(lo,hi,(float)random.NextDouble());
         static Color32 Paint(int n)=>new Color32((byte)(n>>16),(byte)(n>>8),(byte)n,255);
         static Vector3 V(float x,float y,float z)=>new Vector3(x,y,z);
-        public BuildingModel(CityPlan.Lot lot,int damage)
+        readonly bool layoutOnly;
+        public BuildingModel(CityPlan.Lot lot,int damage,bool layoutOnly=false,bool garden=false)
         {
+            this.layoutOnly=layoutOnly;
             type=lot.type;variant=damage;half=lot.half;
             random=new System.Random(type*31+damage+53);
             accent=type<3?0x91AC91:type<6?0x899CAC:0xB58E64;
@@ -30,12 +32,16 @@ namespace Sanctuary.City
             {
                 Panel(V(-w,.16f,-d),V(w,.16f,-d),V(w,.16f,d),V(-w,.16f,d),Paint(0xDDD3C1),type==0?1:5);
                 OpenPlan();
+                if(layoutOnly)return;
                 Furnish();
-                Front();
+                Front(garden);
                 overhead=true;
                 if(type<11)Upper();else DistrictRoof();
             }
+            if(layoutOnly)return;
+            if(garden)GardenFront();
             mesh=new Mesh{name="Ruin "+type+"-"+variant,hideFlags=HideFlags.HideAndDontSave};
+            if(points.Count>65535)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(points);mesh.SetColors(colors);mesh.SetUVs(0,uv);mesh.SetTriangles(faces,0);
             mesh.UploadMeshData(true);
             points.Clear();uv.Clear();colors.Clear();faces.Clear();
@@ -43,6 +49,7 @@ namespace Sanctuary.City
         }
         void Panel(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 tint,int texture=0)
         {
+            if(layoutOnly)return;
             int n=points.Count; if(overhead)texture+=10;
             points.Add(a);points.Add(b);points.Add(c);points.Add(d);
             uv.Add(V(0,0,texture));uv.Add(V(1,0,texture));uv.Add(V(1,1,texture));uv.Add(V(0,1,texture));
@@ -51,6 +58,7 @@ namespace Sanctuary.City
         }
         void Box(Vector3 p,Vector3 size,int color,int texture=0,float roll=0)
         {
+            if(layoutOnly)return;
             var q=Quaternion.Euler(0,0,roll);
             var x=q*Vector3.right*size.x*.5f;var y=q*Vector3.up*size.y*.5f;var z=Vector3.forward*size.z*.5f;
             Color tint=Paint(color);
@@ -71,6 +79,7 @@ namespace Sanctuary.City
             if(doorTrim>0)collision.xMin+=doorTrim;
             if(doorTrim<0)collision.xMax+=doorTrim;
             walls.Add(collision);
+            if(layoutOnly)return;
             bool outside=Mathf.Abs(c.x)>half.x-.2f || Mathf.Abs(c.y)>half.y-.2f;
             float h=outside?2.55f:1.46f;
             int tex=type==0 || type==5?2:6;
@@ -140,6 +149,7 @@ namespace Sanctuary.City
             else
             {
                 DistrictInterior();
+                if(layoutOnly)return;
                 overhead=true;
                 DistrictRoof();
             }
@@ -176,6 +186,7 @@ namespace Sanctuary.City
                         Box(V(x+t*1.76f,1.45f,z+.48f),V(.13f,2.63f,.15f),0x47342B);
                 }
             }
+            if(layoutOnly)return;
             overhead=true;
             for(int s=-1;s<=1;s+=2)
             {
@@ -252,6 +263,7 @@ namespace Sanctuary.City
                 for(int j=-2;j<=2;j++)
                     Box(V(13.8f*s,2.4f,j*7),V(.52f,4.5f,.54f),0x6B4836);
             }
+            if(layoutOnly)return;
             overhead=true;
             for(int s=-1;s<=1;s+=2)
             {
@@ -361,7 +373,7 @@ namespace Sanctuary.City
             }
         }
 
-        void Front()
+        void Front(bool garden)
         {
             float x=CityPlan.Entry(type),z=-half.y;
             for(int i=-1;i<=1;i+=2)
@@ -383,6 +395,7 @@ namespace Sanctuary.City
             for(int j=-3;j<=3;j++)
             {
                 float depth=Range(.35f,.91f);
+                if(garden)continue;
                 Box(V(x+j*.28f,2.36f,z-depth/2),V(.27f,.11f,depth),type==4 && j%2==0?0xF1DDBB:accent);
             }
         }

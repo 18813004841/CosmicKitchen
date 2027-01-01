@@ -1,15 +1,14 @@
 using System.Collections.Generic;
 using Sanctuary.Home;
 using UnityEngine;
-using UnityEngine.Events;
 using UnityEngine.UI;
 using static Sanctuary.Home.HomeScene;
 
 namespace Sanctuary.World
 {
-    public sealed class ExpeditionUI : MonoBehaviour
+    public sealed partial class ExpeditionUI : MonoBehaviour
     {
-        readonly Color navy = ColorOf(0x102036), slate = ColorOf(0x25405B);
+        readonly Color navy = ColorOf(0x211D19), slate = ColorOf(0x836744);
         readonly List<RectTransform> threats = new List<RectTransform>();
         RectTransform safe, picker, radar, player;
         Button go;
@@ -23,7 +22,8 @@ namespace Sanctuary.World
         Texture2D texture;
         RawImage plan, fog;
         Texture2D fogTexture;
-        const int MapWidth=(int)City.CityPlan.Width, MapHeight=(int)City.CityPlan.Depth;
+        int MapWidth,MapHeight;
+        Vector2 worldSize,fogDensity;
         byte[] opacity;
         byte[] houseCover;
         readonly Dictionary<Vector2,List<int>> unexploredHouses=new Dictionary<Vector2,List<int>>();
@@ -62,214 +62,71 @@ namespace Sanctuary.World
             return t;
         }
 
-        Button Action(Transform parent, string value, Color bg, Color fg, float x, float y,
-            float w, float h, UnityAction click)
+        Sprite mapFrame;
+        Texture2D instruments;
+
+        RawImage Instrument(Transform parent,string name,Rect pixels,float size)
         {
-            var img = Box(parent,value,bg,x,y,w,h);
-            img.raycastTarget = true;
-            var button = img.gameObject.AddComponent<Button>();
-            button.targetGraphic = img;
-            button.onClick.AddListener(click);
-            button.navigation = new Navigation { mode = Navigation.Mode.None };
-            Label(img.transform,value,Mathf.Min(42,(int)(h*.41f)),fg,0,0,w);
-            return button;
+            var image=Node(parent,name,0,0,size,size).gameObject.AddComponent<RawImage>();
+            image.texture=instruments;
+            image.uvRect=new Rect(pixels.x/1024,1-pixels.yMax/1024,pixels.width/1024,pixels.height/1024);
+            image.raycastTarget=false;
+            return image;
+        }
+
+        void BuildStatus(RectTransform top)
+        {
+            instruments=Resources.Load<Texture2D>("Home/FieldHUD");
+            var level=Instrument(top,"Level",new Rect(0,0,720,280),360).rectTransform;
+            level.sizeDelta=new Vector2(360,140);
+            level.anchoredPosition=new Vector2(-336,40);
+            var icon=Box(level,"Shelter",White,-120,32,74,74);
+            icon.sprite=home.shelters[trip.Level-1];
+            icon.preserveAspect=true;
+            Caption(level,"外界",40,Cream,-28,32,98);
+            Caption(level,"Lv."+trip.Level,39,Gold,88,32,130);
+            score=Caption(level,"",31,Cream,0,-32,318);
+            score.resizeTextForBestFit=true;
+            score.resizeTextMinSize=18;
+            score.resizeTextMaxSize=31;
+
+            mapFrame=Sprite.Create(instruments,new Rect(0,120,600,600),Vector2.one*.5f,
+                200,0,SpriteMeshType.FullRect,new Vector4(78,78,78,78));
+            var map=Box(top,"Radar",White,8,-3,268,236);
+            map.sprite=mapFrame;
+            map.type=Image.Type.Sliced;
+            radar=map.rectTransform;
         }
 
         void LateUpdate()
         {
-            if(hint && hint.text.Length>0 && Time.unscaledTime>hideHint)hint.text="";
+            if(hideHint>0 && Time.unscaledTime>hideHint)ResetHint();
             var area = GameViewport.SafeArea;
             if (area.width <= 0 || area.height <= 0) return;
             safe.anchoredPosition = area.center - new Vector2(Screen.width,Screen.height)*.5f;
             float scale = Mathf.Min(area.width/1080, area.height/(trip.Exploring?1800:1920));
             safe.localScale = Vector3.one * scale;
             safe.sizeDelta = area.size / scale;
+            if(expanded && !Mathf.Approximately(chartSize.y,safe.rect.height-610))RefreshAtlas();
+            UpdateLootUI();
+            UpdateExit();
+            UpdateBuffs();
         }
 
-        public void Initialize(Expedition expedition, HomeScene source)
+        InterfaceSounds sounds;
+
+        public void Initialize(Expedition expedition, HomeScene source,Camera camera)
         {
+            sounds=new InterfaceSounds(camera);
             trip = expedition;
             home = source;
-            battleFont=Resources.Load<Font>("BattleUI");
+            battleFont=Supplies.Font;
             var canvas = Node(transform,"HUD",0,0,0,0).gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.gameObject.AddComponent<GraphicRaycaster>();
             safe = Node(canvas.transform,"Safe",0,0,1080,1800);
             LateUpdate();
-            picker = Node(safe,"Deployment",0,0,1080,1920);
-            var left=Slant(picker,ink,-229,848,622,120,0,50);
-            var shelter=Box(left.transform,"Shelter",Color.white,-180,0,122,110);
-            shelter.sprite=home.shelters[trip.Level-1];
-            shelter.preserveAspect=true;
-            Type(picker,"外界",49,paper,-276,850,150);
-            Type(picker,"Lv."+trip.Level,48,yellow,-146,848,160);
-            Slant(picker,yellow,300,848,480,120,50,0);
-            Type(picker,"敌人等级   "+trip.Level,34,ink,336,848,344);
-            for(int i=0;i<5;i++)
-            {
-                var image=Node(picker,"Portrait "+i,0,337,0,902).gameObject.AddComponent<RawImage>();
-                image.raycastTarget=false;
-                portraits[i]=image;
-                if(i>0) dividers[i]=Box(picker,"Divider",ink,0,337,5,902).rectTransform;
-                tags[i]=Box(picker,"Slot "+i,yellow,0,0,52,40).rectTransform;
-                Type(tags[i],(i+1).ToString("00"),26,ink,0,0,52);
-            }
-            Box(picker,"Panel",ink,0,-1200,1080,2170);
-            Box(picker,"Stripe",yellow,0,-118,1080,8);
-            Type(picker,"出战阵容",48,paper,-392,-190,258);
-            count=Type(picker,"",48,yellow,438,-190,190);
-            hint=Type(picker,"",25,yellow,38,-190,470);
-            var viewport=Box(picker,"Cards",Color.clear,0,-452,1080,402);
-            viewport.raycastTarget=true;
-            viewport.gameObject.AddComponent<RectMask2D>();
-            scroll=viewport.gameObject.AddComponent<ScrollRect>();
-            scroll.viewport=viewport.rectTransform;
-            scroll.vertical=false;
-            scroll.movementType=ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity=64;
-            content=Node(viewport.transform,"Content",0,0,1080,402);
-            content.anchorMin=content.anchorMax=content.pivot=new Vector2(0,.5f);
-            scroll.content=content;
-            atlas=Resources.Load<Texture2D>("Formation/Cards");
-            var track=Box(picker,"Track",ColorOf(0x424447),0,-673,984,6);
-            thumb=Box(track.transform,"Progress",yellow,0,0,144,6).rectTransform;
-            thumb.anchorMin=thumb.anchorMax=thumb.pivot=new Vector2(0,.5f);
-            scroll.onValueChanged.AddListener(v=>Progress(v.x));
-            var back=Action(picker,"返回仓库",ink,paper,-344,-844,300,136,trip.ReturnHome);
-            back.GetComponentInChildren<Text>().fontStyle=FontStyle.Bold;
-            Line(-461,-830,39,45,paper);
-            Line(-461,-857,39,-45,paper);
-            var enter=Slant(picker,yellow,172,-844,736,136,42,0);
-            enter.raycastTarget=true;
-            go=enter.gameObject.AddComponent<Button>();
-            go.targetGraphic=enter;
-            go.navigation=new Navigation{mode=Navigation.Mode.None};
-            go.onClick.AddListener(trip.Deploy);
-            Type(picker,"进入外界",48,ink,145,-844,330);
-            Line(365,-840,90,0,ink);
-            Line(372,-822,52,-45,ink);
-            Line(372,-858,52,45,ink);
-        }
-
-        static readonly Color ink=ColorOf(0x17191D),paper=ColorOf(0xFAF7EF),yellow=ColorOf(0xFFDA24);
-        readonly RectTransform[] dividers=new RectTransform[Expedition.Limit];
-        readonly RawImage[] portraits=new RawImage[Expedition.Limit];
-        readonly RectTransform[] tags=new RectTransform[5];
-        readonly List<Card> cards=new List<Card>();
-        readonly List<int> order=new List<int>();
-        RectTransform content,thumb;
-        ScrollRect scroll;
-        Texture2D atlas;
-        Text hint;
-        float hideHint;
-        sealed class Card
-        {
-            public Button button;
-            public SlantedImage art;
-            public Text title,role,number;
-        }
-
-        Text Type(Transform parent,string value,int size,Color color,float x,float y,float width)
-        {
-            var t=Label(parent,value,size,color,x,y,width);
-            t.fontStyle=FontStyle.Bold;
-            return t;
-        }
-
-        SlantedImage Slant(Transform parent,Color fill,float x,float y,float w,float h,float left,float right)
-        {
-            var img=Node(parent,"Slant",x,y,w,h).gameObject.AddComponent<SlantedImage>();
-            img.left=left;
-            img.right=right;
-            img.color=fill;
-            img.raycastTarget=false;
-            return img;
-        }
-
-        void Line(float x,float y,float length,float degrees,Color color)
-        {
-            Box(picker,"Arrow",color,x,y,length,7).transform.localRotation=Quaternion.Euler(0,0,degrees);
-        }
-
-        public void Slot(int slot,RenderTexture atlas,float x,float width,Rect uv)
-        {
-            bool visible=atlas!=null;
-            var portrait=portraits[slot];
-            portrait.gameObject.SetActive(visible);
-            portrait.texture=atlas;
-            portrait.uvRect=uv;
-            portrait.rectTransform.sizeDelta=new Vector2(width,902);
-            portrait.rectTransform.anchoredPosition=new Vector2(x,337);
-            if(slot>0)
-            {
-                dividers[slot].gameObject.SetActive(visible);
-                dividers[slot].anchoredPosition=new Vector2(x-width*.5f,337);
-            }
-            tags[slot].gameObject.SetActive(visible);
-            tags[slot].anchoredPosition=new Vector2(x,-94);
-        }
-
-        Card CreateCard(int index)
-        {
-            var hit=Box(content,"Hero "+index,Color.clear,0,0,198,400);
-            Box(hit.transform,"Caption hit",Color.clear,0,-145,198,110).raycastTarget=true;
-            hit.rectTransform.anchorMin=hit.rectTransform.anchorMax=new Vector2(0,.5f);
-            var b=hit.gameObject.AddComponent<Button>();
-            b.navigation=new Navigation{mode=Navigation.Mode.None};
-            b.onClick.AddListener(()=>trip.Toggle(index));
-            var art=Slant(hit.transform,Color.white,0,52,240,284,48,48);
-            art.texture=atlas;
-            art.raycastTarget=true;
-            var badge=Slant(hit.transform,yellow,-46,170,68,48,8,8);
-            return new Card { button=b,art=art,number=Type(badge.transform,"",31,ink,0,0,54),
-                title=Type(hit.transform,"",36,paper,0,-130,196),
-                role=Type(hit.transform,"",26,ColorOf(0xB9BCC0),0,-178,196) };
-        }
-
-        void Progress(float fraction)
-        {
-            thumb.anchoredPosition=new Vector2((984-thumb.sizeDelta.x)*Mathf.Clamp01(fraction),0);
-        }
-
-        public void Full()
-        {
-            hint.text="已满 请先取消一名";
-            hideHint=Time.unscaledTime+1.6f;
-        }
-
-        public void Refresh()
-        {
-            int n=trip.roster.Count, chosen=trip.Selection.Count;
-            count.text=chosen+" / 5";
-            hint.text="";
-            go.interactable=chosen>0;
-            order.Clear();
-            order.AddRange(trip.Selection);
-            for(int i=0;i<n;i++)if(!order.Contains(i))order.Add(i);
-            while(cards.Count<n)cards.Add(CreateCard(cards.Count));
-            for(int i=n;i<cards.Count;i++)cards[i].button.gameObject.SetActive(false);
-            float width=Mathf.Max(1080,n*198+52);
-            content.sizeDelta=new Vector2(width,402);
-            thumb.sizeDelta=new Vector2(984*1080/width,6);
-            scroll.StopMovement();
-            float offset=Mathf.Clamp(-content.anchoredPosition.x,0,width-1080);
-            content.anchoredPosition=Vector2.left*offset;
-            Progress(width>1080?offset/(width-1080):0);
-            for(int i=0;i<n;i++)
-            {
-                int index=order[i];
-                var u=trip.roster[index];
-                var card=cards[index];
-                card.button.gameObject.SetActive(true);
-                ((RectTransform)card.button.transform).anchoredPosition=new Vector2(132+198*i,0);
-                int tile=u.id-1001;
-                card.art.uvRect=new Rect((tile%6+.005f)/6,(5-tile/6+.005f)/6,.99f/6,.99f/6);
-                card.art.color=i<chosen?Color.white:new Color(.64f,.64f,.64f,1);
-                card.title.text=u.name;
-                card.role.text=u.element=="无"?u.role:u.element+" · "+u.role;
-                card.number.transform.parent.gameObject.SetActive(i<chosen);
-                card.number.text=(i+1).ToString();
-            }
+            BuildDeployment();
         }
 
         public void ShowMap()
@@ -284,23 +141,22 @@ namespace Sanctuary.World
             stick=surface.gameObject.AddComponent<WorldStick>();
             var top=Node(safe,"Status",0,-141,1080,260);
             top.anchorMin=top.anchorMax=new Vector2(.5f,1);
-            Box(top,"Level",navy,-345,48,320,98);
-            Label(top,"外界  Lv."+trip.Level,40,Gold,-345,48,310);
-            Action(top,"返回仓库",navy,White,trip.CityField?0:360,48,290,98,trip.ReturnHome);
-            Box(top,"Kills",navy,-345,-45,320,74);
-            score=Label(top,"",30,Green,-345,-45,310);
-            radar=Box(top,"Radar",new Color(.04f,.1f,.17f,.87f),0,0,254,228).rectTransform;
+            BuildStatus(top);
             if(trip.CityField)
             {
-                radar.anchoredPosition=new Vector2(378,-16);
-                radar.sizeDelta=new Vector2(278,278);
+                radar.anchoredPosition=new Vector2(370,-27);
+                radar.sizeDelta=new Vector2(294,294);
                 plan=Node(radar,"Streets",0,0,268,268).gameObject.AddComponent<RawImage>();
                 plan.texture=trip.CityField.Map;
+                worldSize=trip.CityField.Dimensions;
+                MapWidth=Mathf.CeilToInt(worldSize.x);
+                MapHeight=Mathf.CeilToInt(worldSize.y);
+                fogDensity=new Vector2(MapWidth/worldSize.x,MapHeight/worldSize.y);
                 fog=Node(plan.transform,"Unexplored",0,0,0,0).gameObject.AddComponent<RawImage>();
                 fog.rectTransform.anchorMin=Vector2.zero;
                 fog.rectTransform.anchorMax=Vector2.one;
                 fog.raycastTarget=false;
-                fog.color=Color.black;
+                fog.color=ColorOf(0x0C171C);
                 fogTexture=new Texture2D(MapWidth,MapHeight,TextureFormat.Alpha8,false)
                     {wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
                 fog.texture=fogTexture;
@@ -311,9 +167,8 @@ namespace Sanctuary.World
                 button.transition=Selectable.Transition.None;
                 button.navigation=new Navigation{mode=Navigation.Mode.None};
                 button.onClick.AddListener(ToggleCityMap);
-                player=Node(radar,"Squad",0,0,36,36);
-                for(int row=0;row<9;row++)
-                    Box(player,"Heading",ColorOf(0x32FFDA),0,16-row*4,4+row*3.6f,4.5f);
+                button.onClick.AddListener(sounds.Play);
+                player=Instrument(radar,"Squad",new Rect(746,20,132,124),37).rectTransform;
             }
             else
             {
@@ -330,22 +185,13 @@ namespace Sanctuary.World
                 }
             texture.Apply(false,true);
             circle=Sprite.Create(texture,new Rect(0,0,128,128),Vector2.one*.5f);
-            var pad=Box(safe,"Joystick",new Color(.03f,.1f,.19f,.62f),0,0,362,362);
+            var pad=Instrument(safe,"Joystick",new Rect(614,308,408,408),262);
             pad.gameObject.SetActive(false);
-            pad.sprite=circle;
-            var knob=Box(pad.transform,"Grip",Green,0,0,142,142);
-            knob.sprite=circle;
+            var knob=Instrument(pad.transform,"Grip",new Rect(690,702,260,260),88);
             stick.pad=pad.rectTransform;
             stick.knob=knob.rectTransform;
-        }
-
-        public void ToggleCityMap()
-        {
-            if(!plan || !trip.Exploring)return;
-            expanded=!expanded;
-            radar.anchoredPosition=expanded?new Vector2(0,-safe.rect.height*.5f+141):new Vector2(378,-16);
-            plan.rectTransform.sizeDelta=expanded?new Vector2(City.CityPlan.Width,City.CityPlan.Depth)*3.6f:Vector2.one*268;
-            radar.sizeDelta=plan.rectTransform.sizeDelta+Vector2.one*10;
+            CreateEntranceMarker();
+            CreatePack();
         }
 
         public void Score(int kills,int alive)
@@ -353,29 +199,23 @@ namespace Sanctuary.World
             if(previousKills==kills && previousAlive==alive)return;
             previousKills=kills;
             previousAlive=alive;
-            score.text="击败 "+kills+"   存活 "+alive;
-            if(alive>0)return;
-            stick.gameObject.SetActive(false);
-            var end=Box(safe,"Defeat",navy,0,0,800,440);
-            Label(end.transform,"全队阵亡",58,Gold,0,123);
-            Label(end.transform,"本次击败  "+kills,36,White,0,28);
-            Action(end.transform,"返回仓库",Green,navy,0,-105,480,120,trip.ReturnHome);
+            score.text="击败 <color=#FFD06B>"+kills+"</color>    存活 <color=#70ECC0>"+alive+"</color>";
         }
 
         public void SetThreats(int total)
         {
             while(threats.Count<total)
             {
-                threats.Add(Box(radar,"Enemy",ColorOf(0xFF7766),0,0,9,9).rectTransform);
+                threats.Add(Disc(radar,"Enemy",ColorOf(0xFF5140),0,0,10).rectTransform);
                 player.SetAsLastSibling();
             }
             for(int i=plan?total:0;i<threats.Count;i++)
                 if(threats[i].gameObject.activeSelf!=(i<total))threats[i].gameObject.SetActive(i<total);
         }
 
-        // One texel per world unit. Keep the clearest view seen during this expedition.
-        static Vector2Int MapCell(Vector2 p)=>new Vector2Int(
-            Mathf.FloorToInt(p.x+MapWidth*.5f),Mathf.FloorToInt(p.y+MapHeight*.5f));
+        // Round only the texture resolution, keeping world coordinates exact. Keep the clearest view seen during this expedition.
+        Vector2Int MapCell(Vector2 p)=>new Vector2Int(
+            Mathf.FloorToInt(p.x*fogDensity.x+MapWidth*.5f),Mathf.FloorToInt(p.y*fogDensity.y+MapHeight*.5f));
 
         void IndexHouses()
         {
@@ -392,7 +232,7 @@ namespace Sanctuary.World
                 for(int y=Mathf.Max(0,min.y);y<=Mathf.Min(MapHeight-1,max.y);y++)
                 for(int x=Mathf.Max(0,min.x);x<=Mathf.Min(MapWidth-1,max.x);x++)
                 {
-                    var delta=new Vector2(x+.5f-MapWidth*.5f,y+.5f-MapHeight*.5f)-lot.center;
+                    var delta=new Vector2((x+.5f-MapWidth*.5f)/fogDensity.x,(y+.5f-MapHeight*.5f)/fogDensity.y)-lot.center;
                     if(Mathf.Abs(Vector2.Dot(delta,lot.right))>half.x ||
                        Mathf.Abs(Vector2.Dot(delta,lot.Back))>half.y)continue;
                     int i=y*MapWidth+x;
@@ -403,8 +243,20 @@ namespace Sanctuary.World
             }
         }
 
+        bool revealed;
+        internal bool RevealCity()
+        {
+            if(!plan || revealed)return false;
+            revealed=true;
+            System.Array.Clear(opacity,0,opacity.Length);
+            fogTexture.LoadRawTextureData(opacity);
+            fogTexture.Apply(false);
+            return true;
+        }
+
         void Reveal(Vector2 point)
         {
+            if(revealed)return;
             const int radius=20, fade=5;
             // Crossing the threshold can happen without changing the map texel.
             bool changed=false;
@@ -429,7 +281,7 @@ namespace Sanctuary.World
                 {
                     int i=y*MapWidth+x;
                     if(houseCover[i]!=0 || opacity[i]==0)continue;
-                    float distance=(new Vector2(x,y)-center).magnitude;
+                    float distance=new Vector2((x-center.x)/fogDensity.x,(y-center.y)/fogDensity.y).magnitude;
                     if(distance>=radius)continue;
                     byte alpha=(byte)Mathf.RoundToInt(Mathf.SmoothStep(0,255,(distance-radius+fade)/fade));
                     if(alpha>=opacity[i])continue;
@@ -450,10 +302,11 @@ namespace Sanctuary.World
             var size=plan.rectTransform.sizeDelta;
             if(index<0)
             {
-                const float w=City.CityPlan.Width,h=City.CityPlan.Depth;
-                units=expanded?size.x/w:size.x/156;
-                var edge=(new Vector2(w,h)-size/units)*.5f;
-                origin=expanded?Vector2.zero:new Vector2(Mathf.Clamp(point.x,-edge.x,edge.x),Mathf.Clamp(point.y,-edge.y,edge.y));
+                float w=worldSize.x,h=worldSize.y;
+                // The 20-unit reveal radius should fill most of the compact radar.
+                if(!expanded)units=size.x/Mathf.Min(48,Mathf.Min(w,h));
+                var edge=Vector2.Max(Vector2.zero,(new Vector2(w,h)-size/units)*.5f);
+                origin=Vector2.Max(-edge,Vector2.Min(edge,expanded?origin:point));
                 var uv=new Vector2(size.x/w,size.y/h)/units;
                 plan.uvRect=new Rect(new Vector2(.5f+origin.x/w,.5f+origin.y/h)-uv*.5f,uv);
                 fog.uvRect=plan.uvRect;
@@ -470,11 +323,19 @@ namespace Sanctuary.World
                 if(dot.gameObject.activeSelf!=seen)dot.gameObject.SetActive(seen);
                 if(!seen)return;
             }
-            dot.anchoredPosition=new Vector2(Mathf.Clamp(at.x,5-size.x/2,size.x/2-5),Mathf.Clamp(at.y,5-size.y/2,size.y/2-5));
+            float inset=expanded?(index<0?28:8):5;
+            var limit=size*.5f-Vector2.one*inset;
+            dot.anchoredPosition=Vector2.Max(-limit,Vector2.Min(limit,at));
+            if(index<0 && expanded)player.gameObject.SetActive(Mathf.Abs(at.x)<=size.x/2 && Mathf.Abs(at.y)<=size.y/2);
+            if(index<0)TrackChests(size);
         }
 
         void OnDestroy()
         {
+            if(mistMaterial){if(Application.isPlaying)Destroy(mistMaterial);else DestroyImmediate(mistMaterial);}
+            if(symbolMaterial){if(Application.isPlaying)Destroy(symbolMaterial);else DestroyImmediate(symbolMaterial);}
+            if(expanded)Time.timeScale=mapTimeScale;
+            if(mapFrame){if(Application.isPlaying)Destroy(mapFrame);else DestroyImmediate(mapFrame);}
             if(fogTexture)
             {
                 if(Application.isPlaying)Destroy(fogTexture);else DestroyImmediate(fogTexture);

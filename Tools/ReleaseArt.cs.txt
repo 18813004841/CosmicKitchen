@@ -1,0 +1,40 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+public static class ReleaseArt
+{
+    static readonly Dictionary<string, System.WeakReference<Texture2D>> Cache =
+        new Dictionary<string, System.WeakReference<Texture2D>>();
+
+    public static Texture2D Load(string path)
+    {
+        if (Cache.TryGetValue(path, out var weak) && weak.TryGetTarget(out var cached) && cached)
+            return cached;
+        switch (path)
+        {
+            // CASES
+            default: return Resources.Load<Texture2D>(path);
+        }
+    }
+
+    static Texture2D Decode(string path, int mip, int filter, int u, int v, int aniso)
+    {
+        var data = Resources.Load<TextAsset>(path);
+        if (!data) throw new System.InvalidOperationException("Missing art: " + path);
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, mip != 0);
+        try
+        {
+            if (!texture.LoadImage(data.bytes, true))
+                throw new System.InvalidOperationException("Invalid art: " + path);
+            texture.name = path.Substring(path.LastIndexOf('/') + 1);
+            texture.filterMode = (FilterMode)filter;
+            texture.wrapModeU = (TextureWrapMode)u;
+            texture.wrapModeV = (TextureWrapMode)v;
+            texture.anisoLevel = aniso;
+            Cache[path] = new System.WeakReference<Texture2D>(texture);
+            return texture;
+        }
+        finally { Resources.UnloadAsset(data); }
+    }
+}
+

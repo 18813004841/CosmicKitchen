@@ -1,0 +1,709 @@
+using System;
+using System.Linq;
+using Sanctuary.City;
+using Sanctuary.World;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
+using Object=UnityEngine.Object;
+
+namespace Sanctuary.Home.Editor
+{
+    public static class LootTests
+    {
+        static void Check(bool ok,string reason)
+        {
+            if(!ok)throw new Exception(reason);
+        }
+
+        public static void Run()
+        {
+            Rules();
+            var rolls=Enumerable.Range(0,100).Select(i=>Expedition.EnemyLevel(5,i)).ToArray();
+            Check(rolls.Count(l=>l==4)==40 && rolls.Count(l=>l==5)==50 && rolls.Count(l=>l==6)==10,
+                "Enemy level weights");
+            Check(Expedition.EnemyLevel(1,0)==1 && Expedition.EnemyLevel(15,99)==15,"Enemy level caps");
+            const string key="Shelter.Formation.v1";
+            bool had=PlayerPrefs.HasKey(key);
+            bool all=Expedition.EditorAllHeroes;
+            string previous=PlayerPrefs.GetString(key);
+            try
+            {
+                Expedition.EditorAllHeroes=false;
+                EditorSceneManager.OpenScene(HomeBuilder.Scene);
+                var home=Object.FindObjectOfType<HomeScene>();
+                home.demo=true;
+                home.Initialize();
+                CheckInventory(home);
+                SpecialMaterials(home);
+                home.cityBattles=true;
+                var rules=home.lootRules;
+                rules.roomChance=-.08f; // Offset the level-five bonus for a guaranteed-only run.
+                rules.monsterChance=rules.zombieChance=1;
+                home.Loot.coreCount=10;
+                long before=home.Loot.energy;
+                home.Loot.supplies[Supplies.Key]=2;
+                home.Loot.supplies[Supplies.Map]=2;
+                Expedition.Open(home,5);
+                var trip=Object.FindObjectOfType<Expedition>();
+                trip.SelectTool(Supplies.Key);
+                trip.SelectTool(Supplies.Map);
+                Check(trip.Tool==Supplies.Map,"Last exploration selection wins");
+                trip.Deploy();
+                trip.SelectTool(Supplies.Key);
+                Check(trip.Tool==Supplies.Map,"Tool locked after deployment");
+                var city=trip.CityField;
+                var squad=trip.transform.Find("Squad");
+                var status=trip.transform.Find("HUD/Safe/Status");
+                var map=status.Find("Radar/Streets").GetComponent<Button>();
+                var frame=status.Find("Radar").GetComponent<Image>();
+                var small=frame.rectTransform.sizeDelta;
+                var bag=trip.transform.Find("HUD/Safe/Field pack").gameObject;
+                Check(frame.sprite && frame.type==Image.Type.Sliced &&
+                    status.Find("Level").GetComponent<RawImage>().texture.name=="FieldHUD" &&
+                    !status.Find("撤离") && status.parent.Find("撤离").GetComponent<RawImage>().texture.name=="WorkbenchControls",
+                    "Workshop battle controls");
+                Check(trip.Entrance==city.StartPoint && squad.position==trip.Entrance &&
+                    city.Lots.All(l=>l.type!=CityPlan.Car ||
+                        (l.center-new Vector2(trip.Entrance.x,trip.Entrance.z)).magnitude>=Expedition.ExitRadius+l.half.magnitude) &&
+                    trip.transform.Find("Shelter entrance/Shelter 5").GetComponent<SpriteRenderer>().sprite==home.shelters[4] &&
+                    !city.Free(trip.ExitCenter) &&
+                    Vector3.Distance(trip.transform.Find("Shelter entrance/Return zone").position,trip.ExitCenter)<.05f &&
+                    status.Find("Radar/Shelter marker/Home").GetComponent<Image>().sprite==home.shelters[4],
+                    "Return through the selected shelter");
+                float mapScale=Time.timeScale;
+                map.onClick.Invoke();
+                Check(!bag.activeSelf && frame.rectTransform.sizeDelta!=small,"Full map hides field pack");
+                var atlas=status.parent.Find("City atlas");
+                var streets=map.GetComponent<RawImage>();
+                var mist=map.transform.Find("Unexplored").GetComponent<RawImage>();
+                Check(Time.timeScale==0 && atlas && streets.uvRect==mist.uvRect &&
+                    Mathf.Approximately(streets.uvRect.width,1),"Paused full city overview");
+                trip.Step(Vector2.right,1);
+                Check(squad.position==trip.Entrance,"Map prevents movement");
+                atlas.Find("Legend/放大").GetComponent<Button>().onClick.Invoke();
+                Check(streets.uvRect==mist.uvRect && (streets.uvRect.width<1 || streets.uvRect.height<1),"Zoom keeps fog aligned");
+                var gesture=new PointerEventData(EventSystem.current){position=Vector2.one*200,delta=Vector2.one*5000,eligibleForClick=true};
+                map.GetComponent<CityMapInput>().OnDrag(gesture);
+                Check(!gesture.eligibleForClick && streets.uvRect==mist.uvRect && streets.uvRect.xMin>=-.001f &&
+                    streets.uvRect.yMin>=-.001f,"Drag clamps at city edge without closing map");
+                atlas.Find("Legend/定位").GetComponent<Button>().onClick.Invoke();
+                Check(frame.transform.Find("Squad").gameObject.activeInHierarchy,"Recenter brings squad into view");
+                atlas.Find("Legend/全图").GetComponent<Button>().onClick.Invoke();
+                atlas.Find("Survey/关闭").GetComponent<Button>().onClick.Invoke();
+                Check(bag.activeSelf && frame.rectTransform.sizeDelta==small && frame.transform.parent==status &&
+                    Time.timeScale==mapScale,"Restore minimap and field pack");
+                Use(trip,Supplies.Key);
+                Check(home.Loot.supplies[Supplies.Key]==2,"Cannot use an unequipped tool");
+                Use(trip,Supplies.Map);
+                Check(trip.Tool==-1 && home.Loot.supplies[Supplies.Map]==1,"Map uses exactly one tool");
+                Use(trip,Supplies.Map);
+                Check(home.Loot.supplies[Supplies.Map]==1,"Tool stack inaccessible after use");
+                trip.ReturnHome();
+                CheckPack(home,trip,squad);
+                Check(trip.Extracting && trip.ExitProgress==0,"Backpack pauses extraction");
+                trip.ReturnHome();
+                Check(!trip.Extracting,"Cancel without leaving");
+                // The pickup test teleports a starter into a random level-five room.
+                // Keep combat from ending the trip during the extraction assertions.
+                foreach(var member in trip.Combat.party)member.cloakTime=30;
+                var enemy=trip.Combat.enemies.FirstOrDefault();
+                if(enemy==null)
+                {
+                    var first=city.Encounters[0];
+                    squad.position=first.position;
+                    city.Track(squad.position);
+                    trip.Step(Vector2.zero,0);
+                    enemy=trip.Combat.enemies.First();
+                }
+                Check(trip.Combat.enemies.All(e=>e.level>=4 && e.level<=6),"City enemy levels");
+                var labels=trip.Art.GetComponentsInChildren<TextMesh>().Where(t=>t.name=="LevelText").Select(t=>t.text);
+                Check(labels.OrderBy(x=>x).SequenceEqual(trip.Combat.party.Concat(trip.Combat.enemies)
+                    .Select(f=>f.level.ToString()).OrderBy(x=>x)),"Active level badges");
+                var expectedEnergy=before+LootBag.EnergyPerCore*enemy.level;
+                int fire=Supplies.CoreStart+Supplies.Elements.IndexOf('火');
+                int previousFire=home.Loot.supplies[fire];
+                string original=enemy.data.element;
+                enemy.data.element="火";
+                enemy.body.position=squad.position;
+                enemy.hp=0;
+                trip.Combat.Step(0);
+                enemy.data.element=original;
+                Check(trip.transform.Find("火核心").GetComponent<SpriteRenderer>().sprite,"Matching elemental core on ground");
+                Check(trip.transform.Find("火核心/Facet glint") && !trip.transform.Find("MonsterCore/Facet glint"),
+                    "Only elemental loot receives facet highlights");
+                var pile=trip.GetComponentsInChildren<SpriteRenderer>().Where(x=>x.name=="MonsterCore").ToArray();
+                Check(pile.Length==enemy.level &&
+                    pile.All(x=>Mathf.Approximately(x.sprite.bounds.size.y*x.transform.localScale.y,.185f)),
+                    "One quarter-size core per enemy level");
+                var launch=pile[0].transform.position;
+                trip.Step(Vector2.zero,.15f);
+                Check(pile.All(x=>x.transform.position.y>launch.y) &&
+                    pile.Any(x=>Vector3.ProjectOnPlane(x.transform.position-launch,Vector3.up).magnitude>.1f) &&
+                    !trip.transform.Find("HUD/Safe/Crystals"),"Scatter before attraction");
+                for(int tick=0;tick<16;tick++)trip.Step(Vector2.zero,.05f);
+                Check(pile.All(x=>!x.gameObject.activeSelf) && !trip.transform.Find("火核心"),"Collect both nearby cores");
+                var chest=trip.transform.Find("EmberChestClosed");
+                Check(chest && city.Free(chest.position),"Guaranteed chest at zero room chance");
+                var art=chest.GetComponent<SpriteRenderer>();
+                Check(art.sprite && art.sprite.name=="EmberChestClosed","Closed chest artwork");
+                var at=chest.position;
+                at.y=.2f;
+                squad.position=at;
+                city.Track(at);
+                trip.Step(Vector2.zero,.1f);
+                Check(art.enabled && art.bounds.size.sqrMagnitude>0,"Visible chest inside room");
+                map.onClick.Invoke();
+                Check(atlas.Find("Survey").GetComponentsInChildren<Text>().Any(t=>t.text=="已开宝箱  0/1") &&
+                    map.GetComponentsInChildren<RawImage>().Any(i=>i.name=="Supply" && i.texture.name=="SurveyPanel") &&
+                    frame.transform.Find("Bearing halo").gameObject.activeSelf &&
+                    mist.material.shader.name=="Sanctuary/SurveyMist","Map presents discovered chest and heading");
+                map.onClick.Invoke();
+                Check(!frame.transform.Find("Bearing halo").gameObject.activeSelf &&
+                    mist.material.shader.name!="Sanctuary/SurveyMist","Compact radar restores standard fog");
+                var ring=trip.GetComponentsInChildren<Image>().Single(x=>x.name=="Progress" && x.type==Image.Type.Filled);
+                Check(ring.fillAmount>0 && ring.fillAmount<1,"Hack progress");
+                squad.position=city.StartPoint;
+                city.Track(squad.position);
+                trip.Step(Vector2.zero,0);
+                Check(!art.enabled && !ring.gameObject.activeInHierarchy,"Hide chest and cancel when outside");
+                squad.position=at;
+                city.Track(at);
+                trip.Step(Vector2.zero,0);
+                Check(ring.fillAmount==0,"Restart on re-entry");
+                Check(!home.Loot.openedFirstChest,"Interrupted hack preserves first chest");
+                int priorCards=home.Loot.shelters.Count;
+                rules.hackSeconds=.1f;
+                trip.Step(Vector2.zero,.15f);
+                Check(chest.GetComponent<SpriteRenderer>().sprite.name=="EmberChestOpen","Open chest");
+                Check(trip.transform.Find("HUD/Safe/Mini drop/Shelter mini") && home.Loot.openedFirstChest &&
+                    home.Loot.shelters.Count==priorCards,"First card pending extraction");
+                var marker=trip.GetComponentsInChildren<Image>(true).Single(i=>i.name=="Chest" && i.sprite.name=="EmberChestOpen");
+                Check(!marker.transform.parent.GetComponent<Image>().enabled,"Extinguish marker");
+                trip.Step(Vector2.zero,.2f);
+                Check(!ring.gameObject.activeInHierarchy,"Do not hack twice");
+                const string complete="HUD/Safe/Exploration complete";
+                Check(!trip.transform.Find(complete),"Opened chest alone does not complete the city");
+                foreach(var lot in city.Lots)
+                {
+                    if(lot.type<0 || lot.type>=CityPlan.BuildingCount)continue;
+                    foreach(var room in LootRules.Rooms(lot))
+                    {
+                        var spot=lot.At(room.center.x,room.center.y);
+                        squad.position=new Vector3(spot.x,.2f,spot.y);
+                        city.Track(squad.position);
+                        trip.Step(Vector2.zero,0);
+                    }
+                }
+                Check(trip.transform.Find(complete) && !trip.Extracting,"Last empty room offers voluntary return");
+                map.onClick.Invoke();
+                Check(atlas.Find("Survey").GetComponentsInChildren<RectTransform>()
+                    .Count(t=>t.name=="Fill" && Mathf.Approximately(t.sizeDelta.x,334))==2,"Both map progress bars full");
+                map.onClick.Invoke();
+                rules.roomChance=0;
+                var back=status.parent.Find("撤离").GetComponent<Button>();
+                squad.position=trip.ExitCenter-Vector3.forward*(Expedition.ExitRadius+.1f);
+                trip.Step(Vector2.zero,0);
+                back.onClick.Invoke();
+                Check(!back.gameObject.activeSelf && !trip.Extracting &&
+                    trip.transform.Find("HUD/Safe/Entrance direction").gameObject.activeSelf,"No remote extraction");
+                squad.position=trip.Entrance;
+                city.Track(squad.position);
+                trip.Step(Vector2.zero,0);
+                Check(back.gameObject.activeSelf && !trip.Extracting,"No automatic departure");
+                back.onClick.Invoke();
+                trip.Step(Vector2.zero,1);
+                Check(trip.ExitProgress>0 && home.Loot.energy==before,"Keep loot in field until completion");
+                Check(back.transform.Find("Countdown").gameObject.activeSelf &&
+                    trip.transform.Find("Shelter entrance/Portal").GetComponent<Renderer>()
+                        .sharedMaterial.GetFloat("_Charge")==trip.ExitProgress,"Door and countdown synchronized");
+                squad.position+=Vector3.right*6;
+                trip.Step(Vector2.zero,2);
+                Check(!trip.Extracting && trip.ExitProgress==0,"Leaving cancels before settlement");
+                squad.position=trip.Entrance;
+                trip.Step(Vector2.zero,0);
+                back.onClick.Invoke();
+                trip.Step(Vector2.zero,2.5f);
+                Check(trip.Exploring && trip.Extracting,"Re-entry requires full countdown");
+                trip.Step(Vector2.zero,.5f);
+                Check(home.Loot.coreCount==10 && home.Loot.energy==expectedEnergy,"Convert only the defeated enemy's cores");
+                Check(home.Loot.shelters.Count==priorCards+1 && home.Loot.shelters.Last()==1,"First chest returns level one shelter");
+                Check(home.Loot.supplies[fire]==previousFire+1,"Keep fire core as material after settlement");
+                var harvest=home.hud.transform.Find("Harvest");
+                Check(harvest && harvest.Find("Crystals/Crystal"),"Present expedition haul");
+                harvest.Find("Done").GetComponent<Button>().onClick.Invoke();
+                harvest.Find("Done").GetComponent<Button>().onClick.Invoke();
+                Check(home.Loot.energy==expectedEnergy && home.hud.transform.Find("Resources/Energy/Value")
+                    .GetComponent<Text>().text==expectedEnergy.ToString("N0"),"Skip credits exactly once");
+                CheckHarvest(home);
+                for(int id=1101;id<=1105;id++)home.Loot.heroes.Add(id);
+                home.Loot.heroes.Add(1101);
+                home.Loot.Prepare(BattleData.Load(),home.extraHeroIds);
+                var strongest=home.Loot.cards.Last();
+                strongest.level=4;
+                home.previewAllHeroes=true;
+                home.previewLevel=9;
+                Expedition.Open(home,1);
+                trip=Object.FindObjectOfType<Expedition>();
+                Check(trip.roster.All(u=>home.Loot.Strongest(u.id)?.key==u.cardKey),"Every fighter needs an owned card");
+                foreach(int index in trip.Selection.ToArray())trip.Toggle(index);
+                for(int id=1101;id<=1105;id++)
+                {
+                    int index=trip.roster.FindIndex(u=>u.id==id);
+                    Check(index>=0 && trip.roster.Count(u=>u.id==id)==1 &&
+                        trip.HeroLevel(index)==(id==1101?4:1),"Only highest copy selectable");
+                    trip.Toggle(index);
+                }
+                home.Loot.supplies[Supplies.Scanner]=1;
+                trip.SelectTool(Supplies.Scanner);
+                trip.Deploy();
+                var firstChest=trip.transform.Find("EmberChestClosed");
+                Check(firstChest && trip.CityField.Free(firstChest.position),"Level 1 chest guarantee");
+                var scout=trip.transform.Find("Squad");
+                scout.position=firstChest.position;
+                Use(trip,Supplies.Scanner);
+                Check(trip.Tool==-1 && home.Loot.supplies[Supplies.Scanner]==0 &&
+                    trip.GetComponentsInChildren<Image>(true).Any(i=>i.name=="Chest marker"),
+                    "Scanner marks an unopened chest before room entry");
+                scout.position=trip.Entrance;
+                Check(trip.Combat.party.Count==5 && trip.Combat.party.All(f=>f.data.element=="无"),
+                    "Five neutral recruits can deploy");
+                trip.Combat.party.Single(f=>f.data.id==1101).hp=0;
+                trip.Combat.Step(0);
+                Check(!home.Loot.cards.Contains(strongest) && home.Loot.Strongest(1101).level==1,
+                    "Death destroys only deployed copy before return");
+                trip.ReturnHome();
+                trip.Step(Vector2.zero,Expedition.ExitSeconds);
+                var receipt=home.hud.transform.Find("Harvest").GetComponent<HarvestView>();
+                var lost=receipt.transform.Find("Fallen/Lost 1101").GetComponent<ShatteredCard>();
+                Check(lost.texture && receipt.transform.Find("Fallen/Lv.4"),"Fallen card retains deployed level");
+                receipt.Advance(.58f);
+                Canvas.ForceUpdateCanvases();
+                Check(lost.canvasRenderer.GetMesh().vertexCount>4,"Card breaks into shards");
+                receipt.Advance(.6f);
+                Check(!receipt.transform.Find("Fallen") && home.hud.transform.Find("Harvest/本次探索暂无收获"),"Empty expedition");
+                home.hud.transform.Find("Harvest/Done").GetComponent<Button>().onClick.Invoke();
+                Expedition.Open(home,1);
+                Object.FindObjectOfType<Expedition>().ReturnHome();
+                Check(!home.hud.transform.Find("Harvest"),"No harvest for formation cancellation");
+                home.cityBattles=false;
+                Expedition.Open(home,1);
+                trip=Object.FindObjectOfType<Expedition>();
+                foreach(int index in trip.Selection.ToArray())trip.Toggle(index);
+                trip.Toggle(trip.roster.FindIndex(u=>u.id==1001));
+                home.Loot.supplies[Supplies.Key]=1;
+                trip.SelectTool(Supplies.Key);
+                trip.Deploy();
+                squad=trip.transform.Find("Squad");
+                Use(trip,Supplies.Key);
+                Check(trip.Tool==Supplies.Key && home.Loot.supplies[Supplies.Key]==1,"Key preserved away from chest");
+                var chestArt=trip.transform.Find("EmberChestClosed").GetComponent<SpriteRenderer>();
+                chestArt.transform.position=squad.position+Vector3.right;
+                trip.Step(Vector2.zero,0);
+                Check(!trip.transform.Find(complete),"Locked outdoor chest blocks completion");
+                Use(trip,Supplies.Key);
+                Check(trip.transform.Find(complete),"Key unlock completes exploration");
+                Check(chestArt.sprite.name=="EmberChestOpen" && home.Loot.supplies[Supplies.Key]==0,"Instant key unlock");
+                enemy=trip.Combat.enemies.First();
+                enemy.body.position=squad.position+Vector3.right*2;
+                for(int i=Supplies.Frost;i<=Supplies.Pulse;i++)home.Loot.supplies[i]=1;
+                Use(trip,Supplies.Pulse);
+                Check(enemy.stun==2,"EMP stun");
+                Use(trip,Supplies.Frost);
+                Check(enemy.stun==3,"Frost control");
+                float hp=enemy.hp;
+                Use(trip,Supplies.Fire);
+                trip.Step(Vector2.zero,0);
+                Check(enemy.hp<hp,"Fire burns in range");
+                enemy.body.position=squad.position+Vector3.right*4;
+                enemy.hp=0;
+                trip.Step(Vector2.zero,0);
+                var crystal=trip.transform.Find("MonsterCore");
+                trip.Step(Vector2.zero,.6f);
+                var landed=crystal.position;
+                trip.Step(Vector2.zero,.1f);
+                Check(crystal.position==landed && !trip.transform.Find("HUD/Safe/Crystals"),"Wait for nearby hero");
+                squad.position=new Vector3(landed.x-1,squad.position.y,landed.z);
+                trip.Step(Vector2.zero,.12f);
+                Check(crystal.position.x<landed.x && crystal.gameObject.activeSelf,"Fly towards hero");
+                squad.position+=Vector3.forward*.3f;
+                trip.Step(Vector2.zero,.15f);
+                Check(trip.transform.Find("HUD/Safe/Crystals") && !crystal.gameObject.activeSelf,"Pickup before defeat");
+                squad.position=trip.Entrance;
+                long bank=home.Loot.energy;
+                trip.ReturnHome();
+                trip.Step(Vector2.zero,2.5f);
+                Check(trip.Extracting,"Meadow entrance countdown");
+                trip.Combat.party.Single().hp=0;
+                trip.Step(Vector2.zero,.5f);
+                var defeat=home.hud.transform.Find("Harvest");
+                Check(!trip && home.gameObject.activeSelf && home.sceneCamera.gameObject.activeSelf &&
+                    defeat && defeat.Find("全队阵亡") && !defeat.Find("Crystals") && home.Loot.energy==bank,
+                    "Defeat forfeits picked core");
+                var broken=defeat.Find("Fallen/Lost 1001").GetComponent<ShatteredCard>();
+                defeat.GetComponent<HarvestView>().Advance(.58f);
+                Canvas.ForceUpdateCanvases();
+                Check(broken.canvasRenderer.GetMesh().vertexCount>4,"Defeat fractures the last card");
+                defeat.GetComponent<HarvestView>().Advance(1);
+                Check(defeat.Find("本次探索暂无收获") && !defeat.Find("Cards"),"Defeat has no rewards");
+                defeat.Find("Done").GetComponent<Button>().onClick.Invoke();
+            }
+            finally
+            {
+                Expedition.EditorAllHeroes=all;
+                if(had)PlayerPrefs.SetString(key,previous);else PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
+            }
+            Debug.Log("Expedition loot checks passed");
+        }
+
+        static void CheckPack(HomeScene home,Expedition trip,Transform squad)
+        {
+            var inventory=home.Loot.supplies;
+            for(int i=0;i<inventory.Length;i++)inventory[i]=1;
+            var pack=trip.transform.Find("HUD/Safe/Field pack").GetComponent<WorldPack>();
+            var wheel=pack.transform.Find("Wheel");
+            var hero=trip.Combat.party[0];
+            var point=squad.position;
+            float scale=Time.timeScale;
+            var e=new PointerEventData(EventSystem.current);
+            try
+            {
+                pack.OnPointerDown(e);
+                trip.Step(Vector2.right,1);
+                Check(wheel.gameObject.activeSelf && Time.timeScale==0 && squad.position==point &&
+                    wheel.Find("Item 5") && !wheel.Find("Item 6"),"Pause and exclude materials");
+                e.position=wheel.Find("Item 0").position;
+                pack.OnDrag(e);
+                e.position=pack.transform.position;
+                pack.OnPointerUp(e);
+                Check(inventory[0]==1 && Time.timeScale==scale,"Cancel restores time");
+                hero.hp=hero.Max*.5f;
+                pack.OnPointerDown(e);
+                e.position=wheel.Find("Item 2").position;
+                pack.OnDrag(e);
+                e.position=wheel.Find("Item 5").position;
+                pack.OnPointerUp(e);
+                Check(inventory[2]==1 && inventory[5]==0 && hero.guardTime==10,"Release on outer ring only");
+                pack.OnPointerDown(e);
+                e.position=wheel.Find("Item 2").position;
+                pack.OnPointerUp(e);
+                Check(inventory[2]==0 && Mathf.Approximately(hero.Ratio,.8f),"Consume one large potion");
+                hero.guardTime=0;
+                hero.hp=hero.Max;
+            }
+            finally
+            {
+                Time.timeScale=scale;
+                Array.Clear(inventory,0,inventory.Length);
+            }
+        }
+
+        static void Use(Expedition trip,int item)
+        {
+            var pack=trip.transform.Find("HUD/Safe/Field pack").GetComponent<WorldPack>();
+            var e=new PointerEventData(EventSystem.current);
+            pack.OnPointerDown(e);
+            var slot=pack.transform.Find("Wheel/Item "+item);
+            e.position=slot.gameObject.activeSelf?slot.position:pack.transform.position;
+            pack.OnPointerUp(e);
+        }
+
+        static void SpecialMaterials(HomeScene home)
+        {
+            var bag=home.Loot;
+            void Click(string path)=>home.hud.transform.Find(path).GetComponent<Button>().onClick.Invoke();
+            bag.supplies[Supplies.CoreStart+1]=99;
+            for(int rank=1;rank<=15;rank++)
+            {
+                for(int i=Supplies.Blueprint;i<Supplies.Wild;i++)bag.supplies[i]=rank;
+                bag.supplies[Supplies.CoreStart]=rank-1;
+                Click("Special shelters/光");
+                Click("Confirmation/Rim/Dialog/Confirm");
+                Check(bag.shelterRanks[0]==rank-1 && bag.supplies.Skip(Supplies.Blueprint).Take(5).All(q=>q==rank)
+                    && bag.supplies[Supplies.CoreStart]==rank-1,"Reject insufficient matching cores without spending materials");
+                bag.supplies[Supplies.CoreStart]=rank;
+                Click("Special shelters/光");
+                Click("Confirmation/Rim/Dialog/Confirm");
+                Check(bag.shelterRanks[0]==rank && bag.supplies.Skip(Supplies.Blueprint).Take(5).All(q=>q==0),
+                    "Special shelter rank and costs");
+                Check(bag.supplies[Supplies.CoreStart]==0 && bag.supplies[Supplies.CoreStart+1]==99,"Only matching cores spent");
+            }
+            Click("Special shelters/光");
+            Click("Confirmation/Rim/Dialog/Confirm");
+            Check(bag.shelterRanks[0]==15,"Cap special shelter at 15");
+        }
+
+        static void CheckInventory(HomeScene home)
+        {
+            var bag=home.Loot;
+            var data=BattleData.Load();
+            var old=JsonUtility.FromJson<LootBag>("{\"heroes\":[1101,1101],\"shelters\":[5]}");
+            old.Prepare(data,new int[0]);
+            Check(old.supplies.Length==Supplies.Count,"Legacy save receives empty supply stacks");
+            var legacy=new LootBag{supplies=new[]{1,2,3,4,5,6,7,8,9},energy=100};
+            legacy.Prepare(data,new int[0]);
+            Check(legacy.supplies[8]==9 && legacy.supplies.Skip(9).All(n=>n==0),"Preserve old item IDs");
+            var wildTarget=legacy.cards.First();
+            legacy.supplies[Supplies.Wild]=10;
+            var none=new System.Collections.Generic.HashSet<HeroCard>();
+            Check(!legacy.Upgrade(wildTarget,none,9) && legacy.Upgrade(wildTarget,none,10) &&
+                legacy.supplies[Supplies.Wild]==0 && wildTarget.level==2 && legacy.energy==0,"Wild card substitution");
+            old.supplies[2]=4;
+            old.supplies[8]=7;
+            var restored=JsonUtility.FromJson<LootBag>(JsonUtility.ToJson(old));
+            restored.Prepare(data,new int[0]);
+            Check(restored.supplies.SequenceEqual(old.supplies),"Persist unused supplies and materials");
+            var team=new System.Collections.Generic.List<Fighter>{
+                new Fighter(data.Get(1001),null,1),new Fighter(data.Get(1002),null,1)};
+            Check(!Supplies.Apply(0,team),"Full health preserves potion");
+            foreach(var f in team)f.hp=f.Max*.5f;
+            for(int i=0;i<6;i++)Check(Supplies.Apply(i,team),"Consumable "+i);
+            foreach(int i in Supplies.Materials)Check(!Supplies.Apply(i,team),"Material is never usable");
+            foreach(int i in new[]{Supplies.Rage,Supplies.Cloak,Supplies.Barrier})
+                Check(Supplies.Apply(i,team),"Group supply "+i);
+            Check(team.All(f=>f.rageTime==10 && f.cloakTime==5 && f.shieldTime==10 &&
+                Mathf.Approximately(f.shield,.3f*f.Max)),"New timed effects");
+            foreach(var f in team)
+            {
+                Check(Mathf.Approximately(f.Ratio,.93f) && f.bootsTime==10 && f.guardTime==10 &&
+                    f.swordTime==10,"Team healing and buffs");
+                f.Tick(10);
+                Check(f.bootsTime<=0 && f.guardTime<=0 && f.swordTime<=0,"Timed effects expire");
+            }
+            old.Prepare(data,new int[0]);
+            Check(old.cards.Count==3 && old.cards.Select(c=>c.key).Distinct().Count()==3,"Migrate duplicates once");
+            var black=old.Strongest(1001);
+            Check(!old.LoseHero(black.key) && black.level==1,"Last starter protected");
+            black.level=6;
+            Check(old.LoseHero(black.key) && black.level==1 && old.cards.Contains(black),"Downgrade lone starter");
+            old.heroes.Add(1001);
+            old.Prepare(data,new int[0]);
+            black.level=4;
+            Check(old.LoseHero(black.key) && !old.cards.Contains(black) && old.Strongest(1001).level==1,
+                "Spare starter remains");
+            var starter=bag.cards.Single();
+            for(int i=0;i<11;i++)bag.heroes.Add(1101);
+            bag.coreCount=10;
+            void Click(string path)=>home.hud.transform.Find(path).GetComponent<Button>().onClick.Invoke();
+            Click("Backpack");
+            var hero=bag.cards[1];
+            var materials=new System.Collections.Generic.HashSet<HeroCard>(bag.cards.Skip(2));
+            Check(!bag.Upgrade(hero,materials) && bag.cards.Count==12,"No energy");
+            Click("Inventory/Tab 2");
+            Check(home.hud.transform.Find("Inventory/Cards/Content/Slot 0/小药瓶"),"Consumables follow shelters");
+            Click("Inventory/Tab 3");
+            Check(home.hud.transform.Find("Inventory/Cards/Content/Slot 0/粮食") &&
+                !home.hud.transform.Find("Inventory/Tab 4"),"Materials are the last tab");
+            Click("Inventory/Back");
+            Click("Special shelters/Crystal");
+            Click("Confirmation/Rim/Dialog/Confirm");
+            Check(bag.energy==100 && !bag.ConvertStoredCores(),"Exchange legacy stock once");
+            Click("Backpack");
+            bag.cards.Last().id=1102;
+            Check(!bag.Upgrade(hero,materials) && bag.energy==100 && bag.cards.Count==12 &&
+                hero.level==1,"Reject different hero without consuming cards or energy");
+            bag.cards.Last().id=1101;
+            bag.cards.Last().level=2;
+            Check(!bag.Upgrade(hero,materials) && bag.energy==100,"Reject mixed levels");
+            bag.cards.Last().level=1;
+            Click("Inventory/Tab 0");
+            Click("Inventory/Cards/Content/Slot 1");
+            var grid=home.hud.transform.Find("Inventory/Cards").GetComponent<ScrollRect>();
+            Check(grid.content.childCount==10 && grid.vertical,"Scroll matching materials");
+            for(int i=0;i<9;i++)Click("Inventory/Cards/Content/Slot "+i);
+            Canvas.ForceUpdateCanvases();
+            grid.verticalNormalizedPosition=0;
+            Click("Inventory/Cards/Content/Slot 9");
+            Click("Inventory/Upgrade");
+            Click("Confirmation/Rim/Dialog/Confirm");
+            Check(bag.cards.Count==2 && hero.level==2 && starter.level==1 && bag.energy==0,"Independent upgrade");
+            var saved=JsonUtility.FromJson<LootBag>(JsonUtility.ToJson(bag));
+            saved.Prepare(data,new int[0]);
+            Check(saved.cards.Last().Unit(data).level==2 && saved.cards.Last().key==hero.key,"Persist individual level");
+            bag.cards.Remove(hero);
+            int free=Array.IndexOf(home.Board.Levels,0);
+            if(free>=0)
+            {
+                bag.shelters.Add(5);
+                Click("Inventory/Tab 1");
+                Click("Inventory/Cards/Content/Slot 0");
+                Click("Confirmation/Rim/Dialog/Confirm");
+                Check(home.Board.Levels[free]==5 && bag.shelters.Count==0,"Place stored card");
+                home.Board.Remove(free,5);
+                home.Refresh();
+            }
+            else Click("Inventory/Back");
+            var levels=home.Board.Levels;
+            var original=(int[])levels.Clone();
+            for(int i=0;i<levels.Length;i++)levels[i]=1;
+            levels[13]=0;
+            bag.shelters.AddRange(new[]{3,8});
+            home.Refresh();
+            Click("Backpack");
+            Click("Inventory/Tab 1");
+            Click("Inventory/Cards/Content/Slot 1/Apply");
+            Check(levels[13]==8 && home.Board.Selected==13 && bag.shelters.SequenceEqual(new[]{3}),
+                "Apply chosen shelter to last vacancy");
+            Click("Backpack");
+            Click("Inventory/Tab 1");
+            Check(!home.hud.transform.Find("Inventory/Cards/Content/Slot 0/Apply").GetComponent<Button>().interactable,
+                "Disable apply on full board");
+            Click("Inventory/Cards/Content/Slot 0/Apply");
+            Check(bag.shelters.SequenceEqual(new[]{3}) && levels[13]==8,"Full board preserves card");
+            Click("Inventory/Back");
+            bag.shelters.Clear();
+            original.CopyTo(levels,0);
+            home.Refresh();
+        }
+
+        static void CheckHarvest(HomeScene home)
+        {
+            var bag=new LootBag();
+            bag.heroes.AddRange(new[]{1101,1101,1105});
+            bag.shelters.AddRange(new[]{1,2,3,4,5,6,7,8,15});
+            bag.coreCount=32;
+            bag.supplies[6]=2;
+            long initial=home.Loot.energy;
+            Check(bag.CoreEnergy==320,"Unified core value");
+            home.Loot.energy+=bag.CoreEnergy;
+            var input=home.sceneCamera.GetComponent<Physics2DRaycaster>();
+            HarvestView.Show(home,bag);
+            var panel=home.hud.transform.Find("Harvest");
+            string Balance()=>panel.Find("Energy/Value").GetComponent<Text>().text;
+            var view=panel.GetComponent<HarvestView>();
+            var scroll=panel.Find("Card viewport").GetComponent<ScrollRect>();
+            var cards=scroll.content;
+            var cores=panel.Find("Crystals").GetComponentsInChildren<Image>();
+            Check(cores.Length==1 && panel.Find("Crystals/x32") &&
+                Balance()==initial.ToString("N0"),"One total before conversion");
+            Check(cards.childCount==12 && cards.Find("Reward 20007/粮食") &&
+                !cards.Find("Reward 20007").GetComponent<Button>() && scroll.vertical && !scroll.horizontal &&
+                cards.rect.height>scroll.viewport.rect.height,"All cards scroll during conversion");
+            float compact=scroll.viewport.rect.height;
+            Check(cards.GetChild(0).position.y==cards.GetChild(2).position.y &&
+                cards.GetChild(3).position.y<cards.GetChild(2).position.y,"Three cards per row");
+            bool Visible(string name)
+            {
+                var slot=(RectTransform)cards.Find(name);
+                float center=scroll.viewport.InverseTransformPoint(slot.position).y;
+                return center+slot.rect.yMax<=scroll.viewport.rect.yMax &&
+                    center+slot.rect.yMin-50>=scroll.viewport.rect.yMin;
+            }
+            Canvas.ForceUpdateCanvases();
+            Check(Visible("Reward 1") && !Visible("Reward 1105"),"First row visible on entry");
+            scroll.verticalNormalizedPosition=0;
+            Canvas.ForceUpdateCanvases();
+            view.Advance(.6f);
+            Check(Balance()==initial.ToString("N0") && scroll.viewport.rect.height==compact,"Wait for crystal arrival");
+            view.Advance(.25f);
+            Check(Balance()==(initial+320).ToString("N0"),"Credit combined stack on arrival");
+            float middle=scroll.viewport.rect.height;
+            Check(middle>compact && Visible("Reward 1105"),"Expand without losing last row");
+            view.Advance(5);
+            Check(Balance()==(initial+320).ToString("N0") && home.Loot.energy==initial+320,"No double credit");
+            Check(!input.enabled && !cores[0].gameObject.activeInHierarchy && scroll.viewport.rect.height>middle &&
+                Mathf.Abs(cards.anchoredPosition.y-(cards.rect.height-scroll.viewport.rect.height))<.1f &&
+                Visible("Reward 1105"),"Keep last row after crystal collapse");
+            scroll.verticalNormalizedPosition=1;
+            Check(cards.Find("Reward 5/Card/Armored rim"),"Full shelter scene");
+            cards.Find("Reward 5").GetComponent<Button>().onClick.Invoke();
+            var inspection=home.hud.transform.Find("Shelter inspection").GetComponent<ShelterCardView>();
+            inspection.OnPointerClick(new PointerEventData(EventSystem.current));
+            Check(!input.enabled,"Detail keeps modal input locked");
+            var hero=cards.Find("Reward 1101");
+            Check(hero.Find("Hero").GetComponent<RawImage>().texture==Resources.Load<Texture2D>("Home/Cards"),"Gallery atlas");
+            Check(hero.GetComponentInChildren<Text>().text.Contains("x2"),"Group duplicate cards");
+            hero.GetComponent<Button>().onClick.Invoke();
+            panel.Find("Hero detail").GetComponent<Button>().onClick.Invoke();
+            panel.Find("Done").GetComponent<Button>().onClick.Invoke();
+            Check(input.enabled && !home.hud.transform.Find("Harvest"),"Release warehouse input");
+        }
+
+        static void EnemyProgression(BattleData data)
+        {
+            var rng=new System.Random(912);
+            var rules=new LootRules();
+            var seen=new System.Collections.Generic.HashSet<int>();
+            var items=new System.Collections.Generic.HashSet<int>();
+            var elements=new System.Collections.Generic.HashSet<int>();
+            for(int level=1;level<=15;level++)
+            {
+                var roster=new EnemyRoster(data,level);
+                var active=new System.Collections.Generic.HashSet<int>();
+                int elemental=0,cores=0;
+                for(int i=0;i<20000;i++)
+                {
+                    var unit=roster.Roll(rng);
+                    active.Add(unit.id);
+                    var reward=rules.EnemyReward(unit,level,rng);
+                    int bonus=LootRules.ElementReward(unit);
+                    if(unit.element=="无")
+                    {
+                        Check(bonus==0 && unit.kind=="Zombie" && (reward==0 || reward==level),"Normal zombie loot");
+                        continue;
+                    }
+                    Check(Supplies.IsItem(bonus) && Supplies.Names[bonus-Supplies.First]==unit.element+"核心","Matching core");
+                    elements.Add(bonus);
+                    elemental++;
+                    Check(level>=6 && (reward==level || Supplies.IsItem(reward)),"Guaranteed elemental drop");
+                    if(reward==level)cores++;else items.Add(reward);
+                }
+                int tier=Math.Min(level,10);
+                Check(seen.IsSubsetOf(active) && active.Count==tier+Math.Max(0,tier-5)+(tier>=6?1:0),"Unlocks at "+level);
+                Check(Math.Abs(elemental/200f-(tier<6?0:tier-1))<1,"Rare population at "+level);
+                if(elemental>0)Check(Math.Abs(cores/(float)elemental-.6f)<.08f,"Elemental core split");
+                seen=active;
+            }
+            Check(elements.Count==7 && items.Count==Supplies.CoreStart,"All supply and elemental drops reachable");
+        }
+
+        static void Rules()
+        {
+            var data=BattleData.Load();
+            EnemyProgression(data);
+            var rules=new LootRules();
+            Check(rules.zombieChance==.20f && rules.monsterChance==.60f && rules.roomChance==.20f,"Loot chances");
+            Check(!rules.DropsCore("Zombie",rules.zombieChance) && rules.DropsCore("Monster",0),"Drop threshold");
+            for(int tier=2;tier<=15;tier++)
+                Check(rules.ChestChance(tier)>rules.ChestChance(tier-1),"Rising chest odds");
+            var legacy=JsonUtility.FromJson<LootBag>("{\"cores\":[2,0,0,0,3,0,0,0,0,0,0,0,0,0,1]}");
+            legacy.Prepare(data,new int[0]);
+            legacy.openedFirstChest=true;
+            var saved=JsonUtility.FromJson<LootBag>(JsonUtility.ToJson(legacy));
+            saved.Prepare(data,new int[0]);
+            Check(saved.coreCount==32 && saved.CoreEnergy==320 && saved.openedFirstChest,"Persist first chest and migrate once");
+            var rng=new System.Random(123);
+            for(int level=1;level<=15;level++)
+            {
+                int min=Math.Max(1,level-5);
+                var seen=new System.Collections.Generic.HashSet<int>();
+                for(int i=0;i<2000;i++)
+                {
+                    int reward=LootRules.Reward(level,rng);
+                    seen.Add(reward);
+                    if(LootRules.Recruit(reward))
+                    {
+                        var unit=LootRules.Hero(data,reward);
+                        Check(unit.kind=="Hero" && unit.element=="无" && unit.level==1,"Neutral recruits");
+                    }
+                    else Check(Supplies.IsItem(reward) || reward==0 || (reward>=min && reward<=level),"Shelter reward bounds");
+                }
+                Check(level>3 || seen.All(id=>!Supplies.Advanced(id-Supplies.First)),"Advanced drops require level four");
+                Check(!seen.Any(id=>Supplies.IsItem(id) && id>=Supplies.First+Supplies.CoreStart),"No elemental cores in chests");
+                int supplyCount=level<=3?Supplies.Blueprint+1:Supplies.CoreStart;
+                Check(seen.Count==level-min+7+supplyCount,"Every reward reachable");
+            }
+            var depot=new CityPlan.Lot(Vector2.zero,Vector2.right,new Vector2(21,17.4f),CityPlan.Depot);
+            var rooms=new System.Collections.Generic.HashSet<Rect>();
+            foreach(int x in new[]{-17,0,17})
+            foreach(int z in new[]{-12,0,12})rooms.Add(LootRules.Room(depot,new Vector2(x,z)));
+            Check(rooms.Count==7,"Six maintenance rooms and one hall");
+            Check(rooms.SetEquals(LootRules.Rooms(depot)),"Completion includes each maintenance room");
+            Check(Resources.LoadAll<Sprite>("World/ShelterDrops").Length==15,"Shelter sprites");
+            Check(Resources.LoadAll<Sprite>("World/EmberChest").Length==2,"Chest states");
+            Check(Resources.Load<Texture2D>("Home/Cards"),"Recruit art");
+        }
+    }
+}

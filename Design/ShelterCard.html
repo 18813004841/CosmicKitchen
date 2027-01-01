@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>余烬小屋 · 避难所卡片</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 40%,#253442,#080e19 74%);color:white;font:15px "Microsoft YaHei",sans-serif;min-height:100dvh;display:grid;place-items:center;user-select:none}
+main{width:min(76vw,46dvh,480px);text-align:center;container-type:inline-size}
+.stage{perspective:270cqw;position:relative;margin:6cqw auto;touch-action:none;cursor:grab;outline-offset:14px}
+.stage:active{cursor:grabbing}
+.stage{filter:drop-shadow(0 3cqw 4cqw #0009)}
+.stage:before,.card:after{position:absolute;inset:0;content:"";clip-path:polygon(5.5% 0,94.5% 0,100% 4%,100% 96%,94.5% 100%,5.5% 100%,0 96%,0 4%)}
+.stage:before{background:linear-gradient(#121926,#536171 45%,#141b28 87%);transform:rotateY(var(--angle)) translateZ(-2.6cqw) translateY(1.2cqw)}
+.card{position:relative;aspect-ratio:78/110;transform:rotateY(var(--angle));will-change:transform}
+.card:after{background:linear-gradient(114deg,transparent 35%,#fff2 50%,transparent 62%) var(--shine) 0 / 350% 100%}
+.scene{inset:0;overflow:hidden;clip-path:inset(2% 3% 16%);background:#101824}
+.rim{inset:0;background:url(../Assets/Art/Resources/World/ShelterFrame.png) center / contain no-repeat}
+.rim:before,.rim:after{content:"";position:absolute;top:36.6%;height:25.6%;width:.9%;background:var(--accent);box-shadow:0 0 1.4cqw var(--accent)}
+.rim:before{left:1.73%}.rim:after{right:1.73%}
+.card div{position:absolute}
+.sky{left:-10%;top:0;width:120%;height:86%;background:url(../Assets/Art/Resources/World/ShelterVista.png) var(--col) 8% / 300% 143%;transform:translateX(var(--far))}
+.house{left:13.5%;top:23%;width:73%;aspect-ratio:1;filter:drop-shadow(0 1.7cqw 1.3cqw #120d0dbb);transform:translateX(var(--mid))}
+.prop{width:43%;aspect-ratio:1;background:url(../Assets/Art/Resources/World/ShelterProps.png) var(--col) 0 / 300% 200%;filter:drop-shadow(0 1cqw 1cqw #0008)}
+.left{left:-15%;top:59%;transform:translateX(var(--near))}
+.right{right:-15%;top:63%;background-position-y:100%;transform:translateX(var(--front))}
+.marks{top:0;left:39%;width:22%;height:6.8%;display:flex;align-items:center;justify-content:center;gap:1.5cqw}
+i{height:1.65cqw;width:3.8cqw;background:var(--accent);transform:skewX(-22deg)}
+footer{position:absolute;inset:84% 0 4%;display:flex;align-items:center;text-align:center;font-size:7.35cqw;font-weight:900;text-shadow:0 .55cqw .3cqw #0009}
+footer:before{position:absolute;content:"";top:-2.8cqw;left:33%;width:34%;height:.65cqw;background:var(--accent)}
+footer span{width:65%}
+strong{width:35%;padding-right:4%;color:var(--accent);font:900 7.25cqw system-ui}
+p{margin:7cqw 0 4cqw;color:#c2cee1;letter-spacing:.12em;font-size:clamp(12px,3.6cqw,17px)}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:1.25cqw}
+button{background:#162235;border:1px solid #384762;border-radius:1.6cqw;color:#d8e1f0;font:bold clamp(13px,4cqw,19px)/1 system-ui;min-height:clamp(30px,9cqw,46px);cursor:pointer}
+button:hover{background:#2c3c54}
+button[aria-pressed=true]{color:#0a1121;background:var(--accent);border-color:transparent}
+</style>
+<main>
+<section class="stage" aria-label="左右拖动旋转卡片，方向键切换等级" tabindex="0">
+<article class="card">
+<div class="scene"><div class="sky"></div><div class="house"></div><div class="prop left"></div><div class="prop right"></div></div>
+<div class="rim"></div>
+<div class="marks"></div>
+<footer aria-live="polite"><span></span><strong></strong></footer>
+</article></section>
+<p>↔　左右拖动卡片　·　松手回正</p>
+<nav aria-label="切换避难所等级"></nav>
+</main>
+<script>
+const $=s=>document.querySelector(s),stage=$('.stage'),nav=$('nav')
+const names='茅草屋 小木屋 小土屋 小平房 加固瓦房 红砖哨屋 钢箱堡垒 远望通讯站 柴油动力站 双塔要塞 黑曜熔核堡 苍穹之城 引力星环 浮空方舟 恒星王座'.split(' ')
+const colors='F6F8FF 61FFC3 63CFFF D7A6FF FFCA4B FF976B FFCA4B F6F8FF 61FFC3 63CFFF FF9A45 90F8FF EE9BFF 61FFC3 FFCA4B'.split(' ')
+const set=(name,value)=>$('main').style.setProperty('--'+name,value)
+let index,active=null,origin,turn=0,frame
+function select(i){
+  index=(i+15)%15
+  const group=Math.floor(index/5),slot=index%5,row=slot<3?0:1
+  const source=['Miniatures','Industry','Orbit'][group],height=group?(row?522:502):512
+  set('accent','#'+colors[index]);set('col',group*50+'%')
+  $('.house').style.background='url(../Assets/Art/Home/Shelter'+source+'.png) '+(slot%3)*50+'% '+row*100+'% / 300% '+102400/height+'%'
+  $('.marks').innerHTML='<i></i>'.repeat(group+1)
+  $('footer span').textContent=names[index];$('strong').textContent='Lv.'+(index+1)
+  Array.from(nav.children).forEach((b,j)=>b.setAttribute('aria-pressed',j===index))
+}
+names.forEach((name,i)=>{
+  const b=document.createElement('button')
+  b.textContent=i+1;b.title=name;b.onclick=()=>select(i);nav.append(b)
+})
+function rotate(x){
+  turn=Math.max(-1,Math.min(1,x))
+  set('angle',29*turn+'deg');set('shine',50+turn*47+'%')
+  for(const [name,depth] of Object.entries({far:-115,mid:26,near:104,front:148}))
+    set(name,depth*Math.sin(turn*29*Math.PI/180)/7.8+'cqw')
+}
+stage.onpointerdown=e=>{
+  if(active!==null||e.button!==0)return
+  cancelAnimationFrame(frame);active=e.pointerId;stage.setPointerCapture(active)
+  origin=e.clientX-turn*stage.clientWidth*.46
+}
+stage.onpointermove=e=>{if(active===e.pointerId)rotate((e.clientX-origin)/(stage.clientWidth*.46))}
+stage.onlostpointercapture=e=>{
+  if(e.pointerId!==active)return
+  active=null
+  const start=performance.now(),from=turn
+  function reset(now){
+    const t=Math.max(0,1-(now-start)/460)
+    rotate(from*t*t*t)
+    if(t>0)frame=requestAnimationFrame(reset)
+  }
+  frame=requestAnimationFrame(reset)
+}
+document.onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight')select(index+(e.key==='ArrowRight'?1:-1))
+}
+const level=Number(location.hash.slice(1))
+select(Number.isInteger(level)&&level>=1&&level<=15?level-1:4);rotate(0)
+</script>
+</html>

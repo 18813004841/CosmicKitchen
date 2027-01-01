@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="780" height="1100" viewBox="0 0 780 1100">
+ <defs>
+  <linearGradient id="metal" x2=".34" y2="1">
+   <stop stop-color="#c1c9cf"/><stop offset=".06" stop-color="#667687"/><stop offset=".21" stop-color="#313947"/>
+   <stop offset=".46" stop-color="#657182"/><stop offset=".58" stop-color="#a0aab6"/><stop offset=".71" stop-color="#495561"/><stop offset="1" stop-color="#1c2430"/>
+  </linearGradient>
+  <linearGradient id="plate" x2="0" y2="1">
+   <stop stop-color="#525d6a"/><stop offset=".055" stop-color="#303b4c"/><stop offset=".6" stop-color="#192231"/><stop offset="1" stop-color="#101620"/>
+  </linearGradient>
+  <linearGradient id="brass" x2=".5" y2="1">
+   <stop stop-color="#fff1cc"/><stop offset=".17" stop-color="#d3aa72"/><stop offset=".47" stop-color="#a57847"/><stop offset=".62" stop-color="#e1ba81"/><stop offset="1" stop-color="#694a32"/>
+  </linearGradient>
+  <linearGradient id="glint">
+   <stop stop-color="#ffedcf" stop-opacity="0"/><stop offset=".3" stop-color="#ffedcf"/><stop offset="1" stop-color="#ffedcf" stop-opacity="0"/>
+  </linearGradient>
+  <path id="outer" d="M46 10H734L770 46V1054L734 1090H46L10 1054V46Z"/>
+  <path id="window" d="M62 34H718L746 62V885L722 909H58L34 885V62Z"/>
+  <g id="bolt">
+   <circle r="10" fill="#e3e1da" opacity=".55" cy="1"/>
+   <circle r="10" fill="#0d1017"/>
+   <circle r="7" fill="url(#metal)" stroke="#2d3034"/>
+   <path d="M-4 4L4 -4" stroke="#191b24" stroke-width="3"/>
+  </g>
+  <g id="corner">
+   <path d="M3 161V43L43 3H161L136 29H67L29 67V136Z" fill="url(#brass)" stroke="#171820" stroke-width="4" stroke-linejoin="round"/>
+   <path d="M6 151V45L45 6H153" fill="none" stroke="#ffedc3" stroke-width="3"/>
+   <path d="M12 116V79L19 72V109ZM79 12H116L109 19H72Z" fill="#5d4028"/>
+   <use xlink:href="#bolt" x="36" y="36"/>
+  </g>
+  <g id="rail">
+   <path d="M7 344L27 364V723L7 743Z" fill="#131b25" stroke="#75808c" stroke-width="2"/>
+   <rect x="11" y="396" width="12" height="296" rx="5" fill="#030811"/>
+   <path d="M12 377H22M12 383H22M12 706H22M12 712H22" stroke="#83909e" stroke-width="3"/>
+   <use xlink:href="#bolt" x="17" y="240"/>
+   <use xlink:href="#bolt" x="17" y="816"/>
+  </g>
+  <filter id="shade" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="11"/></filter>
+  <clipPath id="inside"><use xlink:href="#window"/></clipPath>
+ </defs>
+ <g fill="none" stroke-linejoin="round">
+  <use xlink:href="#outer" stroke="#070b14" stroke-width="19"/>
+  <use xlink:href="#outer" stroke="url(#metal)" stroke-width="12"/>
+  <path d="M54 22H726L758 54V1046L726 1078H54L22 1046V54Z" stroke="#111721" stroke-width="22"/>
+  <path d="M54 21H726L759 54V1046L726 1079H54L21 1046V54Z" stroke="url(#metal)" stroke-width="15"/>
+  <use xlink:href="#window" stroke="#080d15" stroke-width="12"/>
+  <use xlink:href="#window" stroke="#afbdc9" stroke-opacity=".7" stroke-width="2"/>
+  <use xlink:href="#window" stroke="#080b12" stroke-width="29" opacity=".72" filter="url(#shade)" clip-path="url(#inside)"/>
+ </g>
+ <path d="M29 892L61 913H719L751 892V1044L722 1073H58L29 1044Z" fill="url(#plate)" stroke="#080d17" stroke-width="6"/>
+ <path d="M41 924H739M64 1058H716" stroke="#92a0ae" stroke-width="2" opacity=".48"/>
+ <path d="M504 928H746V1044L724 1067H465Z" fill="#0d1521"/>
+ <path d="M508 926L470 1060" stroke="#657382" stroke-width="4"/>
+ <path d="M497 926L459 1060" stroke="#060a14" stroke-width="5"/>
+ <path d="M205 909L220 894H560L575 909Z" fill="#202e40" stroke="#0b1019" stroke-width="4"/>
+ <path d="M270 8H510L468 69H312Z" fill="url(#metal)" stroke="#0c101a" stroke-width="5" stroke-linejoin="round"/>
+ <path d="M285 15H495L463 59H317Z" fill="#101927" stroke="#536170" stroke-width="2"/>
+ <path d="M60 6H267M530 6H733M66 918H482" stroke="url(#glint)" stroke-width="3"/>
+ <use xlink:href="#rail"/><use xlink:href="#rail" transform="translate(780) scale(-1 1)"/>
+ <use xlink:href="#corner"/><use xlink:href="#corner" transform="translate(780) scale(-1 1)"/>
+ <use xlink:href="#corner" transform="translate(0 1100) scale(1 -1)"/>
+ <use xlink:href="#corner" transform="translate(780 1100) scale(-1 -1)"/>
+</svg>

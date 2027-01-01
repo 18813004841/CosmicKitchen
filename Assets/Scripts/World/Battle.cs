@@ -9,13 +9,23 @@ namespace Sanctuary.World
         readonly BattleView view;
         public Battle(BattleView view){this.view=view;}
         public System.Func<Vector3,Vector3,bool> ClearPath;
+        internal System.Action<Fighter> RecycleEnemy;
+        public event System.Action<Fighter> EnemyKilled;
+        public event System.Action<Fighter> HeroKilled;
+        internal void ReleaseEnemy(int index)
+        {
+            var f=enemies[index];
+            view.Unregister(f,false);
+            enemies.RemoveAt(index);
+            RecycleEnemy(f);
+        }
         bool Visible(Vector3 a,Vector3 b)=>ClearPath==null || ClearPath(a,b);
         class Shot
         {
-            public Fighter source;
+            public Fighter source,target;
+            public Vector3 position;
             public Vector3 start,dir;
             public float distance,length;
-            public Transform art;
             public HashSet<Fighter> hit=new HashSet<Fighter>();
         }
         readonly List<Shot> shots=new List<Shot>();
@@ -32,7 +42,7 @@ namespace Sanctuary.World
             float rangeLimit=range;
             foreach(var t in from.Hero?enemies:party)
             {
-                if(!t.Alive)continue;
+                if(!t.Alive || t.cloakTime>0)continue;
                 float d=Vector3.Distance(from.Pos,t.Pos);
                 if(d<=range && (float.IsInfinity(rangeLimit) || Visible(from.Pos,t.Pos))){range=d;best=t;}
             }
@@ -78,9 +88,16 @@ namespace Sanctuary.World
             return best;
         }
 
+        // Movement runs before Tick and Cast. Stop on the release frame as well as during recovery.
+        internal bool StopsToAttack(Fighter f,float dt)
+        {
+            if(f.AttackHold>0)return true;
+            return f.Unlocked && f.stun<=dt && f.cooldown<=dt*f.Recovery && Nearest(f,f.data.range)!=null;
+        }
+
         void Cast(Fighter f)
         {
-            if(!f.Alive || !f.Unlocked || f.cooldown>0 || f.stun>0)return;
+            if(!f.Alive || !f.Unlocked || f.cooldown>0 || f.stun>0 || f.cloakTime>0)return;
             var d=f.data;
             bool heal=d.job=="Healer",buff=d.job=="Warlock";
             if(heal||buff)
@@ -93,10 +110,13 @@ namespace Sanctuary.World
                     if(buff && friend.blessing==null && (target==null || target==f))target=friend;
                 }
                 if(target==null)return;
+                if(target!=f && (target.Pos-f.Pos).sqrMagnitude>.0001f)
+                    f.body.rotation=Quaternion.LookRotation(target.Pos-f.Pos);
                 if(f.body.TryGetComponent<RoundedHero>(out var support)) support.Cast();
                 if(heal)f.Treat(target,party,enemies);
                 else target.Bless(d);
-                view.Flash(heal?"Heal":"Bless",target.Pos,1.55f,heal?Color.green:Color.yellow);
+                view.Skills.Support(f,target,heal);
+                view.Sounds?.Support(heal);
                 f.cooldown=d.cd*(heal && d.element=="水"?1-d.b:1);
                 return;
             }
@@ -106,58 +126,98 @@ namespace Sanctuary.World
             var dir=delta.sqrMagnitude<.00001f?Vector3.forward:delta.normalized;
             f.body.rotation=Quaternion.LookRotation(dir);
             if(f.body.TryGetComponent<RoundedHero>(out var hero)) hero.Cast();
+            if(f.Hero)view.Sounds?.Launch(d);
+            if(!f.Hero)
+            {
+                f.AttackHold=Mathf.Min(.45f,d.cd);
+                if(f.body.TryGetComponent<StickmanLocomotion>(out var motion))motion.PlayScratch();
+            }
             f.cooldown=d.cd;
             if(d.velocity>0)
             {
-                string image=d.job=="Warrior"?"Sword":d.job=="Archer"?"Arrow":d.job=="Mage"?"Fireball":
-                    f.Hero?"Fist":d.id==2002?"Claw":"Orb";
-                shots.Add(new Shot{source=f,start=f.Pos,dir=dir,length=d.radius>0?delta.magnitude:d.range,
-                    art=view.Projectile(image,f.Pos,dir,d.id==1001?2.25f:f.Hero?1.55f:1.05f,d)});
+                shots.Add(new Shot{source=f,start=f.Pos,dir=dir,length=!f.Hero || d.radius>0?delta.magnitude:d.range,
+                    target=f.Hero?null:t,position=f.Pos});
             }
             else
             {
-                if(f.body.TryGetComponent<StickmanLocomotion>(out var motion))motion.PlayScratch();
                 if(d.radius>0)Explode(f,d.id==2005?f.Pos:t.Pos);
-                else
-                {
-                    f.Strike(t,d.power);
-                    view.Flash("Claw",t.Pos,1.25f,new Color(1,.3f,.25f));
-                }
+                else EnemyHit(f,t,f.Pos);
             }
+        }
+
+        void EnemyHit(Fighter attacker,Fighter target,Vector3 origin)
+        {
+            float lost=attacker.Strike(target,attacker.data.power);
+            view.Skills.EnemyHit(attacker,target,origin,lost);
+            if(attacker.data.radius<=0)view.Sounds?.EnemyContact(attacker.data,lost);
         }
 
         void Explode(Fighter f,Vector3 point)
         {
             foreach(var t in f.Hero?enemies:party)
-                if(t.Alive && Vector3.Distance(t.Pos,point)<=f.data.radius && Visible(point,t.Pos))f.Strike(t,f.data.power);
-            view.Flash("Blast",point,f.data.radius*1.4f,BattleView.Tint(f.data));
-            view.Flash("Ring",point,f.data.radius*2,BattleView.Tint(f.data));
+            {
+                if(!t.Alive || Vector3.Distance(t.Pos,point)>f.data.radius || !Visible(point,t.Pos))continue;
+                if(f.Hero)f.Strike(t,f.data.power);
+                else EnemyHit(f,t,point);
+            }
+            if(f.Hero)view.Skills.Impact(f.data,point);
+            else view.Skills.EnemyArea(f,point);
+            view.Sounds?.Area(f.data);
+        }
+
+        // Enemy range is checked at launch. Keep the original flight time even if the target retreats.
+        bool FlyEnemy(Shot s,float dt)
+        {
+            var target=s.target;
+            if(!target.Alive || !target.body)return true;
+            var d=s.source.data;
+            float remaining=s.length-s.distance;
+            float step=d.velocity*dt;
+            bool arrived=step>=remaining;
+            var next=arrived?target.Pos:Vector3.Lerp(s.position,target.Pos,step/remaining);
+            if(!Visible(s.position,next))return true;
+            var travel=next-s.position;
+            if(travel.sqrMagnitude>.000001f)s.dir=travel.normalized;
+            s.position=next;
+            s.distance+=step;
+            if(!arrived)
+            {
+                view.Skills.EnemyFlight(d.id,s.start,next,s.dir,s.distance/s.length);
+                return false;
+            }
+            if(d.radius>0)Explode(s.source,next);
+            else EnemyHit(s.source,target,s.start);
+            return true;
         }
 
         bool Fly(Shot s,float dt)
         {
+            if(s.target!=null)return FlyEnemy(s,dt);
             var d=s.source.data;
             float before=s.distance;
             s.distance=Mathf.Min(s.length,before+d.velocity*dt);
             Vector3 pos=s.start+s.dir*s.distance;
             if(!Visible(s.start+s.dir*before,pos))return true;
-            s.art.position=pos+Vector3.up*BattleView.ProjectileHeight;
             if(d.radius>0)
             {
-                if(s.distance<s.length)return false;
+                if(s.distance<s.length)
+                {
+                    view.Skills.Flight(d,s.start,s.dir,s.distance,s.length);
+                    return false;
+                }
                 Explode(s.source,pos);
                 return true;
             }
             Fighter first=null;
             float closest=float.PositiveInfinity;
-            foreach(var t in s.source.Hero?enemies:party)
+            foreach(var t in enemies)
             {
                 if(!t.Alive || s.hit.Contains(t))continue;
                 Vector3 offset=t.Pos-s.start;
                 float along=Vector3.Dot(offset,s.dir);
                 if(along<before-.05f || along>s.distance || offset.magnitude>d.range ||
                     Mathf.Abs(Vector3.Cross(offset,s.dir).y)>Mathf.Max(.32f,d.width*.5f)+.001f)continue;
-                if(!s.source.Hero || d.job=="Archer")
+                if(d.job=="Archer")
                 {
                     if(along<closest){closest=along;first=t;}
                 }
@@ -165,15 +225,17 @@ namespace Sanctuary.World
                 {
                     s.hit.Add(t);
                     s.source.Strike(t,d.power);
-                    view.Flash("Blast",t.Pos,.85f,Color.yellow);
+                    view.Skills.Impact(d,t.Pos);
                 }
             }
             if(first!=null)
             {
                 s.source.Strike(first,d.power);
-                view.Flash("Blast",first.Pos,.9f,BattleView.Tint(d));
+                view.Skills.Impact(d,first.Pos,s.start);
                 return true;
             }
+            if(s.distance<s.length)
+                view.Skills.Flight(d,s.start,s.dir,s.distance,s.length);
             return s.distance>=s.length;
         }
 
@@ -182,26 +244,36 @@ namespace Sanctuary.World
             foreach(var f in party)f.Tick(dt);
             foreach(var f in enemies)f.Tick(dt);
             foreach(var f in party)Cast(f);
-            foreach(var f in enemies)Cast(f);
+            foreach(var f in enemies)if(f.alert)Cast(f);
             for(int i=shots.Count-1;i>=0;i--)
             {
                 var shot=shots[i];
                 if(!Fly(shot,dt))continue;
-                view.Remove(shot.art.gameObject);
                 shots.RemoveAt(i);
             }
-            Clean(party);
-            Clean(enemies);
+            Clean(party,dt);
+            Clean(enemies,dt);
             view.UpdateEffects(dt);
         }
 
-        void Clean(List<Fighter> group)
+        void Clean(List<Fighter> group,float dt)
         {
             for(int i=group.Count-1;i>=0;i--)
             {
                 var f=group[i];
-                if(f.Alive){view.Health(f);continue;}
-                if(!f.Hero)Kills++;
+                if(f.Alive){view.Health(f,dt);continue;}
+                if(f.Hero)HeroKilled?.Invoke(f);
+                else
+                {
+                    Kills++;
+                    view.Sounds?.Death();
+                    EnemyKilled?.Invoke(f);
+                }
+                if(!f.Hero && RecycleEnemy!=null)
+                {
+                    ReleaseEnemy(i);
+                    continue;
+                }
                 view.Unregister(f);
                 group.RemoveAt(i);
             }

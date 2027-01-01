@@ -3,6 +3,8 @@ Shader "Sanctuary/WindowRain"
     Properties
     {
         [PerRendererData] _MainTex ("Window",2D) = "white" {}
+        _Lintel ("Window header",2D) = "black" {}
+        _LintelHeight ("Header height",Float) = 1
         _Speed ("Rain speed",Range(0,2)) = 1
         _Strength ("Droplet strength",Range(0,1.5)) = 1
         _PreviewTime ("Fixed preview time",Float) = -1
@@ -20,7 +22,8 @@ Shader "Sanctuary/WindowRain"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
-            sampler2D _MainTex;
+            sampler2D _MainTex, _Lintel;
+            float _LintelHeight;
             float _Speed, _Strength, _PreviewTime;
             struct Interpolators { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; };
             Interpolators vert(appdata_base v)
@@ -71,6 +74,19 @@ Shader "Sanctuary/WindowRain"
                 return drop;
             }
 
+            // Map the concept artwork's mullions onto the workbench panes.
+            // Use only its top 188 rows. The right pane borrows clean glass
+            // so the mockup's menu is never drawn under the native capsule.
+            float lintelX(float x)
+            {
+                if(x<170) return x*220/170;
+                if(x<282) return 220+(x-170)*242/112;
+                if(x<525) return 462+(x-282)*393/243;
+                if(x<770) return 855+(x-525)*367/245;
+                if(x<878) return 1222+(x-770)*261/108;
+                return 1483+(x-878)*53/63;
+            }
+
             float4 frag(Interpolators input) : SV_Target
             {
                 float2 size=float2(941,1672);
@@ -97,9 +113,36 @@ Shader "Sanctuary/WindowRain"
                     float gap=smoothstep(280.,305.,p.x);
                     mask*=max(hardware,shade*gap);
                 }
+                float2 uv=input.uv;
+                // Carry the new glass through the existing HUD panes. Fade
+                // near their bottom edges, away from the safe-area boundary.
+                bool glass=(p.x>=177 && p.x<269) || (p.x>=295 && p.x<512) ||
+                           (p.x>=538 && p.x<758) || (p.x>=782 && p.x<859);
+                float paneEnd=p.x<280 ? 58 : 29;
+                float h=max(1.,_LintelHeight);
+                float reach=lerp(0.,paneEnd,smoothstep(188.,245.,p.x));
+                float2 header=float2(lintelX(p.x),188*saturate((p.y+h)/(h+reach)));
+                float join=glass ? 1-smoothstep(-8.,reach,p.y) : smoothstep(0.,12.,-p.y);
+                if(p.y<0)
+                {
+                    if(!glass || header.y<60 || header.x<273) mask=0;
+                    uv.y=(1671.5+max(-22.,p.y*.6))/1672;
+                }
                 water*=mask*_Strength;
                 float2 offset=water.xy/size*float2(1,-1);
-                half3 scene=tex2Dgrad(_MainTex,input.uv+offset,ddx(input.uv),ddy(input.uv)).rgb;
+                half3 scene=tex2Dgrad(_MainTex,uv+offset,ddx(uv),ddy(uv)).rgb;
+                float2 headerUV=float2(header.x/1536,1-header.y/1024);
+                float2 dx=ddx(headerUV),dy=ddy(headerUV);
+                if(join>0)
+                {
+                    if(header.x>1239 && header.y>56)
+                    {
+                        if(header.x<1472) headerUV.x=(2438-header.x)/1536;
+                        else headerUV.x=lerp(1502.,1535.,(header.x-1472)/64)/1536;
+                    }
+                    half3 frame=tex2Dgrad(_Lintel,headerUV+offset,dx,dy).rgb;
+                    scene=lerp(scene,frame,join);
+                }
                 scene*=1-saturate(water.w)*.78;
                 scene+=half3(.62,.86,1)*water.z;
                 return half4(scene,1);

@@ -13,7 +13,6 @@ namespace Sanctuary.Home
         [Min(1)] public int experienceRequired;
         [Min(0)] public int stamina;
         [Min(1)] public int staminaMax;
-        [Min(0)] public long coins;
         [Min(0)] public long diamonds;
     }
 
@@ -22,7 +21,8 @@ namespace Sanctuary.Home
         readonly RectTransform root, fill;
         readonly Texture texture;
         readonly Font font;
-        readonly Text level, stamina, coins, diamonds;
+        readonly Text level, stamina, energy, diamonds;
+        long lastEnergy;
         HomeResources last;
         bool initialized;
         public readonly Graphic Avatar;
@@ -46,7 +46,11 @@ namespace Sanctuary.Home
             Avatar.color=Color.clear;
             level=Counter("Level",7,75,55,39,23,82,52,106,21);
             stamina=Counter("Stamina",304,0,177,114,369,44,459,74,27);
-            coins=Counter("Coins",481,0,195,114,551,44,651,74,27);
+            energy=Counter("Energy",481,0,195,114,551,44,651,74,27);
+            var icon=RectNode(energy.transform.parent,"Energy icon",17,36,46,46).gameObject.AddComponent<RawImage>();
+            icon.texture=Resources.Load<Texture2D>("Home/Energy");
+            icon.raycastTarget=false;
+            energy.color=HomeScene.Green;
             diamonds=Counter("Diamonds",676,0,184,114,749,44,830,74,27);
 
             Part(root,860,0,81,114);
@@ -114,7 +118,7 @@ namespace Sanctuary.Home
             return value;
         }
 
-        public void Display(HomeResources data)
+        public void Display(HomeResources data,long balance)
         {
             if(!initialized || data.level!=last.level)
                 level.text=Math.Max(1,data.level).ToString();
@@ -125,8 +129,9 @@ namespace Sanctuary.Home
             }
             if(!initialized || data.stamina!=last.stamina || data.staminaMax!=last.staminaMax)
                 stamina.text=Math.Max(0,data.stamina)+"/"+Math.Max(1,data.staminaMax);
-            if(!initialized || data.coins!=last.coins)
-                coins.text=Math.Max(0,data.coins).ToString("N0",CultureInfo.InvariantCulture);
+            if(!initialized || balance!=lastEnergy)
+                energy.text=balance.ToString("N0",CultureInfo.InvariantCulture);
+            lastEnergy=balance;
             if(!initialized || data.diamonds!=last.diamonds)
                 diamonds.text=Math.Max(0,data.diamonds).ToString("N0",CultureInfo.InvariantCulture);
             last=data;

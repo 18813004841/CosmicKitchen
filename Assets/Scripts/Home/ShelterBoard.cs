@@ -4,7 +4,24 @@ namespace Sanctuary.Home
 {
     public sealed class ShelterBoard
     {
-        public const int Width = 5, Size = Width * Width, MaxLevel = 15;
+        public const int Width = 4, Size = Width * Width, MaxLevel = 15;
+        public const int Starter = (Width/2)*Width + Width/2;
+        public const int LegacySize = 25;
+        public static int[] Migrate(int[] old,System.Collections.Generic.List<int> pending)
+        {
+            if(old.Length!=LegacySize)throw new ArgumentException("Expected a 5x5 layout");
+            var levels=new int[Size];
+            for(int row=0;row<Width;row++)Array.Copy(old,row*5,levels,row*Width,Width);
+            int overflow=0;
+            for(int i=0;i<old.Length;i++)
+            {
+                if(old[i]==0 || (i/5<Width && i%5<Width))continue;
+                int empty=Array.IndexOf(levels,0);
+                if(empty>=0)levels[empty]=old[i];
+                else pending.Insert(overflow++,old[i]);
+            }
+            return levels;
+        }
         public readonly int[] Levels;
         public int Selected { get; private set; } = -1;
         public bool Moving { get; private set; }
@@ -49,7 +66,7 @@ namespace Sanctuary.Home
         public bool RestoreStarter()
         {
             if (Moving || !Empty) return false;
-            Levels[Size/2]=1;
+            Levels[Starter]=1;
             return true;
         }
 

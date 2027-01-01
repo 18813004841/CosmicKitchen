@@ -9,12 +9,15 @@ namespace Sanctuary
     {
         readonly RectTransform shade;
         readonly Text heading, body, accept, cancel;
+        readonly Font defaultFont;
         readonly Image icon;
-        readonly RawImage primary;
+        readonly RawImage primary,materialIcon;
         Action onConfirm, onCancel;
         public bool IsOpen => shade.gameObject.activeSelf;
 
-        public ConfirmDialog(Canvas hud, Font font)
+        public ConfirmDialog(Canvas hud, Font font) : this(hud.transform,font) {}
+
+        public ConfirmDialog(Transform parentRoot, Font font)
         {
             Image Box(Transform parent,string name,float x,float y,float w,float h,Color color)
             {
@@ -27,6 +30,7 @@ namespace Sanctuary
                 image.raycastTarget=false;
                 return image;
             }
+            defaultFont=font;
             Text Label(Transform parent,string name,int y,int w,int h,int size,Color tint)
             {
                 var text=new GameObject(name,typeof(RectTransform),typeof(Text)).GetComponent<Text>();
@@ -40,19 +44,24 @@ namespace Sanctuary
                 text.raycastTarget=false;
                 return text;
             }
-            var overlay=Box(hud.transform,"Confirmation",0,0,0,0,new Color(.035f,.023f,.015f,.63f));
+            var overlay=Box(parentRoot,"Confirmation",0,0,0,0,new Color(.035f,.023f,.015f,.63f));
             overlay.sprite=null;
             overlay.raycastTarget=true;
             shade=overlay.rectTransform;
             shade.anchorMin=Vector2.zero;
             shade.anchorMax=Vector2.one;
-            shade.sizeDelta=Vector2.one*480;
+            shade.sizeDelta=Vector2.one*4000;
             var rim=WorkbenchArt.Plate(shade,"Rim",WorkbenchArt.Panel,0,0,904,610);
             var card=Box(rim.transform,"Dialog",0,0,880,584,Color.clear).transform;
             heading=Label(card,"Title",181,690,80,50,new Color32(255,217,145,255));
             WorkbenchArt.Engrave(heading);
             icon=Box(card,"Icon",-254,24,188,182,Color.white);
             icon.preserveAspect=true;
+            materialIcon=new GameObject("Material",typeof(RectTransform)).AddComponent<RawImage>();
+            materialIcon.rectTransform.SetParent(card,false);
+            materialIcon.rectTransform.anchoredPosition=new Vector2(-294,24);
+            materialIcon.rectTransform.sizeDelta=Vector2.one*155;
+            materialIcon.raycastTarget=false;
             body=Label(card,"Message",24,700,194,35,new Color32(255,246,227,255));
             body.lineSpacing=1.22f;
             body.gameObject.AddComponent<Shadow>();
@@ -75,15 +84,29 @@ namespace Sanctuary
         }
 
         public bool Show(string title,string message,Action confirmed,Action cancelled=null,
-            string confirmText="确认",string cancelText="取消",Sprite illustration=null,bool destructive=false)
+            string confirmText="确认",string cancelText="取消",Sprite illustration=null,bool destructive=false,Font typeface=null,
+            int materialIndex=-1)
         {
             if(IsOpen)return false;
+            heading.font=body.font=accept.font=cancel.font=typeface?typeface:defaultFont;
             heading.text=title;
+            var materialAtlas=materialIndex>=0?World.Supplies.Atlas(materialIndex):null;
+            materialIcon.gameObject.SetActive(materialAtlas!=null);
+            if(materialAtlas)
+            {
+                materialIcon.texture=materialAtlas;
+                materialIcon.uvRect=World.Supplies.IconUV(materialIndex);
+                World.ElementShine.Bind(materialIcon.gameObject,materialIndex);
+            }
+            body.fontSize=materialAtlas?29:35;
+            body.resizeTextForBestFit=materialAtlas!=null;
+            body.resizeTextMinSize=22;
+            body.resizeTextMaxSize=body.fontSize;
             body.text=message;
             icon.enabled=illustration!=null;
             icon.sprite=illustration;
-            body.rectTransform.anchoredPosition=new Vector2(illustration?102:0,24);
-            body.rectTransform.sizeDelta=new Vector2(illustration?522:710,194);
+            body.rectTransform.anchoredPosition=new Vector2(illustration?102:materialAtlas?84:0,24);
+            body.rectTransform.sizeDelta=new Vector2(illustration?522:materialAtlas?562:710,194);
             accept.text=confirmText;
             cancel.text=cancelText;
             primary.uvRect=destructive?WorkbenchArt.Red:WorkbenchArt.Steel;

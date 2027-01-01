@@ -6,8 +6,17 @@ namespace Sanctuary.World
     public class BattleView : MonoBehaviour
     {
         readonly Dictionary<string,Sprite> sprites=new Dictionary<string,Sprite>();
-        readonly Dictionary<Fighter,Transform> bars=new Dictionary<Fighter,Transform>();
-        readonly List<SpriteRenderer> flashes=new List<SpriteRenderer>();
+        readonly Dictionary<Fighter,HealthBar> bars=new Dictionary<Fighter,HealthBar>();
+        readonly Stack<HealthBar> idleBars=new Stack<HealthBar>();
+        HeroEffects effects;
+        CombatFeedback feedback;
+        internal CombatSounds Sounds {get; private set;}
+        internal void EnableSounds()
+        {
+            if(Application.isPlaying && Home.InterfaceSounds.EffectsEnabled)
+                Sounds??=new CombatSounds(gameObject);
+        }
+        internal HeroEffects Skills=>effects??=new HeroEffects(transform,Face);
         static readonly Quaternion Face=Quaternion.Euler(55,0,0);
         public static Color Tint(UnitData d)
         {
@@ -50,62 +59,108 @@ namespace Sanctuary.World
             return r;
         }
         public const float ProjectileHeight=1.2f*BattleAssets.CombatScale;
-        public Transform Projectile(string key,Vector3 pos,Vector3 dir,float size,UnitData d)
-        {
-            var t=Draw(key,pos+Vector3.up*ProjectileHeight,size,Tint(d)).transform;
-            t.rotation=Face*Quaternion.Euler(0,0,Mathf.Atan2(dir.z*.819f,dir.x)*Mathf.Rad2Deg);
-            return t;
-        }
-        public void Flash(string key,Vector3 point,float size,Color color)
-        {
-            bool ring=key=="Ring";
-            var r=Draw(key,point+Vector3.up*(ring?.04f:1.5f*BattleAssets.CombatScale),size,color);
-            if(ring)r.transform.rotation=Quaternion.Euler(90,0,0);
-            flashes.Add(r);
-        }
         public void UpdateEffects(float dt)
         {
-            for(int i=flashes.Count-1;i>=0;i--)
-            {
-                var r=flashes[i];
-                var c=r.color;
-                c.a-=dt*3;
-                r.color=c;
-                if(c.a>0)continue;
-                Remove(r.gameObject);
-                flashes.RemoveAt(i);
-            }
+            feedback?.Step(dt);
+            effects?.FinishFrame(dt);
         }
+        sealed class HealthBar
+        {
+            public SpriteRenderer rail;
+            public TextMesh label;
+            public Vector4 values;
+        }
+        Font levelFont;
+        Material vitals;
+        MaterialPropertyBlock properties;
+        static readonly int Vitals=Shader.PropertyToID("_Vitals");
+
+        HealthBar MakeBar(bool hero)
+        {
+            if(!vitals)vitals=new Material(Resources.Load<Shader>("SkillArt/Vitals"));
+            var rail=Draw("Bar",Vector3.zero,1,Color.white);
+            rail.sharedMaterial=vitals;
+            rail.sortingOrder=5;
+            float width=hero?1.02f:1.26f;
+            rail.transform.localScale=new Vector3(width,width*48/128,1);
+            var label=new GameObject("LevelText").AddComponent<TextMesh>();
+            label.transform.SetParent(rail.transform,false);
+            label.transform.localScale=new Vector3(1,128f/48,1);
+            label.transform.localPosition=new Vector3(22f/128-.5f,.015f,-.02f);
+            if(!levelFont)levelFont=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            label.font=levelFont;
+            var renderer=label.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial=levelFont.material;
+            renderer.sortingOrder=6;
+            label.anchor=TextAnchor.MiddleCenter;
+            label.fontStyle=FontStyle.Bold;
+            label.fontSize=48;
+            return new HealthBar{rail=rail,label=label};
+        }
+
         public void Register(Fighter f)
         {
-            var bg=Draw("Bar",f.Pos,1,Color.black).transform;
-            bg.localScale=new Vector3(f.Hero?1.1f*BattleAssets.CombatScale:1.42f,.126f,1);
-            var fill=Draw("Bar",f.Pos,1,f.Hero?Home.HomeScene.Green:new Color(1,.27f,.24f));
-            fill.sortingOrder=4;
-            fill.transform.SetParent(bg,false);
-            fill.transform.localRotation=Quaternion.identity;
-            bars.Add(f,bg);
+            f.Changed+=ShowChange;
+            var bar=!f.Hero && idleBars.Count>0?idleBars.Pop():MakeBar(f.Hero);
+            bar.label.text=f.level.ToString();
+            bar.label.characterSize=f.level<10?.058f:.043f;
+            bar.values=new Vector4(-1,0,0,0);
+            bar.rail.gameObject.SetActive(true);
+            bars.Add(f,bar);
             Health(f);
         }
-        public void Health(Fighter f)
+        void ShowChange(Fighter f,Fighter.Change change,float amount)
+        {
+            if(change==Fighter.Change.Damage || change==Fighter.Change.Absorbed)
+                Sounds?.Hit();
+            feedback??=new CombatFeedback(this,Face);
+            feedback.Show(f,change,amount);
+        }
+
+        internal static Vector3 BarPosition(Fighter f)=>f.Pos+Vector3.up*(2.8f*BattleAssets.CombatScale)
+            +(f.data.kind=="Monster"?Vector3.forward*.35f:Vector3.zero);
+
+        public void Health(Fighter f,float dt=0)
         {
             var bar=bars[f];
-            bar.position=f.Pos+Vector3.up*((f.Hero?2.2f:2.6f)*BattleAssets.CombatScale);
-            if(!f.Hero)bar.position+=Vector3.forward*.35f;
-            var fill=bar.GetChild(0);
-            fill.localPosition=new Vector3((f.Ratio-1)*.48f,0,-.01f);
-            fill.localScale=new Vector3(f.Ratio*.96f,.7f,1);
-            if(f.Hero)fill.GetComponent<SpriteRenderer>().color=f.shield>0?Color.cyan:
-                f.blessing!=null?Home.HomeScene.Gold:Home.HomeScene.Green;
+            bar.rail.transform.position=BarPosition(f);
+            float hp=Mathf.Clamp01(f.Ratio);
+            float trail=Mathf.MoveTowards(Mathf.Max(hp,bar.values.y),hp,dt*.75f);
+            var next=new Vector4(hp,trail,Mathf.Clamp01(f.shield/f.Max),f.Hero?1:0);
+            if(bar.values!=next)
+            {
+                bar.values=next;
+                properties??=new MaterialPropertyBlock();
+                properties.SetVector(Vitals,next);
+                bar.rail.SetPropertyBlock(properties);
+            }
+            bar.label.color=f.blessing!=null?Home.HomeScene.Gold:Color.white;
         }
-        public void Unregister(Fighter f)
+        public void Unregister(Fighter f,bool destroyBody=true)
         {
-            Remove(bars[f].gameObject);
+            f.Changed-=ShowChange;
+            feedback?.Detach(f);
+            var bar=bars[f];
+            if(destroyBody)
+            {
+                Remove(bar.rail.gameObject);
+                Remove(f.body.gameObject);
+            }
+            else
+            {
+                bar.rail.gameObject.SetActive(false);
+                idleBars.Push(bar);
+            }
             bars.Remove(f);
-            Remove(f.body.gameObject);
         }
         void OnDestroy()
         {
+            foreach(var f in bars.Keys)f.Changed-=ShowChange;
+            effects?.Dispose();
+            if(vitals)
+            {
+                if(Application.isPlaying)Destroy(vitals);else DestroyImmediate(vitals);
+            }
             foreach(var s in sprites.Values)
                 if(Application.isPlaying)Destroy(s);else DestroyImmediate(s);
         }

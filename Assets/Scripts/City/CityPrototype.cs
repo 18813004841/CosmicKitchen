@@ -7,14 +7,19 @@ namespace Sanctuary.City
     {
         public Camera mapCamera;
         [SerializeField] StickmanSkin visitorPrefab;
+        [InspectorName("地形尺寸 (宽 × 深)"),Tooltip("X 为宽度，Y 为纵深。每轴 50–520，单位为世界单位。")]
+        public Vector2Int citySize=CityPlan.DefaultSize;
+        void OnValidate()=>citySize=CityPlan.ClampSize(citySize);
         public int seed=70931;
+        [InspectorName("藤蔓商业街")] public bool gardenStreet=true;
+        bool builtGarden;
         public bool randomOnPlay=true;
         public CityPlan Plan {get;private set;}
         public CityBuildings Cabin {get;private set;}
         public bool Inspecting {get;private set;}
         bool autoWalk,entering;
         Mesh mesh;
-        Material material;
+        Material material,barrier;
         CityMinimap minimap;
         int builtSeed;
         float zoom=1;
@@ -37,25 +42,44 @@ namespace Sanctuary.City
         }
         public void Generate()
         {
+            if(Plan==null || Plan.Dimensions!=citySize)
+            {
+                minimap?.Dispose();
+                minimap=null;
+            }
+            Plan=new CityPlan(seed,citySize);
+            if(mesh && builtGarden!=gardenStreet)
+            {
+                Cabin?.Dispose();
+                Cabin=null;
+                if(Application.IsPlaying(gameObject))Destroy(material);else DestroyImmediate(material);
+                material=null;
+            }
             if(!mesh)
             {
                 mesh=new Mesh{name="Ruined streets",hideFlags=HideFlags.HideAndDontSave};
-                material=CityMesh.StreetMaterial();
                 GetComponent<MeshFilter>().sharedMesh=mesh;
-                GetComponent<MeshRenderer>().sharedMaterial=material;
+                barrier=CityMesh.BarrierMaterial();
+            }
+            builtGarden=gardenStreet;
+            if(!material)
+            {
+                material=gardenStreet?CityMesh.GardenMaterial(Plan):CityMesh.StreetMaterial(Plan);
+                GetComponent<MeshRenderer>().sharedMaterials=new[]{material,barrier};
             }
             builtSeed=seed;
-            Plan=new CityPlan(seed);
-            new CityMesh(Plan,mesh,seed);
-            if(Cabin==null)Cabin=new CityBuildings(transform,mapCamera);
+            material.SetVector("_Extent",new Vector4(Plan.Width/2,Plan.Depth/2,0,0));
+            new CityMesh(Plan,mesh,seed,garden:gardenStreet);
+            if(Cabin==null)Cabin=new CityBuildings(transform,mapCamera,gardenStreet);
             Cabin.Place(Plan,visitorPrefab);
+            if(gardenStreet)Cabin.BakeSun(Plan,mesh,material);
             if(minimap==null)
             {
                 var shader=Resources.Load<Shader>("World/CityMinimap");
-                if(shader)minimap=new CityMinimap(mapCamera,shader);
+                if(shader)minimap=new CityMinimap(Plan.Dimensions,mapCamera,shader);
             }
             minimap?.Bake(Plan);
-            if(Inspecting)Visit(Cabin.Type);
+            if(Inspecting)Visit(Plan.counts[Cabin.Type]>0?Cabin.Type:0);
             else
             {
                 Cabin.ShowVisitor(true,Cabin.Type);
@@ -68,7 +92,7 @@ namespace Sanctuary.City
             if(Plan.counts[type]==0)
             {
                 int size=CityPlan.Size(type);
-                int index=Plan.lots.FindLastIndex(l=>l.Through && CityPlan.Size(l.type)==size);
+                int index=Plan.lots.FindLastIndex(l=>l.type<CityPlan.BuildingCount && l.type!=0 && CityPlan.Size(l.type)==size);
                 if(index<0)return;
                 var lot=Plan.lots[index];
                 Plan.counts[lot.type]--;
@@ -76,6 +100,7 @@ namespace Sanctuary.City
                 Plan.lots[index]=lot;
                 Plan.counts[type]++;
                 Cabin.Place(Plan,visitorPrefab);
+                if(gardenStreet)Cabin.BakeSun(Plan,mesh,material);
                 minimap?.Bake(Plan);
             }
             Inspecting=true;autoWalk=false;dragging=false;
@@ -109,9 +134,9 @@ namespace Sanctuary.City
                 return;
             }
             mapCamera.transform.rotation=Quaternion.Euler(90,0,0);
-            mapCamera.orthographicSize=Mathf.Max(113,135/aspect)/zoom;
-            float x=Mathf.Max(0,134-mapCamera.orthographicSize*aspect);
-            float y=Mathf.Max(0,112-mapCamera.orthographicSize);
+            mapCamera.orthographicSize=Mathf.Max(Plan.Depth/2+5,(Plan.Width/2+5)/aspect)/zoom;
+            float x=Mathf.Max(0,Plan.Width/2+4-mapCamera.orthographicSize*aspect);
+            float y=Mathf.Max(0,Plan.Depth/2+4-mapCamera.orthographicSize);
             focus=new Vector2(Mathf.Clamp(focus.x,-x,x),Mathf.Clamp(focus.y,-y,y));
             mapCamera.transform.position=new Vector3(focus.x,180,focus.y);
             if(Cabin.HasVisitor)minimap?.ShowLocation(Cabin.VisitorPosition,Cabin.VisitorForward);
@@ -122,9 +147,10 @@ namespace Sanctuary.City
             if(!mapCamera)return;
             if(!Application.IsPlaying(gameObject))
             {
-                if(builtSeed!=seed || !mesh)Generate();
+                if(builtSeed!=seed || !mesh || Plan==null || Plan.Dimensions!=citySize || builtGarden!=gardenStreet)Generate();
                 return;
             }
+            if(builtGarden!=gardenStreet)Generate();
             if(Input.GetKeyDown(KeyCode.R))Randomize();
             if(Input.GetKeyDown(KeyCode.F))ToggleMap();
             if(Input.GetKeyDown(KeyCode.H))Visit();
@@ -213,8 +239,8 @@ namespace Sanctuary.City
         {
             minimap?.Dispose();minimap=null;
             Cabin?.Dispose();Cabin=null;
-            if(Application.IsPlaying(gameObject)){Destroy(mesh);Destroy(material);}
-            else {DestroyImmediate(mesh);DestroyImmediate(material);}
+            if(Application.IsPlaying(gameObject)){Destroy(mesh);Destroy(material);Destroy(barrier);}
+            else {DestroyImmediate(mesh);DestroyImmediate(material);DestroyImmediate(barrier);}
             mesh=null;material=null;
         }
     }

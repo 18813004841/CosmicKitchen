@@ -5,9 +5,24 @@ namespace Sanctuary.World
 {
     [Serializable] public class UnitData
     {
+        [NonSerialized] public int cardKey;
+        public int FormationId => cardKey==0?id:cardKey;
+        public UnitData Copy() => (UnitData)MemberwiseClone();
         public int id,level,skillId,unlock;
         public string name,role,element,kind,model,skin,job,skill;
         public bool owned;
+        public UnitData NeutralRecruit(int newId)
+        {
+            var unit=(UnitData)MemberwiseClone();
+            unit.id=newId;
+            unit.level=1;
+            unit.name=role;
+            unit.element="无";
+            unit.skin="Original";
+            unit.owned=false;
+            unit.a=unit.b=unit.c=0;
+            return unit;
+        }
         public float hp,attack,armor,hpGain,attackGain,armorGain,speed,speedGain;
         public float power,a,b,c,cd,duration,range,width,radius,velocity,effectTime,spread;
     }

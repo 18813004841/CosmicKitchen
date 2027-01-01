@@ -37,8 +37,23 @@ for r in rows('角色'):
            speedGain=0 if hero else g['K'])
     for key,col in zip('hp attack armor hpGain attackGain armorGain'.split(),'BCDEFG' if hero else 'DEFGHI'):
         u[key]=g[col]
+    # The workbook stores the original V3 values. Apply the expedition balance
+    # once on export, keeping starter hero stats unchanged.
+    if not hero:
+        u['hp']=round(u['hp']*1.4,2)
+        u['attack']=round(u['attack']*2.2,2)
+    gains=(3.5,3.75,2.5) if hero else (2.5,3.25,1.5)
+    for key,factor in zip(('hpGain','attackGain','armorGain'),gains):
+        u[key]=round(u[key]*factor,2)
     for key,col in zip('power a b c cd duration range width radius velocity effectTime spread'.split(),'IKMWOPQRSTYZ'):
         u[key]=s.get(col,0)
+    if u['job']=='Healer':
+        # Shield, regeneration and splash healing also scale with base healing.
+        u.update(power=.8,cd=6.0)
+        if u['element']=='光':
+            u.update(a=.45,c=.35)  # Normal bonus and extra rescue below 30% HP.
+        elif u['element']=='暗':
+            u['b']=.15  # Damage converted to healing per nearby enemy.
     units.append(u)
 assert len(set(u['id'] for u in units))==len(units)==47
 (root/'Assets/Configs/Resources/Battle.json').write_text(json.dumps(dict(units=units,items=items),ensure_ascii=False,indent=2),encoding='utf8')

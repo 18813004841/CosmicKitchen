@@ -10,10 +10,10 @@ namespace Sanctuary.Home
         [Header("Player resources")]
         public HomeResources resources = new HomeResources {
             level=18, experience=80, experienceRequired=100,
-            stamina=36, staminaMax=50, coins=12680, diamonds=320
+            stamina=36, staminaMax=50, diamonds=320
         };
 
-        public void RefreshResources() => warehouse?.ResourcesBar.Display(resources);
+        public void RefreshResources() => warehouse?.ResourcesBar.Display(resources,Loot.energy);
 
         [Header("Window rain")]
         [Range(0,2)] public float rainSpeed = 1;
@@ -21,13 +21,77 @@ namespace Sanctuary.Home
 
         [Header("Launch")]
         public bool cityBattles=true;
+        public World.LootRules lootRules=new World.LootRules();
+        [InspectorName("怪物警戒半径"),Range(2,14)]
+        public float enemyAlertRadius=8f;
+        [InspectorName("统一覆盖所有等级尺寸")]
+        public bool overrideCitySize;
+        [InspectorName("统一尺寸 (宽 × 深)"),Tooltip("X 为宽度，Y 为纵深。每轴 50–520，下一次出战生效。")]
+        public Vector2Int citySize=City.CityPlan.DefaultSize;
+        static readonly Vector2Int[] DefaultCitySizes={
+            new Vector2Int(50,50), // Lv.1
+            new Vector2Int(70,56), // Lv.2
+            new Vector2Int(64,88), // Lv.3
+            new Vector2Int(104,76), // Lv.4
+            new Vector2Int(92,124), // Lv.5
+            new Vector2Int(144,112), // Lv.6
+            new Vector2Int(132,168), // Lv.7
+            new Vector2Int(192,160), // Lv.8
+            new Vector2Int(184,224), // Lv.9
+            new Vector2Int(260,216), // Lv.10
+            new Vector2Int(246,300), // Lv.11
+            new Vector2Int(340,284), // Lv.12
+            new Vector2Int(320,396), // Lv.13
+            new Vector2Int(456,364), // Lv.14
+            new Vector2Int(520,420), // Lv.15
+        };
+        [SerializeField] Vector2Int[] citySizes=(Vector2Int[])DefaultCitySizes.Clone();
+        readonly Vector2[] lastCitySizes=new Vector2[ShelterBoard.MaxLevel];
+        public Vector2Int CitySizeForLevel(int level)
+        {
+            if(overrideCitySize)return City.CityPlan.ClampSize(citySize);
+            int index=Mathf.Clamp(level,1,ShelterBoard.MaxLevel)-1;
+            var size=citySizes!=null && index<citySizes.Length?citySizes[index]:Vector2Int.zero;
+            return size==Vector2Int.zero?DefaultCitySizes[index]:City.CityPlan.ClampSize(size);
+        }
+        public Vector2 RollCitySize(int level,int seed)
+        {
+            var basis=CitySizeForLevel(level);
+            if(overrideCitySize || level==1)return basis;
+            int index=Mathf.Clamp(level,1,ShelterBoard.MaxLevel)-1;
+            // Factor the area in tenths of a world unit. Keep the building tier of the reference map.
+            int area=basis.x*basis.y*100;
+            int shortSide=Math.Min(basis.x,basis.y);
+            int minimum=shortSide>=160?1600:shortSide>=90?900:500;
+            var random=new System.Random(seed);
+            Vector2 result=basis;
+            int count=0;
+            for(int width=minimum;width<=5200;width++)
+            {
+                if(area%width!=0)continue;
+                int depth=area/width;
+                if(depth<minimum || depth>5200)continue;
+                if(Math.Max(width,depth)>2*Math.Min(width,depth) && Math.Min(width,depth)!=shortSide*10)continue;
+                var candidate=new Vector2(width*.1f,depth*.1f);
+                if(candidate==lastCitySizes[index])continue;
+                if(random.Next(++count)==0)result=candidate;
+            }
+            lastCitySizes[index]=result;
+            return result;
+        }
+        void OnValidate()
+        {
+            citySize=City.CityPlan.ClampSize(citySize);
+            Array.Resize(ref citySizes,ShelterBoard.MaxLevel);
+            for(int i=0;i<citySizes.Length;i++)
+                citySizes[i]=citySizes[i]==Vector2Int.zero?DefaultCitySizes[i]:City.CityPlan.ClampSize(citySizes[i]);
+        }
         public bool demo;
         public int[] demoLayout = {
-            5,4,0,3,0,
-            1,0,2,0,1,
-            0,2,2,0,3,
-            0,0,0,1,0,
-            1,0,0,0,4
+            5,4,0,3,
+            1,0,2,1,
+            0,2,2,3,
+            1,1,0,4
         };
         public Camera sceneCamera;
         public Canvas hud;
@@ -49,13 +113,13 @@ namespace Sanctuary.Home
         public ShelterBoard Board { get; private set; }
         public static readonly Color Gold = ColorOf(0xFFCA4B), Green = ColorOf(0x61FFC3),
             Blue = ColorOf(0x63CFFF), White = ColorOf(0xF6F8FF), Soft = ColorOf(0xADBEDB);
-        static readonly string[] Names = {"避难所仓库","茅草屋","小木屋","小土屋","小平房","加固瓦房",
+        internal static readonly string[] Names = {"避难所仓库","茅草屋","小木屋","小土屋","小平房","加固瓦房",
             "红砖哨屋","钢箱堡垒","远望通讯站","柴油动力站","双塔要塞",
             "黑曜熔核堡","苍穹之城","引力星环","浮空方舟","恒星王座"};
         const string SaveKey = "Shelter.Home.v1";
         const string SpecialKey = "Shelter.Special.v1";
         // Stable bit order shared with the two rows of the Elements texture.
-        internal const string Elements = "光暗金木水火土";
+        internal const string Elements = World.Supplies.Elements;
         int specialMask;
 
         public bool UnlockShelter(string element)
@@ -72,9 +136,11 @@ namespace Sanctuary.Home
             warehouse.ShowShelters(specialMask);
             return true;
         }
-        [Serializable] class SaveData { public int[] levels; }
+        [Serializable] class SaveData { public int[] levels; public World.LootBag loot; }
+        public World.LootBag Loot {get;private set;}=new World.LootBag();
         [Header("Battle • V3")]
         public int[] extraHeroIds = new int[0];
+        [Tooltip("仅在 Demo 初始化时添加测试卡，不影响正式存档")]
         public bool previewAllHeroes;
         public int teamSpeedItem;
         [Range(1,20)] public int previewLevel = 1;
@@ -85,7 +151,7 @@ namespace Sanctuary.Home
         internal Material WindowRain {get;private set;}
         readonly Material[] animated = new Material[3];
 
-        Material HouseMaterial(int level) => level>=13 ? animated[level-13] : defaultHouse;
+        internal Material HouseMaterial(int level) => level>=13 ? animated[level-13] : defaultHouse;
 
         void OnDestroy()
         {
@@ -102,13 +168,22 @@ namespace Sanctuary.Home
                 }
         }
 
-        public bool OwnsHero(World.UnitData unit)
+        public bool OwnsHero(World.UnitData unit) => Loot.Strongest(unit.id)!=null;
+
+        void InitializeCards()
         {
-            bool all = previewAllHeroes;
+            var data=World.BattleData.Load();
+            Loot.Prepare(data,extraHeroIds);
+            if(!demo)return;
+            bool all=previewAllHeroes;
 #if UNITY_EDITOR
-            all |= World.Expedition.EditorAllHeroes;
+            all|=World.Expedition.EditorAllHeroes;
 #endif
-            return unit.owned || all || Array.IndexOf(extraHeroIds,unit.id)>=0;
+            if(!all)return;
+            foreach(var unit in data.units)
+                if(unit.kind=="Hero" && !OwnsHero(unit))
+                    Loot.cards.Add(new World.HeroCard{key=unit.id,id=unit.id,
+                        level=previewAllHeroes?previewLevel:unit.level});
         }
 
         public static Color ColorOf(int rgb) => new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,255);
@@ -117,20 +192,27 @@ namespace Sanctuary.Home
 
         public void Initialize()
         {
-            chineseFont = Resources.Load<Font>("Home/WorkbenchUI") ?? chineseFont;
-            if (!chineseFont)
-                chineseFont = Font.CreateDynamicFontFromOSFont(new[] {"Microsoft YaHei","PingFang SC","Noto Sans CJK SC","SimHei","Arial"},40);
+            chineseFont = World.Supplies.Font;
             foreach (var text in hud.GetComponentsInChildren<Text>(true)) text.font = chineseFont;
             enter.onClick.AddListener(Enter);
             var start = new int[ShelterBoard.Size];
-            start[12] = 1;
+            start[ShelterBoard.Starter] = 1;
             if (demo) start = demoLayout;
             else if (PlayerPrefs.HasKey(SaveKey))
             {
                 var data = JsonUtility.FromJson<SaveData>(PlayerPrefs.GetString(SaveKey));
-                if (data != null && data.levels != null && data.levels.Length == start.Length &&
-                    Array.TrueForAll(data.levels, v=>v>=0 && v<=ShelterBoard.MaxLevel)) start = data.levels;
+                if (data != null && data.levels != null &&
+                    (data.levels.Length==start.Length || data.levels.Length==ShelterBoard.LegacySize) &&
+                    Array.TrueForAll(data.levels, v=>v>=0 && v<=ShelterBoard.MaxLevel))
+                {
+                    if(data.loot!=null) Loot=data.loot;
+                    Loot.shelters ??= new System.Collections.Generic.List<int>();
+                    start=data.levels.Length==ShelterBoard.LegacySize
+                        ?ShelterBoard.Migrate(data.levels,Loot.shelters):data.levels;
+                }
             }
+            InitializeCards();
+            Loot.RememberStock(start);
             defaultHouse=slots[0].house.sharedMaterial;
             var shader=Resources.Load<Shader>("Home/ShelterEnergy");
             for(int i=0;i<animated.Length;i++)
@@ -149,6 +231,7 @@ namespace Sanctuary.Home
             Confirmation = new ConfirmDialog(hud,chineseFont);
             RefreshResources();
             specialMask = demo ? 0 : PlayerPrefs.GetInt(SpecialKey,0);
+            for(int i=0;i<Elements.Length;i++)if(Loot.shelterRanks[i]>0)specialMask|=1<<i;
             warehouse.ShowShelters(specialMask);
             Fit();
             Refresh();
@@ -175,15 +258,42 @@ namespace Sanctuary.Home
             safe = GameViewport.SafeArea;
             if (safe.width <= 0 || safe.height <= 0) return;
             float units = Mathf.Max(1080 / safe.width, 1920 / safe.height);
+            warehouse.Fit(safe,units);
             sceneCamera.orthographicSize = height * units / 2;
             sceneCamera.transform.position = new Vector3((width/2f-safe.center.x)*units,
                 (height/2f-safe.center.y)*units,-100);
         }
 
-        void Save()
+        internal void Receive(World.LootBag bag)
         {
+            Loot.heroes.AddRange(bag.heroes);
+            Loot.Prepare(World.BattleData.Load(),extraHeroIds);
+            Loot.shelters.AddRange(bag.shelters);
+            Loot.RememberFinds(bag);
+            for(int i=0;i<World.Supplies.Count;i++)Loot.supplies[i]+=bag.supplies[i];
+            // Settle before playing the receipt. Previously stored cores remain available.
+            Loot.energy+=bag.CoreEnergy;
+            Save();
+            RefreshResources();
+        }
+
+        internal bool PlaceStored(int index)
+        {
+            int slot=Array.IndexOf(Board.Levels,0);
+            if(Board.Moving || slot<0 || index<0 || index>=Loot.shelters.Count)return false;
+            Board.Levels[slot]=Loot.shelters[index];
+            Loot.shelters.RemoveAt(index);
+            Board.Select(slot);
+            Save();
+            Refresh();
+            return true;
+        }
+
+        internal void Save()
+        {
+            Loot.RememberStock(Board.Levels);
             if (demo) return;
-            PlayerPrefs.SetString(SaveKey,JsonUtility.ToJson(new SaveData {levels=Board.Levels}));
+            PlayerPrefs.SetString(SaveKey,JsonUtility.ToJson(new SaveData {levels=Board.Levels,loot=Loot}));
             PlayerPrefs.Save();
         }
 
@@ -244,7 +354,12 @@ namespace Sanctuary.Home
                     },confirmText:"确认删除",illustration:shelters[level-1],destructive:true);
                 return;
             }
-            if (hover >= 0 && Board.Place(hover)) Save();
+            var action=Board.ActionAt(hover);
+            if (Board.Place(hover))
+            {
+                Save();
+                if(action==ShelterBoard.Drop.Merge)warehouse.PlayMerge();
+            }
             FinishDrag();
         }
 
@@ -321,7 +436,8 @@ namespace Sanctuary.Home
                 s.plusH.enabled = s.plusV.enabled = available;
                 s.plusH.color = s.plusV.color = target ? Gold : new Color(.68f,.85f,.89f,.52f);
             }
-            capacity.text = count+" / 25";
+            capacity.text = count+" / "+ShelterBoard.Size;
+            if(Loot.shelters.Count>0)capacity.text+="  +"+Loot.shelters.Count;
             warehouse.Refresh(selected);
             current.enabled = selected;
             if (selected) current.sprite = shelters[level-1];

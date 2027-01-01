@@ -6,8 +6,8 @@ namespace Sanctuary.Home.Editor
 {
     public static class HeroMenu
     {
-        const string Add="Sanctuary/添加所有英雄";
-        const string Restore="Sanctuary/恢复原有英雄";
+        const string Add="Sanctuary/Demo/添加所有英雄";
+        const string Restore="Sanctuary/Demo/恢复原有英雄";
 
         [MenuItem(Add,false,100)]
         public static void AddAll() => Apply(true);
@@ -29,10 +29,7 @@ namespace Sanctuary.Home.Editor
         {
             Expedition.EditorAllHeroes=all;
             Menu.SetChecked(Add,all);
-            var trip=Object.FindObjectOfType<Expedition>();
-            if(trip)trip.RefreshEditorRoster();
-            Debug.Log((all?"已添加所有英雄":"已恢复原有英雄")+"（仅编辑器）。"+
-                (trip && trip.Exploring?"当前战斗阵容不变，下次选人时生效。":""));
+            Debug.Log((all?"启用全部测试卡":"关闭全部测试卡")+"，下次初始化 Demo 生效，不影响正式存档。");
         }
     }
 }

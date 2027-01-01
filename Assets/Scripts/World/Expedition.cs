@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 
 namespace Sanctuary.World
 {
-    public sealed class Expedition : MonoBehaviour
+    public sealed partial class Expedition : MonoBehaviour
     {
         // One engine unit is 100 design pixels on the XZ plane.
         public const float Width = 10 * 1080 / 100f, Depth = 5 * 1920 / 100f;
@@ -13,24 +13,36 @@ namespace Sanctuary.World
         const string FormationKey = "Shelter.Formation.v1";
         const float WorldViewScale = 1.6f;
         public int Level { get; private set; }
+        // 40% weaker, 50% matching, 10% stronger. Excess at either cap stays local.
+        public static int EnemyLevel(int shelter,int percentile) =>
+            Mathf.Clamp(shelter+(percentile<40?-1:percentile<90?0:1),1,ShelterBoard.MaxLevel);
         public float Speed => data.Get(3001).speed + data.Get(3001).speedGain * (Level - 1);
-        public float Interval => Level<=5 ? 2.5f - .35f * (Level - 1) : 1.1f / (1 + .12f * (Level - 5));
         public int Capacity => 12 + 4 * Level;
         public IReadOnlyList<int> Selection => selected;
         public bool Exploring { get; private set; }
+        public const float ExitRadius=5, ExitSeconds=3;
+        public Vector3 Entrance {get;private set;}
+        public Vector3 ExitCenter=>Entrance+Vector3.forward*ShelterGate.Offset;
+        public bool Extracting {get;private set;}
+        public float ExitProgress {get;private set;}
+        ShelterGate gate;
+        internal Vector3 ExitScreenPoint=>view.WorldToScreenPoint(gate.ButtonPoint);
+        bool AtEntrance => (squad.position-ExitCenter).sqrMagnitude<=ExitRadius*ExitRadius &&
+            (!CityField || CityField.CanReachShelter(squad.position,ExitCenter));
 
         readonly List<int> selected = new List<int>();
         Transform preview;
         FormationStage stage;
         GameObject ground;
-        bool deployed;
+        Mesh displayMesh;
+        bool deployed,leaving;
         public readonly List<UnitData> roster = new List<UnitData>();
         public Battle Combat {get;private set;}
         BattleData data;
         BattleAssets assets;
         public BattleView Art {get;private set;}
         BattleData.Item item;
-        public int HeroLevel(int index) => home.previewAllHeroes?home.previewLevel:roster[index].level;
+        public int HeroLevel(int index) => roster[index].level;
         HomeScene home;
         ExpeditionUI ui;
         Camera view;
@@ -38,11 +50,16 @@ namespace Sanctuary.World
         Material pavement;
         MeadowScenery scenery;
         public City.CityBattlefield CityField {get;private set;}
+        WorldPopulation population;
+        ExpeditionLoot loot;
+        internal int RoomCount=>loot.RoomCount;
+        internal int VisitedRooms=>loot.VisitedRooms;
+        readonly List<HeroCard> fallen=new List<HeroCard>();
+        const float PartySpeedScale=.7f;
+        public int PopulationSize=>population?.Count??0;
         readonly Dictionary<Transform,Vector3> offsets=new Dictionary<Transform,Vector3>();
         public Vector3 Heading {get;private set;}=Vector3.forward;
         Scene world;
-        float cooldown;
-        int edge;
         Vector2 bounds;
 
         public static void Open(HomeScene source, int level)
@@ -56,9 +73,22 @@ namespace Sanctuary.World
             }
             trip.home = source;
             trip.Level = level;
+            try
+            {
+                trip.Setup();
+            }
+            catch
+            {
+                root.SetActive(false);
+                if (trip.world.IsValid()) SceneManager.UnloadSceneAsync(trip.world);
+                else DestroyImmediate(root);
+                throw;
+            }
             source.gameObject.SetActive(false);
             source.sceneCamera.gameObject.SetActive(false);
-            trip.Setup();
+            if(Application.isPlaying && !FindObjectOfType<AudioListener>())
+                trip.view.gameObject.AddComponent<AudioListener>();
+            trip.PlayBattleMusic();
         }
 
         Transform Child(string label)
@@ -76,14 +106,22 @@ namespace Sanctuary.World
             view.clearFlags = CameraClearFlags.SolidColor;
             view.backgroundColor = HomeScene.ColorOf(0x101D30);
             squad = Child("Squad");
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            // Display only. A primitive quad requests MeshCollider, stripped in the mini game.
+            displayMesh = new Mesh {
+                name = "Expedition display",
+                vertices = new[] { new Vector3(-.5f,-.5f), new Vector3(-.5f,.5f),
+                    new Vector3(.5f,.5f), new Vector3(.5f,-.5f) },
+                uv = new[] { Vector2.zero, Vector2.up, Vector2.one, Vector2.right },
+                triangles = new[] { 0,1,2, 0,2,3 }
+            };
+            var floor = new GameObject("Quad",typeof(MeshFilter),typeof(MeshRenderer));
+            floor.GetComponent<MeshFilter>().sharedMesh = displayMesh;
             ground=floor;
             ground.SetActive(false);
             floor.transform.SetParent(transform, false);
             floor.transform.localRotation = Quaternion.Euler(90, 0, 0);
             // Extend the verge beyond the playable boundary so the camera can follow to the corners.
             floor.transform.localScale = new Vector3(Width + 60, Depth + 60, 1);
-            floor.GetComponent<Collider>().enabled = false;
             pavement = new Material(Resources.Load<Shader>("World/Meadow"));
             // Draw the meadow and its decorations before opaque combatants.
             pavement.renderQueue = 1998;
@@ -98,10 +136,12 @@ namespace Sanctuary.World
             RestoreFormation();
             Art=gameObject.AddComponent<BattleView>();
             Combat=new Battle(Art);
+            Combat.HeroKilled+=fighter=>{
+                fallen.Add(new HeroCard{id=fighter.data.id,level=fighter.level,key=fighter.data.cardKey});
+                if(fighter.data.cardKey!=0 && home.Loot.LoseHero(fighter.data.cardKey))home.Save();
+            };
             ui = gameObject.AddComponent<ExpeditionUI>();
-            ui.Initialize(this, home);
-            preview=Child("Formation");
-            stage=new FormationStage(preview,view);
+            ui.Initialize(this, home,view);
             Preview();
         }
 
@@ -109,9 +149,16 @@ namespace Sanctuary.World
         {
             roster.Clear();
             foreach(var u in data.units)
-                if(u.kind=="Hero" && home.OwnsHero(u))
-                    roster.Add(u);
-            if(roster.Count==0)roster.Add(data.Get(1001));
+            {
+                if(u.kind!="Hero")continue;
+                var best=home.Loot.Strongest(u.id);
+                if(best!=null)roster.Add(best.Unit(data));
+            }
+            for(int id=LootRules.RecruitStart;LootRules.Recruit(id);id++)
+            {
+                var best=home.Loot.Strongest(id);
+                if(best!=null)roster.Add(best.Unit(data));
+            }
         }
 
         // Roster indices change when heroes become available. Save stable IDs in slot order.
@@ -129,30 +176,43 @@ namespace Sanctuary.World
             selected.Clear();
             foreach (int id in ids)
             {
-                int index = roster.FindIndex(unit => unit.id == id);
+                int index = roster.FindIndex(unit => unit.FormationId == id);
+                if(index<0)
+                {
+                    int type=home.Loot.cards.Find(c=>c.key==id)?.id ?? id;
+                    index=roster.FindIndex(unit=>unit.id==type);
+                }
                 if (index >= 0 && !selected.Contains(index)) selected.Add(index);
                 if (selected.Count == Limit) break;
             }
         }
 
 #if UNITY_EDITOR
-        static string RosterKey => "Sanctuary.AllHeroes."+Application.dataPath;
+        static string RosterKey => "Sanctuary.DemoAllHeroes."+Application.dataPath;
         public static bool EditorAllHeroes
         {
             get => UnityEditor.EditorPrefs.GetBool(RosterKey,false);
             set => UnityEditor.EditorPrefs.SetBool(RosterKey,value);
         }
 
-        public void RefreshEditorRoster()
+#endif
+
+        void RefreshRoster()
         {
             if(deployed || !ui)return;
-            var ids=selected.ConvertAll(index=>roster[index].id);
+            var ids=selected.ConvertAll(index=>roster[index].FormationId);
             LoadRoster();
             SelectHeroes(ids);
-            if(ids.Count>0 && selected.Count==0)selected.Add(0);
             Preview();
         }
-#endif
+
+        bool Available(int index)
+        {
+            if(index<0 || index>=roster.Count)return false;
+            var unit=roster[index];
+            var best=home.Loot.Strongest(unit.id);
+            return best!=null && best.key==unit.cardKey && best.level==unit.level;
+        }
 
         Transform Hero(int id, Vector3 offset)
         {
@@ -162,15 +222,28 @@ namespace Sanctuary.World
             return actor;
         }
 
+        internal void ToggleStage()
+        {
+            if(deployed)return;
+            if(!preview)
+            {
+                preview=Child("Formation");
+                stage=new FormationStage(preview,view,displayMesh);
+            }
+            else preview.gameObject.SetActive(!preview.gameObject.activeSelf);
+            Preview();
+        }
+
         void Preview()
         {
-            stage.Update(this,assets,ui);
             ui.Refresh();
+            if(preview && preview.gameObject.activeSelf)stage.Update(this,assets,ui);
         }
 
         public void Toggle(int id)
         {
             if (deployed || id < 0 || id >= roster.Count) return;
+            if(!Available(id)){RefreshRoster();return;}
             if (!selected.Remove(id))
             {
                 if(selected.Count==Limit){ui.Full();return;}
@@ -182,16 +255,18 @@ namespace Sanctuary.World
         public void Deploy()
         {
             if (deployed || selected.Count == 0) return;
-            PlayerPrefs.SetString(FormationKey, string.Join(",", selected.ConvertAll(i => roster[i].id)));
+            if(!selected.TrueForAll(Available)){RefreshRoster();return;}
+            PlayerPrefs.SetString(FormationKey, string.Join(",", selected.ConvertAll(i => roster[i].FormationId)));
             PlayerPrefs.Save();
-            Art.Remove(preview.gameObject);
-            stage.Dispose();
+            if(preview)Art.Remove(preview.gameObject);
+            stage?.Dispose();
             stage=null;
             deployed = Exploring = true;
+            int seed=System.Guid.NewGuid().GetHashCode()&int.MaxValue;
             if(home.cityBattles)
             {
                 CityField=Child("City").gameObject.AddComponent<City.CityBattlefield>();
-                CityField.Build(view,System.Guid.NewGuid().GetHashCode()&int.MaxValue);
+                CityField.Build(view,seed,home.RollCitySize(Level,seed));
                 squad.position=CityField.StartPoint;
                 Combat.ClearPath=CityField.Clear;
             }
@@ -200,6 +275,7 @@ namespace Sanctuary.World
                 ground.SetActive(true);
                 scenery=Child("Scenery").gameObject.AddComponent<MeadowScenery>();
                 scenery.Build(Level);
+                scenery.ReserveEntrance();
             }
             // Center each row independently so even a two-person party stays symmetric.
             int front = Mathf.Min(3, selected.Count);
@@ -217,39 +293,37 @@ namespace Sanctuary.World
             }
             bounds = new Vector2(Width/2 - .75f - (front-1)*spacing*.5f,
                 Depth/2 - .75f - rowOffset);
-            ui.ShowMap();
+            Entrance=squad.position;
             Follow();
-            for (int i = 0; i < 4; i++) Spawn();
-            cooldown = Interval;
+            gate=new ShelterGate(Child("Shelter entrance"),Entrance,Level,displayMesh,home,view);
+            ui.ShowMap();
+            population=new WorldPopulation(this,assets,data,seed,scenery);
+            loot=new ExpeditionLoot(this,ui,view,home.lootRules,seed);
+            Art.EnableSounds();
             Step(Vector2.zero, 0);
         }
 
-        public static Vector3 Outside(int side, float along)
+        void PlayBattleMusic()
         {
-            float sign = side % 2 == 0 ? 1 : -1;
-            return side < 2 ? new Vector3(sign * (Width/2 + 1), 0, along * Depth/2)
-                            : new Vector3(along * Width/2, 0, sign * (Depth/2 + 1));
-        }
-
-        static readonly int[] EnemyPool={2001,3002,2002,3003,2003,3004,2004,3005,2005,3006,3001};
-        void Spawn()
-        {
-            int side=edge++%4;
-            float radius=2+view.orthographicSize*Mathf.Sqrt(view.aspect*view.aspect+1.5f);
-            Vector3 pos = CityField?CityField.Spawn(squad.position,side,radius):Outside(side,Random.Range(-1f, 1f));
-            // First wave preserves the original four Block zombies. Then cycle through all enemies.
-            var u=data.Get(edge<=4?3001:EnemyPool[(edge-5)%EnemyPool.Length]);
-            var enemy=assets.Spawn(u,pos,transform,BattleAssets.CombatScale);
-            enemy.rotation=Quaternion.LookRotation(squad.position-pos);
-            Combat.Add(new Fighter(u,enemy,Level));
-            ui.SetThreats(Combat.enemies.Count);
+            if(!Application.isPlaying)return;
+            var radio=home.GetComponent<RadioBuddy>();
+            if(radio && !radio.Listening)return;
+            var clip=Resources.Load<AudioClip>("World/EmberPatrol");
+            if(!clip)return;
+            var music=gameObject.AddComponent<AudioSource>();
+            music.playOnAwake=false;
+            music.spatialBlend=0;
+            music.loop=true;
+            music.volume=.23f;
+            music.clip=clip;
+            music.Play();
         }
 
         void Update()
         {
-            if (Exploring)
+            if (Exploring && !ui.HoldingPack)
             {
-                if(Input.GetKeyDown(KeyCode.F))ui.ToggleCityMap();
+                if(Input.GetKeyDown(KeyCode.F) || (ui.MapOpen && Input.GetKeyDown(KeyCode.Escape)))ui.ToggleCityMap();
                 var input = ui.Direction;
                 if (input == Vector2.zero)
                     input = Vector2.ClampMagnitude(new Vector2(Input.GetAxisRaw("Horizontal"),
@@ -261,44 +335,33 @@ namespace Sanctuary.World
 
         public void Step(Vector2 input, float dt)
         {
-            if (!Exploring) return;
+            if (!Exploring || ui.HoldingPack || ui.MapOpen) return;
             float speed=float.MaxValue;
             foreach(var f in Combat.party)
-                speed=Mathf.Min(speed,f.stun>0 || f.root>0?0:(f.data.speed+item.flat)*(1+item.rate)*(f.slow>0?1-f.slowRate:1));
+                speed=Mathf.Min(speed,f.stun>0 || f.root>0?0:(f.data.speed+item.flat)*(1+item.rate)*(f.slow>0?1-f.slowRate:1)*(f.bootsTime>0?1.3f:1));
             var pos = squad.position;
-            var deltaMove=new Vector3(input.x,0,input.y)*(speed*dt);
+            var deltaMove=new Vector3(input.x,0,input.y)*(speed*PartySpeedScale*dt);
             var next=CityField?CityField.Move(pos,deltaMove):scenery.Move(pos,deltaMove,Combat.party,bounds);
             if (next != pos)
             {
                 Heading=(next-pos).normalized;
                 foreach (var hero in Combat.party) hero.body.rotation = Quaternion.LookRotation(Heading);
                 squad.position = next;
-                if(CityField)
-                {
-                    CityField.Track(next);
-                    // Contract the formation against walls and widen again on open streets.
-                    foreach(var hero in Combat.party)
-                    {
-                        var offset=offsets[hero.body];
-                        var goal=CityField.Clear(next,next+offset)?offset:offset*.15f;
-                        var local=Vector3.MoveTowards(hero.body.localPosition,goal,dt*6);
-                        hero.body.localPosition=CityField.Clear(next,next+local)?local:Vector3.zero;
-                    }
-                }
+                if(CityField)CityField.Track(next);
             }
-            cooldown -= dt;
-            if (cooldown <= 0 && Combat.enemies.Count < Capacity)
-            {
-                Spawn();
-                cooldown = Interval;
-            }
+            population.Update(next,dt);
+            TickFieldItems(dt);
+            UpdateFormation(next,dt);
             var enemies=Combat.enemies;
             for(int i=0;i<enemies.Count;i++)
             {
                 var f=enemies[i];
                 var enemy=f.body;
-                var target=Combat.Nearest(f);
-                if(target==null)break;
+                if(!f.Alive)continue;
+                var target=f.alert?Combat.Nearest(f):Combat.Nearest(f,home.enemyAlertRadius);
+                float disengage=home.enemyAlertRadius+5;
+                f.alert=target!=null && (target.Pos-f.Pos).sqrMagnitude<=disengage*disengage;
+                if(!f.alert || f.stun>0 || Combat.StopsToAttack(f,dt))continue;
                 Vector3 delta=target.Pos-enemy.position;
                 float distance=delta.magnitude;
                 float stop=Mathf.Max(1.05f,f.data.range*.78f);
@@ -324,20 +387,34 @@ namespace Sanctuary.World
                 }
             }
             Combat.Step(dt);
+            if(Combat.party.Count==0)
+            {
+                Leave(false);
+                return;
+            }
+            loot.Step(next,dt);
             if(scenery)scenery.ShowNearby(Combat.party);
             ui.SetThreats(enemies.Count);
             ui.Track(-1,next);
             for(int i=0;i<enemies.Count;i++)ui.Track(i,enemies[i].Pos);
             ui.Score(Combat.Kills,Combat.party.Count);
-            if(Combat.party.Count==0) Exploring=false;
+            bool inRange=AtEntrance;
+            if(!inRange)Extracting=false;
+            ExitProgress=Extracting?Mathf.Min(1,ExitProgress+dt/ExitSeconds):0;
+            if(ExitProgress>=1){Leave(true);return;}
+            gate.Update(next,ExitProgress,dt);
+            ui.ShowEntrance(ExitCenter-next,inRange);
         }
 
         void Follow()
         {
-            if(!deployed){stage.Fit();return;}
+            if(!deployed){if(preview && preview.gameObject.activeSelf)stage.Fit();return;}
             if(!Exploring)return;
-            FrameWorld(view, squad.position);
-            if(CityField)view.orthographicSize*=.5f;
+            // Keep both the threshold and the rear line in view on arrival.
+            float distance=(squad.position-ExitCenter).magnitude;
+            float nearby=1-Mathf.SmoothStep(0,1,(distance-ExitRadius)/8);
+            FrameWorld(view,Vector3.Lerp(squad.position,ExitCenter,.65f*nearby));
+            if(CityField)view.orthographicSize*=Mathf.Lerp(.5f,.62f,nearby);
         }
 
         // Keep the city prototype and playable expedition on the same world-space camera.
@@ -350,19 +427,135 @@ namespace Sanctuary.World
             camera.transform.SetPositionAndRotation(target + Vector3.up * .8f - rotation * Vector3.forward * 70, rotation);
         }
 
+        public int Tool {get;private set;}=-1;
+        public void SelectTool(int i)
+        {
+            if(deployed)return;
+            if(i==-1 || Tool==i)Tool=-1;
+            else if(Supplies.Exploration(i) && home.Loot.supplies[i]>0 &&
+                (home.cityBattles || i!=Supplies.Map && i!=Supplies.Scanner))Tool=i;
+        }
+
+        internal int AvailableSupply(int i)=>Supplies.Exploration(i)?
+            (Tool==i && home.Loot.supplies[i]>0?1:0):home.Loot.supplies[i]+loot.Bag.supplies[i];
+
+        readonly List<(Vector3 point,float damage,float time,int ticks)> fires=new List<(Vector3,float,float,int)>();
+        public float MagnetTime {get;private set;}
+        bool InBlast(Fighter f,Vector3 point)=>f.Alive && (f.Pos-point).sqrMagnitude<=25 &&
+            (!CityField || CityField.Clear(point,f.Pos));
+
+        void TickFieldItems(float dt)
+        {
+            MagnetTime=Mathf.Max(0,MagnetTime-dt);
+            for(int i=fires.Count-1;i>=0;i--)
+            {
+                var fire=fires[i];
+                fire.time+=dt;
+                while(fire.ticks<5 && fire.time>=fire.ticks)
+                {
+                    foreach(var enemy in Combat.enemies)
+                        if(InBlast(enemy,fire.point))enemy.Hurt(fire.damage);
+                    fire.ticks++;
+                }
+                if(fire.time>=5)fires.RemoveAt(i);
+                else
+                {
+                    Art.Skills.FieldItem(Supplies.Fire,fire.point,fire.time);
+                    fires[i]=fire;
+                }
+            }
+            foreach(var f in Combat.party)
+                if(f.cloakTime>0 || f.shield>0 || f.rageTime>0)
+                    Art.Skills.ItemAura(f);
+        }
+
+        bool Activate(int i)
+        {
+            var p=squad.position;
+            switch(i)
+            {
+                case Supplies.Key:return loot.Unlock(p);
+                case Supplies.Scanner:return loot.Scan(p);
+                case Supplies.Map:return ui.RevealCity();
+                case Supplies.Magnet:MagnetTime=15;return true;
+                case Supplies.Fire:
+                    float damage=0;
+                    foreach(var hero in Combat.party)damage=Mathf.Max(damage,hero.Attack);
+                    fires.Add((p,damage,0,0));
+                    return true;
+                case Supplies.Frost:case Supplies.Pulse:
+                    bool hit=false;
+                    foreach(var enemy in Combat.enemies)
+                    {
+                        if(!InBlast(enemy,p))continue;
+                        enemy.stun=Mathf.Max(enemy.stun,i==Supplies.Frost?3:2);
+                        hit=true;
+                    }
+                    if(hit)Art.Skills.FieldItem(i,p,0);
+                    return hit;
+                default:return Supplies.Apply(i,Combat.party);
+            }
+        }
+
+        internal void UseSupply(int i)
+        {
+            if(!Exploring || leaving || !Supplies.Usable(i) ||
+                AvailableSupply(i)<=0)return;
+            if(!Activate(i))
+            {
+                ui.ItemNotice(i==Supplies.Key?"请靠近未开启的宝箱":i==Supplies.Scanner?"附近没有未开启的宝箱":
+                    i==Supplies.Map?"城市地图已点亮":i<3?"全队生命已满":"附近没有敌人");
+                return;
+            }
+            if(Supplies.Exploration(i))ui.ItemNotice(Supplies.Names[i]+" 已使用");
+            if(Supplies.Exploration(i))Tool=-1;
+            else if(loot.Bag.supplies[i]>0){loot.Bag.supplies[i]--;return;}
+            home.Loot.supplies[i]--;
+            home.Save();
+        }
+
+        internal int ChestReward(System.Random random)
+        {
+            if(home.Loot.openedFirstChest)return LootRules.Reward(Level,random);
+            home.Loot.openedFirstChest=true;
+            home.Save();
+            return 1;
+        }
+
         public void ReturnHome()
         {
+            if(leaving || ui.HoldingPack)return;
+            if(!deployed || Combat.party.Count==0){Leave(false);return;}
+            if(!AtEntrance)return;
+            Extracting=!Extracting;
+            ExitProgress=0;
+            ui.ShowEntrance(ExitCenter-squad.position,true);
+        }
+
+        void Leave(bool settle)
+        {
+            if(leaving)return;
+            leaving=true;
+            Exploring=false;
+            var haul=settle && Combat.party.Exists(f=>f.Alive)?loot?.Bag:null;
+            if(haul!=null)home.Receive(haul);
             gameObject.SetActive(false);
             home.sceneCamera.gameObject.SetActive(true);
             home.gameObject.SetActive(true);
             home.Refresh();
+            if(haul!=null)HarvestView.Show(home,haul,fallen);
+            else if(deployed && fallen.Count>0)HarvestView.Show(home,new LootBag(),fallen,defeated:true);
             if (world.IsValid()) SceneManager.UnloadSceneAsync(world);
             else DestroyImmediate(gameObject);
         }
 
         void OnDestroy()
         {
+            loot?.Dispose();
+            gate?.Dispose();
             stage?.Dispose();
+            if (Application.isPlaying) Destroy(displayMesh);
+            else DestroyImmediate(displayMesh);
             if (Application.isPlaying) Destroy(pavement);
             else DestroyImmediate(pavement);
         }

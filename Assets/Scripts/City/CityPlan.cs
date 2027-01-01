@@ -7,7 +7,16 @@ namespace Sanctuary.City
     // All planning uses the XZ ground plane, represented as Vector2.
     public sealed class CityPlan
     {
-        public const float Width=260, Depth=216;
+        public static readonly Vector2Int DefaultSize=new Vector2Int(260,216);
+        public static Vector2Int ClampSize(Vector2Int size)=>new Vector2Int(
+            Mathf.Clamp(size.x,50,520),Mathf.Clamp(size.y,50,520));
+        bool Compact=>Mathf.Min(Width,Depth)<160;
+        public readonly Vector2 Dimensions;
+        public float Width=>Dimensions.x;
+        public float Depth=>Dimensions.y;
+        // The scenery apron is visual only. Both movement systems stop at this inner edge.
+        public const float WallInset=2f/3f;
+        public Vector2 WalkLimit=>Dimensions*.5f-Vector2.one*WallInset;
         public readonly List<Road> roads=new List<Road>();
         public readonly List<Lot> lots=new List<Lot>();
         public const int Market=9, Depot=10, BuildingCount=50;
@@ -50,8 +59,8 @@ namespace Sanctuary.City
                 Mathf.Abs(Vector2.Dot(center-other.center,axis))>Span(axis)+other.Span(axis)+gap;
             public bool Overlaps(Lot other,float gap)=>!Separate(other,right,gap) && !Separate(other,Back,gap)
                 && !Separate(other,other.right,gap) && !Separate(other,other.Back,gap);
-            public bool Inside()=>Mathf.Abs(center.x)+Span(Vector2.right)<Width/2-1 &&
-                Mathf.Abs(center.y)+Span(Vector2.up)<Depth/2-1;
+            public bool Inside(CityPlan plan)=>Mathf.Abs(center.x)+Span(Vector2.right)<plan.Width/2-1 &&
+                Mathf.Abs(center.y)+Span(Vector2.up)<plan.Depth/2-1;
         }
 
         readonly List<Lot> pavement=new List<Lot>();
@@ -60,7 +69,7 @@ namespace Sanctuary.City
         public static float Entry(int type)=>type==1||type==4?-1.6f:type==2?1.6f:0;
         public bool Clear(Lot lot,int skip=-1)
         {
-            if(!lot.Inside())return false;
+            if(!lot.Inside(this))return false;
             float radius=lot.half.magnitude;
             float reach=radius+10;
             if(lot.type!=Car)foreach(var strip in pavement)
@@ -99,12 +108,58 @@ namespace Sanctuary.City
             }
             road.points.Add(closed?knots[0]:knots[n-1]);
             roads.Add(road);
+            return road;
+        }
+
+        // Scale the connected road network before placing full-size buildings and props.
+        void PrepareRoad(Road road)
+        {
+            if(!Compact && Dimensions!=DefaultSize)
+            {
+                var scale=new Vector2(Width/DefaultSize.x,Depth/DefaultSize.y);
+                var original=road.points.ToArray();
+                road.points.Clear();
+                road.points.Add(Vector2.Scale(original[0],scale));
+                for(int i=1;i<original.Length;i++)
+                {
+                    var a=Vector2.Scale(original[i-1],scale);
+                    var b=Vector2.Scale(original[i],scale);
+                    int steps=Mathf.CeilToInt(Vector2.Distance(a,b)/3);
+                    for(int j=1;j<steps;j++)road.points.Add(Vector2.Lerp(a,b,(float)j/steps));
+                    road.points.Add(b);
+                }
+            }
             for(int i=1;i<road.points.Count;i++)
             {
                 var a=road.points[i-1];var b=road.points[i];
-                pavement.Add(new Lot((a+b)/2,(b-a).normalized,new Vector2((b-a).magnitude/2+.35f,width/2+1.05f),-1));
+                pavement.Add(new Lot((a+b)/2,(b-a).normalized,new Vector2((b-a).magnitude/2+.35f,road.width/2+1.05f),-1));
             }
-            return road;
+        }
+
+        // Fit streets directly in world units so a narrow lot still has room for houses.
+        void CompactNetwork()
+        {
+            bool horizontal=Width>Depth || (Width==Depth && random.Next(2)==0);
+            float length=horizontal?Width:Depth, span=horizontal?Depth:Width;
+            Vector2 Point(float along,float across)=>horizontal?new Vector2(along,across):new Vector2(across,along);
+            int sections=Mathf.Max(2,Mathf.CeilToInt(length/42));
+            var spine=new Vector2[sections+1];
+            float bend=Mathf.Min(8,span*.075f);
+            for(int i=0;i<=sections;i++)
+                spine[i]=Point((length+12)*((float)i/sections-.5f),Range(-bend,bend));
+            Curve(span<100?7:13,false,spine);
+            int side=random.Next(2)==0?1:-1;
+            for(int i=1;i<sections;i++)
+            {
+                float offset=Range(-6,6);
+                var join=spine[i];
+                var end=join+Point(offset,side*(span*.5f+bend+5));
+                var mid=Vector2.Lerp(join,end,.55f)+Point(Range(-4,4),0);
+                Curve(span>=90 && i%2==1?7:3.2f,false,join,mid,end);
+                if(span>=80 || random.Next(3)==0)
+                    Curve(3.2f,false,join,join+Point(-offset,-side*(span*.5f+bend+5)));
+                side=-side;
+            }
         }
 
         void Network()
@@ -151,21 +206,25 @@ namespace Sanctuary.City
             }
         }
 
-        public CityPlan(int seed)
+        public CityPlan(int seed):this(seed,DefaultSize){}
+        public CityPlan(int seed,Vector2Int dimensions):this(seed,(Vector2)ClampSize(dimensions)){}
+        internal CityPlan(int seed,Vector2 dimensions)
         {
+            Dimensions=dimensions;
             random=new System.Random(seed);
             // Reserve the two widest sites before infill. Retry a fragmented road network.
             for(int attempt=0;attempt<12;attempt++)
             {
                 roads.Clear();lots.Clear();pavement.Clear();approaches.Clear();rearPaths.Clear();
                 Array.Clear(counts,0,counts.Length);
-                if(Generate())return;
+                if(Generate(Compact || attempt==11 || Width*Depth<42000))return;
             }
             throw new InvalidOperationException("No landmark sites for seed "+seed);
         }
-        bool Generate()
+        bool Generate(bool flexible)
         {
-            Network();
+            if(Compact)CompactNetwork();else Network();
+            foreach(var road in roads)PrepareRoad(road);
             var frontage=new List<Lot>();
             foreach(var road in roads)
             {
@@ -193,19 +252,26 @@ namespace Sanctuary.City
                 foreach(var site in frontage)if(House(site,type))return true;
                 return false;
             }
-            if(!Place(Depot)||!Place(Market))return false;
-            // Rotate the remaining landmark designs through the available large blocks.
-            Place(Style(4,random.Next(1,10)));
-            Place(Style(3,random.Next(1,10)));
-            for(int size=2;size>=0;size--)
-                for(int slot=0;slot<10;slot++)
-                    if(!Place(Style(size,slot)))return false;
+            // A compact map may not have a block big enough for every landmark.
+            if(flexible && !Place(0))return false;
+            if(!Compact)
+            {
+                if(!Place(Depot) && !flexible)return false;
+                if(!Place(Market) && !flexible)return false;
+                Place(Style(4,random.Next(1,10)));
+                Place(Style(3,random.Next(1,10)));
+                for(int size=2;size>=0;size--)
+                    for(int slot=0;slot<10;slot++)
+                        if(!(flexible && size==0 && slot==0) && !Place(Style(size,slot)) && !flexible)return false;
+            }
             foreach(var site in frontage)
             {
                 float pick=Range(0,1);
                 if(pick<.23f)continue;
                 int group=pick<.57f?0:pick<.84f?1:2;
-                House(site,Style(group,random.Next(10)));
+                if(Mathf.Min(Width,Depth)<90)group=Mathf.Min(1,group);
+                if(!House(site,Style(group,random.Next(10))) && Compact && group>0)
+                    House(site,Style(0,random.Next(10)));
             }
             foreach(var site in frontage)
             {
@@ -213,9 +279,10 @@ namespace Sanctuary.City
                 var car=new Lot(site.center+Left(site.right)*1.2f,site.right,new Vector2(2.15f,1.05f),Car);
                 if(Clear(car))lots.Add(car);
             }
-            for(int i=0;i<720;i++)
+            int attempts=Mathf.RoundToInt(720f*Width*Depth/(DefaultSize.x*DefaultSize.y));
+            for(int i=0;i<attempts;i++)
             {
-                var p=new Vector2(Range(-129,129),Range(-107,107));
+                var p=new Vector2(Range(1-Width/2,Width/2-1),Range(1-Depth/2,Depth/2-1));
                 float r=Range(.69f,1.56f);
                 var prop=new Lot(p,Vector2.right,Vector2.one*r,random.Next(4)==0?Rock:Tree);
                 if(Clear(prop))lots.Add(prop);
@@ -259,7 +326,7 @@ namespace Sanctuary.City
             if(lot.Through)
             {
                 var rear=new Lot(lot.At(0,half.y+1.3f),site.right,new Vector2(1.55f,1.3f),-1);
-                if(!rear.Inside())return false;
+                if(!rear.Inside(this))return false;
                 foreach(var other in lots)if(rear.Overlaps(other,.1f))return false;
                 rearPaths.Add(rear);
             }

@@ -1,0 +1,43 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+
+public static class ReleaseBuild
+{
+    [Serializable] class Entry { public string key, method; public int[] size; }
+    [Serializable] class Report { public Entry[] files; }
+
+    public static void VerifyArt()
+    {
+        var root = Directory.GetParent(Application.dataPath).Parent.FullName;
+        var report = JsonUtility.FromJson<Report>(File.ReadAllText(Path.Combine(root, "report.json")));
+        foreach (var entry in report.files)
+        {
+            if (entry.method == "native") continue;
+            var texture = ReleaseArt.Load(entry.key);
+            if (!texture || texture.width != entry.size[0] || texture.height != entry.size[1] ||
+                texture != ReleaseArt.Load(entry.key))
+                throw new Exception("Art validation failed: " + entry.key);
+            UnityEngine.Object.DestroyImmediate(texture);
+        }
+        Debug.Log("Release art verified");
+    }
+
+    public static void Run()
+    {
+        VerifyArt();
+        var root = Directory.GetParent(Application.dataPath).Parent.FullName;
+        var build = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
+            scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray(),
+            locationPathName = Path.Combine(root, "WebGL"),
+            target = BuildTarget.WebGL,
+            options = BuildOptions.StrictMode
+        });
+        if (build.summary.result != BuildResult.Succeeded)
+            throw new Exception("WebGL build failed: " + build.summary.result);
+        File.WriteAllText(Path.Combine(root, "build-size.txt"), build.summary.totalSize.ToString());
+    }
+}
