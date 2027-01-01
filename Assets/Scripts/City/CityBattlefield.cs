@@ -24,6 +24,14 @@ namespace Sanctuary.City
         {
             public Vector3 position;
             public int lotIndex; // -1 is an outdoor spawn
+            internal CityPlan.Road street;
+            internal int waypoint;
+        }
+        bool[] indoors;
+        internal bool Indoors(Vector3 p)
+        {
+            int i=Cell(p);
+            return i>=0 && indoors[i];
         }
         readonly System.Collections.Generic.List<Encounter> encounters=new System.Collections.Generic.List<Encounter>();
         public System.Collections.Generic.IReadOnlyList<Encounter> Encounters=>encounters;
@@ -57,7 +65,10 @@ namespace Sanctuary.City
                 (lot.Overlaps(shelter,.7f) || (lot.center-p).magnitude<World.Expedition.ExitRadius+lot.half.magnitude ||
                  (lot.center-shelter.center).magnitude<World.Expedition.ExitRadius+lot.half.magnitude));
             W=Mathf.CeilToInt(Dimensions.x*Scale);H=Mathf.CeilToInt(Dimensions.y*Scale);
-            solid=new bool[W*H];next=new int[W*H];queue=new int[W*H];
+            solid=new bool[W*H];indoors=new bool[W*H];next=new int[W*H];queue=new int[W*H];
+            foreach(var lot in plan.lots)
+                if(lot.type>=0 && lot.type<CityPlan.BuildingCount)
+                    MarkGrid(lot,new Rect(-lot.half,lot.half*2),indoors);
             neighbors=new[]{1,-1,W,-W};
             mesh=new Mesh{name="Battle streets"};
             new CityMesh(plan,mesh,seed,garden:true,shelter:shelter.center);
@@ -148,6 +159,8 @@ namespace Sanctuary.City
                 }
             }
             float Signed()=>(float)(rng.NextDouble()*2-1);
+            CityPlan.Road street=null;
+            int waypoint=0;
             bool Place(Vector2 p)
             {
                 var pos=new Vector3(p.x,.2f,p.y);
@@ -155,7 +168,7 @@ namespace Sanctuary.City
                    Mathf.Abs(p.y)>plan.Depth*.5f-1.5f || !Free(pos))return false;
                 int col=Col(p.x),row=Row(p.y);
                 if(reserved[row*width+col])return false;
-                encounters.Add(new Encounter{position=pos,lotIndex=-1});
+                encounters.Add(new Encounter{position=pos,lotIndex=-1,street=street,waypoint=waypoint});
                 for(int y=row-2;y<=row+2;y++)
                 for(int x=col-2;x<=col+2;x++)reserved[y*width+x]=true;
                 return true;
@@ -169,17 +182,20 @@ namespace Sanctuary.City
             }
             foreach(var road in plan.roads)
             {
+                street=road;
                 float gap=rng.Next(2,7);
                 for(int i=1;i<road.points.Count;i++)
                 {
                     var delta=road.points[i]-road.points[i-1];
                     gap-=delta.magnitude;
                     if(gap>0)continue;
+                    waypoint=i;
                     var p=road.points[i]+CityPlan.Left(delta.normalized)*Signed()*road.width*.32f;
                     if(Group(p,rng.Next(1,road.width>=7?5:4)))gap=rng.Next(5,10);
                 }
             }
             // Jittered patches fill the open ground between roads, including outer blocks.
+            street=null;
             for(float y=0;y<plan.Depth;y+=14)
             for(float x=0;x<plan.Width;x+=14)
                 Group(new Vector2(x+7+Signed()*6-plan.Width*.5f,y+7+Signed()*6-plan.Depth*.5f),rng.Next(1,4));
@@ -194,7 +210,8 @@ namespace Sanctuary.City
             return x<2||x>=W-2||z<2||z>=H-2?-1:z*W+x;
         }
         Vector3 Center(int cell)=>new Vector3((cell%W+.5f-W*.5f)/Scale,.2f,(cell/W+.5f-H*.5f)/Scale);
-        void Mark(CityPlan.Lot lot,Rect rect)
+        void Mark(CityPlan.Lot lot,Rect rect)=>MarkGrid(lot,rect,solid);
+        void MarkGrid(CityPlan.Lot lot,Rect rect,bool[] grid)
         {
             var p=lot.At(rect.center.x,rect.center.y);
             float radius=rect.size.magnitude*.5f+.6f;
@@ -204,7 +221,7 @@ namespace Sanctuary.City
                 var v=Center(y*W+x);
                 var delta=new Vector2(v.x-p.x,v.z-p.y);
                 if(Mathf.Abs(Vector2.Dot(delta,lot.right))<=rect.width*.5f+.205f &&
-                   Mathf.Abs(Vector2.Dot(delta,lot.Back))<=rect.height*.5f+.205f)solid[y*W+x]=true;
+                   Mathf.Abs(Vector2.Dot(delta,lot.Back))<=rect.height*.5f+.205f)grid[y*W+x]=true;
             }
         }
         public bool Free(Vector3 p)

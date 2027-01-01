@@ -81,10 +81,10 @@ namespace Sanctuary.World
             var shelter=Box(header,"Shelter",Color.white,202,874,96,96);
             shelter.sprite=home.shelters[trip.Level-1];
             shelter.preserveAspect=true;
-            Caption(header,"外界",36,White,301,874,100);
+            Caption(header,trip.IsArena?trip.ElementName+"系":"外界",36,White,301,874,100);
             Caption(header,"Lv."+trip.Level,37,Gold,415,874,135);
             Plate(header,"Enemy level",new Color(.05f,.04f,.03f,.84f),362,789,260,60);
-            Caption(header,"敌人等级  "+trip.Level,30,Cream,362,790,252);
+            Caption(header,trip.IsArena?(home.Loot.ArenaRemaining>0?"挑战 10 波":"练习 · 无奖励"):"敌人等级  "+trip.Level,30,Cream,362,790,252);
 
             Plate(picker,"Edge",Bronze,0,-117,1008,1582);
             Plate(picker,"Backing",Ink,0,-117,1002,1576);
@@ -168,7 +168,7 @@ namespace Sanctuary.World
                 Supplies.Icon(tile.transform,item,-333,0,124);
                 Caption(tile.transform,Supplies.Names[item],36,Cream,-40,31,414).alignment=TextAnchor.MiddleLeft;
                 Caption(tile.transform,Supplies.Effects[item],30,White,-40,-30,414).alignment=TextAnchor.MiddleLeft;
-                bool allowed=home.cityBattles || item==Supplies.Key || item==Supplies.Magnet;
+                bool allowed=trip.IsArena?item==Supplies.Magnet:home.cityBattles || item==Supplies.Key || item==Supplies.Magnet;
                 int owned=home.Loot.supplies[item];
                 Caption(tile.transform,allowed?"× "+owned:"城市限定",30,allowed && owned>0?Green:Bronze,294,0,194);
                 row.raycastTarget=true;

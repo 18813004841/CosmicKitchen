@@ -58,7 +58,7 @@ namespace Sanctuary.Home
             ClearBag();
             selected.Clear();
             target=null;
-            home.sceneCamera.GetComponent<Physics2DRaycaster>().enabled=true;
+            home.sceneCamera.GetComponent<Physics2DRaycaster>().enabled=!town || !town.gameObject.activeSelf;
             home.Refresh();
         }
 

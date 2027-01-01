@@ -100,7 +100,7 @@ namespace Sanctuary.World
 
         internal bool OpenPack()
         {
-            if(!trip.Exploring || expanded || HoldingPack)return false;
+            if(!trip.Exploring || expanded || HoldingPack || ArenaPaused)return false;
             previousScale=Time.timeScale;
             Time.timeScale=0;
             stick.gameObject.SetActive(false);

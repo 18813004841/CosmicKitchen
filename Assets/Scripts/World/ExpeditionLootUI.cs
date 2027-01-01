@@ -90,7 +90,7 @@ namespace Sanctuary.World
             coreText.text="x"+total.ToString("N0");
         }
 
-        internal void ChestReward(Camera camera,Vector3 point,int reward)
+        internal void ChestReward(Camera camera,Vector3 point,int reward,int material=-1,int count=0)
         {
             // The reward is in this run's bag. Only a confirmed return banks it.
             if(drop)trip.Art.Remove(drop.gameObject);
@@ -100,6 +100,13 @@ namespace Sanctuary.World
             drop=Node(safe,"Mini drop",0,0,116,158);
             dropOpacity=drop.gameObject.AddComponent<CanvasGroup>();
             dropOpacity.blocksRaycasts=false;
+            // A chest without a main reward still shows its material, never an empty label.
+            if(count>0 && (reward==0 || reward==Supplies.First+material))
+            {
+                if(reward!=0)count++;
+                reward=Supplies.First+material;
+                material=-1;
+            }
             if(reward==0)
             {
                 Box(drop,"Empty",navy,0,0,126,61);
@@ -110,7 +117,8 @@ namespace Sanctuary.World
                 int i=reward-Supplies.First;
                 Supplies.Icon(drop,i,0,15,130);
                 Box(drop,"Name",navy,0,-70,208,47);
-                Label(drop,Supplies.Names[i],30,Gold,0,-70,206).font=Supplies.Font;
+                string name=Supplies.Names[i]+(material<0 && count>1?" x"+count:"");
+                Label(drop,name,30,Gold,0,-70,206).font=Supplies.Font;
             }
             else if(LootRules.Recruit(reward))
             {
@@ -123,6 +131,11 @@ namespace Sanctuary.World
             {
                 var art=Box(drop,"Shelter mini",White,0,0,118,158);
                 art.sprite=System.Array.Find(Resources.LoadAll<Sprite>("World/ShelterDrops"),s=>s.name=="ShelterDrop"+reward);
+            }
+            if(material>=0)
+            {
+                Box(drop,"Chest materials",navy,0,-120,208,44);
+                Label(drop,Supplies.Names[material]+" x"+count,28,Green,0,-120,206).font=Supplies.Font;
             }
             UpdateDrop();
         }

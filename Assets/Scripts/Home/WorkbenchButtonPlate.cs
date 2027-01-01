@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 namespace Sanctuary
 {
-    // Nine-slice the red and steel atlas regions without losing RawImage's UV switching.
+    // Nine-slice atlas regions without losing RawImage's UV switching.
     public sealed class WorkbenchButtonPlate : RawImage
     {
         protected override void OnPopulateMesh(VertexHelper vh)
@@ -11,10 +11,13 @@ namespace Sanctuary
             vh.Clear();
             var r=GetPixelAdjustedRect();
             var uv=uvRect;
-            // Both regions are 242 px tall. Keep bevels and rivets at the same scale
-            // as the height, allowing only the area between the end caps to widen.
-            const float border=88;
-            float edge=Mathf.Min(border*r.height/242f,r.width*.5f);
+            // The panel's brass ends extend 184 px into the 1024 x 692 source.
+            // Cut through straight steel and scale both axes of each corner equally.
+            bool panel=uv==WorkbenchArt.Panel;
+            float border=panel?192:88;
+            float edge=panel
+                ?border*Mathf.Min(r.width/1024f,r.height/692f)
+                :Mathf.Min(border*r.height/242f,r.width*.5f);
             var xs=new Vector4(r.xMin,r.xMin+edge,r.xMax-edge,r.xMax);
             var ys=new Vector4(r.yMin,r.yMin+edge,r.yMax-edge,r.yMax);
             var us=new Vector4(uv.xMin,uv.xMin+border/1024,uv.xMax-border/1024,uv.xMax);

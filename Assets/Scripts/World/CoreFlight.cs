@@ -24,7 +24,7 @@ namespace Sanctuary.World
             var field=trip.CityField;
             for(int i=0;i<count;i++,angle+=2.399963f)
             {
-                var c=pool.Count>0?pool.Pop():new Crystal{art=Spawn(core,origin,LootRules.CoreSize).transform};
+                var c=pool.Count>0?pool.Pop():new Crystal{art=Spawn(core,origin,trip.IsArena?.58f:LootRules.CoreSize).transform};
                 float radius=.4f+.7f*Mathf.Sqrt((i+(float)scatter.NextDouble())/count);
                 var delta=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*radius;
                 if(field)
@@ -33,7 +33,7 @@ namespace Sanctuary.World
                     if(delta.sqrMagnitude<=.01f)delta=Vector3.zero;
                 }
                 c.source=origin;
-                c.ground=origin+delta;
+                c.ground=trip.IsArena?trip.ClampDrop(origin+delta):origin+delta;
                 c.age=0;
                 c.fall=.32f+.16f*(float)scatter.NextDouble();
                 c.art.position=origin+Vector3.up*.52f;

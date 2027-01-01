@@ -27,6 +27,7 @@ namespace Sanctuary.Home
             foreach(var item in upper)item.anchoredPosition+=shift;
             foreach(var item in lower)item.anchoredPosition-=shift;
             extension=extra;
+            FitTown();
             room.Fit(safe,units,extra);
             // Continue the resource bar's atlas coordinates above its top edge.
             float height=Mathf.Max(0,((Screen.height-safe.center.y)*units-960-extra)/WorkbenchFrame.Scale+1);
@@ -138,17 +139,7 @@ namespace Sanctuary.Home
             buddy.Initialize(portrait,light,home.sceneCamera);
             Click(radio,buddy.Toggle);
             ResourcesBar=new ResourceBar(hud,room.texture,font);
-            // Window openings in the shared 941 x 1672 workbench atlas.
-            // Do not add raycast targets over the HUD.
-            void Glass(int x,int y,int w,int h)
-            {
-                Slice("Rain on glass",x,y,w,h).material=home.WindowRain;
-            }
-            Glass(177,120,638,173);
-            Glass(177,0,92,58);
-            Glass(295,0,217,29);
-            Glass(538,0,220,29);
-            Glass(782,0,77,29);
+            Slice("Rain on glass",177,120,638,173).material=home.WindowRain;
             var bar=(RectTransform)ResourcesBar.Avatar.transform.parent;
             upper.Add(bar);
             upperWindow=Node(bar,"Window above resources",0,0,941,0).gameObject.AddComponent<RawImage>();
@@ -160,6 +151,7 @@ namespace Sanctuary.Home
             upperWindow.material=home.WindowRain;
             upperWindow.raycastTarget=false;
             Click(ResourcesBar.Avatar,Open);
+            Click(ResourcesBar.Stock,()=>OpenBag(3));
             Click(Slice("设置",860,22,77,80),()=>OpenSettings(buddy));
             Pending("签到",20,125,112,99);
             Pending("活动",20,228,112,99);
@@ -167,7 +159,7 @@ namespace Sanctuary.Home
             Pending("邮件",817,121,112,103);
             Pending("排行",817,228,112,99);
             Click(Slice("商店",0,1490,200,182),OpenShop);
-            Pending("装备",200,1490,178,182);
+            BindTownTab(Slice("家园",200,1490,178,182));
             Click(Slice("Shelter",378,1490,184,182),()=>home.Tap(-1));
             var book=Slice("Heroes",562,1490,183,182);
             book.rectTransform.anchoredPosition=new Vector2(402.5f,454)*WorkbenchFrame.Scale;
@@ -177,7 +169,7 @@ namespace Sanctuary.Home
             pack.rectTransform.anchoredPosition=new Vector2(183,-745)*WorkbenchFrame.Scale;
             pack.rectTransform.sizeDelta=new Vector2(183,182)*WorkbenchFrame.Scale;
             Click(pack,()=>OpenBag(0));
-            // Tuck two cards into the pack to distinguish it from the equipment tab.
+            // Tuck two cards into the pack.
             for(int i=0;i<2;i++)
             {
                 var mini=Node(pack.transform,"Card",34+i*28,15,44,64).gameObject.AddComponent<RawImage>();
@@ -283,9 +275,14 @@ namespace Sanctuary.Home
             if(home.Board.Moving || home.Confirmation.IsOpen)return;
             int rank=Inventory.shelterRanks[index];
             string name=Elements[index]+"属性避难所";
+            System.Action fight=rank>0?()=>Expedition.OpenArena(home,index):(System.Action)null;
+            int left=Inventory.ArenaRemaining;
+            int best=Inventory.bestWave?[index]??0;
+            string challenge=$"Lv.{rank}  "+(left>0?$"挑战 10 波   今日 {left}/3": "练习 10 波   无奖励")+$"   最高 {best} 波";
             if(rank>=ShelterBoard.MaxLevel)
             {
-                home.Confirmation.Show(name,"已达到最高等级",null,typeface:Supplies.Font);
+                home.Confirmation.Show(name,"已达到最高等级",null,typeface:Supplies.Font,
+                    challengeAction:fight,challengeLabel:challenge);
                 return;
             }
             int next=rank+1;
@@ -313,7 +310,7 @@ namespace Sanctuary.Home
                 else rankLabels[index].text=Elements[index]+" Lv."+next;
                 home.Save();
             },confirmText:enough?action:"知道了",typeface:Supplies.Font,
-                materialIndex:core);
+                materialIndex:core,challengeAction:fight,challengeLabel:challenge);
         }
 
         public void ShowShelters(int mask)
@@ -333,6 +330,7 @@ namespace Sanctuary.Home
 
         public void Tick()
         {
+            refreshTradeDay?.Invoke();
             if(notice.gameObject.activeSelf && Time.unscaledTime>=until)notice.gameObject.SetActive(false);
         }
 
@@ -374,10 +372,14 @@ namespace Sanctuary.Home
 
         internal static void BindHero(RawImage img,int id)
         {
-            int n=LootRules.GalleryId(id)-1001;
             img.texture=Resources.Load<Texture2D>("Home/Cards");
+            img.uvRect=HeroUV(id);
+        }
+        internal static Rect HeroUV(int id)
+        {
+            int n=LootRules.GalleryId(id)-1001;
             // home.cjs packs from the upper left. RawImage uses bottom-left UVs.
-            img.uvRect=new Rect((2+n%8*256)/2048f,1-(370+n/8*372)/2048f,252/2048f,368/2048f);
+            return new Rect((2+n%8*256)/2048f,1-(370+n/8*372)/2048f,252/2048f,368/2048f);
         }
     }
 }

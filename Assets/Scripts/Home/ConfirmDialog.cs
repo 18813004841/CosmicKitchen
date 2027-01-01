@@ -13,6 +13,9 @@ namespace Sanctuary
         readonly Image icon;
         readonly RawImage primary,materialIcon;
         Action onConfirm, onCancel;
+        readonly RawImage challenge;
+        readonly Text challengeText;
+        Action onChallenge;
         public bool IsOpen => shade.gameObject.activeSelf;
 
         public ConfirmDialog(Canvas hud, Font font) : this(hud.transform,font) {}
@@ -80,12 +83,19 @@ namespace Sanctuary
             }
             accept=Bind(primary,true);
             cancel=Bind(secondary,false);
+            challenge=WorkbenchArt.Plate(card,"Challenge",WorkbenchArt.Steel,0,-294,740,121);
+            challenge.raycastTarget=true;
+            challengeText=Label(challenge.transform,"Caption",0,692,90,31,new Color32(129,255,205,255));
+            var enter=challenge.gameObject.AddComponent<Button>();
+            enter.targetGraphic=challenge;
+            enter.onClick.AddListener(()=>{var action=onChallenge;if(!IsOpen || action==null)return;
+                onConfirm=onCancel=onChallenge=null;shade.gameObject.SetActive(false);action();});
             shade.gameObject.SetActive(false);
         }
 
         public bool Show(string title,string message,Action confirmed,Action cancelled=null,
             string confirmText="确认",string cancelText="取消",Sprite illustration=null,bool destructive=false,Font typeface=null,
-            int materialIndex=-1)
+            int materialIndex=-1,Action challengeAction=null,string challengeLabel=null)
         {
             if(IsOpen)return false;
             heading.font=body.font=accept.font=cancel.font=typeface?typeface:defaultFont;
@@ -113,6 +123,13 @@ namespace Sanctuary
             accept.color=destructive?Color.white:new Color32(255,214,121,255);
             onConfirm=confirmed;
             onCancel=cancelled;
+            onChallenge=challengeAction;
+            var dialog=(RectTransform)challenge.transform.parent;
+            ((RectTransform)dialog.parent).sizeDelta=new Vector2(904,challengeAction!=null?754:610);
+            dialog.anchoredPosition=challengeAction!=null?Vector2.up*63:Vector2.zero;
+            challenge.gameObject.SetActive(challengeAction!=null);
+            challengeText.font=body.font;
+            challengeText.text=challengeLabel;
             shade.SetAsLastSibling();
             shade.gameObject.SetActive(true);
             return true;
@@ -124,7 +141,7 @@ namespace Sanctuary
         {
             if(!IsOpen)return;
             var callback=confirmed?onConfirm:onCancel;
-            onConfirm=onCancel=null;
+            onConfirm=onCancel=onChallenge=null;
             shade.gameObject.SetActive(false);
             callback?.Invoke();
         }

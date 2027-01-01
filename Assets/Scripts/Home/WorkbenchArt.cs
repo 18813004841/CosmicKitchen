@@ -16,7 +16,7 @@ namespace Sanctuary
 
         public static RawImage Plate(Transform parent,string name,Rect uv,float x,float y,float width,float height)
         {
-            var type=uv==Red || uv==Steel ? typeof(WorkbenchButtonPlate) : typeof(RawImage);
+            var type=uv==Panel || uv==Red || uv==Steel ? typeof(WorkbenchButtonPlate) : typeof(RawImage);
             var img=new GameObject(name,typeof(RectTransform),type).GetComponent<RawImage>();
             img.rectTransform.SetParent(parent,false);
             img.rectTransform.anchoredPosition=new Vector2(x,y);

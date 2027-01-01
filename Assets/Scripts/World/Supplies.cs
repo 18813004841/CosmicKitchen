@@ -9,6 +9,7 @@ namespace Sanctuary.World
         // Append-only save indices. Each block of nine uses its own 3x3 sheet.
         public const string Elements="光暗金木水火土";
         public const int CoreStart=27,Count=CoreStart+7;
+        public const int Food=6,Wood=7,Iron=8,Water=19,Stone=20;
         public const int First=20001,Rage=9,Frost=10,Fire=11,Pulse=12,Cloak=13,Barrier=14,
             Key=15,Scanner=16,Magnet=17,Map=18,Blueprint=21,Wild=26;
         public static readonly int[] Equipment={0,1,2,3,4,5,Rage,Frost,Fire,Pulse,Cloak,Barrier,Key,Scanner,Magnet,Map,Wild};

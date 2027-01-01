@@ -10,6 +10,9 @@ namespace Sanctuary.World
         [SerializeField] int[] cores; // Legacy save: counts indexed by level minus one.
         public long coreCount;
         public bool openedFirstChest;
+        public bool bankedChestMaterials;
+        public int townRepairs;
+        public int workshopLevel,radioLevel,tradeLevel,tradeDiscountDay;
         public int[] supplies=new int[Supplies.Count];
         public int[] shelterRanks=new int[7];
         // Expedition rewards and pre-inventory saves store one template ID per drop.
@@ -28,6 +31,7 @@ namespace Sanctuary.World
         public void Prepare(BattleData data,int[] extra)
         {
             if(shelterRanks==null || shelterRanks.Length!=7)System.Array.Resize(ref shelterRanks,7);
+            if(bestWave==null || bestWave.Length!=7)System.Array.Resize(ref bestWave,7);
             cards ??= new List<HeroCard>();
             granted ??= new List<int>();
             heroes ??= new List<int>();
@@ -112,6 +116,31 @@ namespace Sanctuary.World
             unit.level=level;
             unit.cardKey=key;
             return unit;
+        }
+    }
+
+    // One stream per trip. Never advance the chest card, placement or enemy RNG.
+    public sealed class ChestMaterials
+    {
+        readonly System.Random random;
+        readonly bool guaranteeWood;
+        int opened;
+
+        public ChestMaterials(int seed,bool guaranteeWood)
+        {
+            random=new System.Random(seed^0x739b);
+            this.guaranteeWood=guaranteeWood;
+        }
+
+        public (int item,int count) Next()
+        {
+            if(opened>=8)return (-1,0);
+            opened++;
+            if(opened==1 && guaranteeWood)return (Supplies.Wood,2);
+            int roll=random.Next(100);
+            int item=roll<27?Supplies.Wood:roll<48?Supplies.Stone:
+                roll<74?Supplies.Iron:roll<86?Supplies.Water:Supplies.Food;
+            return (item,opened<=4?2:1);
         }
     }
 

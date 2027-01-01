@@ -6,6 +6,12 @@ namespace Sanctuary.World
     public sealed class Battle
     {
         public readonly List<Fighter> party=new List<Fighter>(), enemies=new List<Fighter>();
+        public readonly List<Fighter> escorts=new List<Fighter>();
+        internal void Escort(Fighter f)
+        {
+            escorts.Add(f);
+            view.Register(f);
+        }
         readonly BattleView view;
         public Battle(BattleView view){this.view=view;}
         public System.Func<Vector3,Vector3,bool> ClearPath;
@@ -46,6 +52,14 @@ namespace Sanctuary.World
                 float d=Vector3.Distance(from.Pos,t.Pos);
                 if(d<=range && (float.IsInfinity(rangeLimit) || Visible(from.Pos,t.Pos))){range=d;best=t;}
             }
+            // Civilians are vulnerable, but never draw attention away from a visible hero.
+            if(!from.Hero && best==null)
+                foreach(var t in escorts)
+                {
+                    if(!t.Alive)continue;
+                    float d=Vector3.Distance(from.Pos,t.Pos);
+                    if(d<=range && Visible(from.Pos,t.Pos)){range=d;best=t;}
+                }
             return best;
         }
 
@@ -109,6 +123,10 @@ namespace Sanctuary.World
                     if(heal && friend.Ratio<(target?.Ratio??1))target=friend;
                     if(buff && friend.blessing==null && (target==null || target==f))target=friend;
                 }
+                if(heal)
+                    foreach(var friend in escorts)
+                        if(friend.Alive && friend.Ratio<(target?.Ratio??1) &&
+                            Vector3.Distance(f.Pos,friend.Pos)<=d.range && Visible(f.Pos,friend.Pos))target=friend;
                 if(target==null)return;
                 if(target!=f && (target.Pos-f.Pos).sqrMagnitude>.0001f)
                     f.body.rotation=Quaternion.LookRotation(target.Pos-f.Pos);
@@ -160,6 +178,9 @@ namespace Sanctuary.World
                 if(f.Hero)f.Strike(t,f.data.power);
                 else EnemyHit(f,t,point);
             }
+            if(!f.Hero)
+                foreach(var t in escorts)
+                    if(t.Alive && Vector3.Distance(t.Pos,point)<=f.data.radius && Visible(point,t.Pos))EnemyHit(f,t,point);
             if(f.Hero)view.Skills.Impact(f.data,point);
             else view.Skills.EnemyArea(f,point);
             view.Sounds?.Area(f.data);
@@ -242,6 +263,7 @@ namespace Sanctuary.World
         public void Step(float dt)
         {
             foreach(var f in party)f.Tick(dt);
+            foreach(var f in escorts)f.Tick(dt);
             foreach(var f in enemies)f.Tick(dt);
             foreach(var f in party)Cast(f);
             foreach(var f in enemies)if(f.alert)Cast(f);
@@ -252,6 +274,7 @@ namespace Sanctuary.World
                 shots.RemoveAt(i);
             }
             Clean(party,dt);
+            Clean(escorts,dt);
             Clean(enemies,dt);
             view.UpdateEffects(dt);
         }
@@ -262,7 +285,7 @@ namespace Sanctuary.World
             {
                 var f=group[i];
                 if(f.Alive){view.Health(f,dt);continue;}
-                if(f.Hero)HeroKilled?.Invoke(f);
+                if(f.Hero){if(group==party)HeroKilled?.Invoke(f);}
                 else
                 {
                     Kills++;

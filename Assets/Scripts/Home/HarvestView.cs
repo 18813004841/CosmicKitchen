@@ -56,7 +56,7 @@ namespace Sanctuary.Home
             return image.rectTransform;
         }
 
-        public static void Show(HomeScene home,LootBag bag,IReadOnlyList<HeroCard> fallen=null,bool defeated=false)
+        public static void Show(HomeScene home,LootBag bag,IReadOnlyList<HeroCard> fallen=null,bool defeated=false,string arenaResult=null)
         {
             var bg=GraphicAt<Image>(home.hud.transform,"Harvest",0,0,6000,6000);
             bg.raycastTarget=true;
@@ -66,7 +66,7 @@ namespace Sanctuary.Home
             view.board=home.sceneCamera.GetComponent<Physics2DRaycaster>();
             view.restoreInput=view.board && view.board.enabled;
             if(view.restoreInput)view.board.enabled=false;
-            view.Build(bag,fallen,defeated);
+            view.Build(bag,fallen,defeated,arenaResult);
         }
 
         void AddCard(int id)
@@ -78,7 +78,7 @@ namespace Sanctuary.Home
         Text doneText,energyText;
         RectTransform energyBar;
         long gain;
-        void Build(LootBag bag,IReadOnlyList<HeroCard> fallen,bool defeated)
+        void Build(LootBag bag,IReadOnlyList<HeroCard> fallen,bool defeated,string arenaResult)
         {
             foreach(int level in bag.shelters)AddCard(level);
             foreach(int id in bag.heroes)AddCard(id);
@@ -93,7 +93,12 @@ namespace Sanctuary.Home
             var sky=GraphicAt<RawImage>(transform,"Skyline",0,800,1300,325);
             sky.texture=Resources.Load<Texture2D>("Home/Sunset");
             sky.color=new Color(1,1,1,.62f);
-            if(defeated)
+            if(arenaResult!=null)
+            {
+                Caption(transform,"属性战场",0,731,62,Gold).font=Supplies.Font;
+                Caption(transform,arenaResult,0,604,36,White).font=Supplies.Font;
+            }
+            else if(defeated)
             {
                 Caption(transform,"全队阵亡",0,731,68,new Color32(255,125,100,255)).font=Supplies.Font;
                 Caption(transform,"本次探索物资全部丢失",0,596,36,Soft).font=Supplies.Font;

@@ -63,25 +63,52 @@ namespace Sanctuary.World
             var group=rng.Next(100)<ElementPercent?elemental:ordinary;
             return group[rng.Next(group.Count)];
         }
+        internal void Imbue(int index)
+        {
+            string[] styles={"Sunlight","Phantom","Gold","Forest","Water","Fire","Earth"};
+            foreach(var list in new[]{ordinary,elemental})
+                for(int i=0;i<list.Count;i++)
+                {
+                    var unit=list[i]=list[i].Copy();
+                    unit.element=Supplies.Elements[index].ToString();
+                    unit.skin=styles[index];
+                }
+        }
     }
 
     // Indoor groups enter the spatial buckets once, when the squad explores their building.
     sealed class WorldPopulation
     {
         public int Count {get;private set;}
+        public ArenaWaves Waves {get;}
         const float Chunk=16,Load=20,Unload=26;
         struct Resident
         {
             public UnitData data;
             public int level;
+            public int wave;
             public Vector3 point;
             public Fighter fighter;
+            public CityPatrol.Agent patrol;
             public float slept;
         }
         readonly Dictionary<Vector2Int,List<Resident>> dormant=new Dictionary<Vector2Int,List<Resident>>();
         readonly Dictionary<Vector2,List<Resident>> unopened=new Dictionary<Vector2,List<Resident>>();
         readonly Dictionary<int,Stack<Transform>> pool=new Dictionary<int,Stack<Transform>>();
         readonly Expedition trip;
+        readonly CityPatrol patrol;
+        readonly List<Resident> travelers=new List<Resident>();
+        float travelTime;
+        public int Remaining
+        {
+            get
+            {
+                int total=travelers.Count+trip.Combat.enemies.Count;
+                foreach(var bucket in dormant.Values)total+=bucket.Count;
+                foreach(var building in unopened.Values)total+=building.Count;
+                return total;
+            }
+        }
         readonly BattleAssets assets;
         Vector3 previous=Vector3.positiveInfinity;
         float clock;
@@ -96,18 +123,30 @@ namespace Sanctuary.World
                 point=point,data=unit,level=Expedition.EnemyLevel(trip.Level,levels.Next(100))
             };
             var roster=new EnemyRoster(data,trip.Level);
-            if(trip.CityField)
+            if(trip.IsArena)
             {
-                foreach(var spawn in trip.CityField.Encounters)
+                roster.Imbue(trip.ArenaElement);
+                Waves=new ArenaWaves(trip,roster,rng,(point,unit,level,wave)=>
+                    Wake(new Resident{point=point,data=unit,level=level,wave=wave}));
+                Count=ArenaWaves.Total;
+            }
+            else if(trip.CityField)
+            {
+                patrol=new CityPatrol(trip,seed);
+                var spawns=trip.CityField.Encounters;
+                for(int i=0;i<spawns.Count;i++)
                 {
+                    var spawn=spawns[i];
+                    var resident=Create(spawn.position,roster.Roll(rng));
+                    resident.patrol=patrol.Assign(i);
                     if(spawn.lotIndex<0)
                     {
-                        Store(Create(spawn.position,roster.Roll(rng)));
+                        Store(resident);
                         continue;
                     }
                     var center=trip.CityField.Lots[spawn.lotIndex].center;
                     if(!unopened.TryGetValue(center,out var room))unopened[center]=room=new List<Resident>();
-                    room.Add(Create(spawn.position,roster.Roll(rng)));
+                    room.Add(resident);
                 }
                 Count=trip.CityField.Encounters.Count;
             }
@@ -136,6 +175,7 @@ namespace Sanctuary.World
         }
         void Store(Resident resident)
         {
+            if(resident.patrol?.group!=null){travelers.Add(resident);return;}
             var key=Bucket(resident.point);
             if(!dormant.TryGetValue(key,out var list))dormant[key]=list=new List<Resident>();
             list.Add(resident);
@@ -153,7 +193,16 @@ namespace Sanctuary.World
         {
             Transform body;
             if(!pool.TryGetValue(resident.data.id,out var cache) || cache.Count==0)
+            {
                 body=assets.Spawn(resident.data,resident.point,trip.transform,BattleAssets.CombatScale);
+                if(trip.IsArena && resident.data.kind=="Monster")
+                {
+                    var colors=new[]{0xFFF4BB,0xB445FF,0xFFCB37,0x89ED49,0x37C8FF,0xFF572D,0xD99C54};
+                    var tint=new MaterialPropertyBlock();
+                    tint.SetColor("_Tint",Home.HomeScene.ColorOf(colors[trip.ArenaElement]));
+                    foreach(var r in body.GetComponentsInChildren<Renderer>())r.SetPropertyBlock(tint);
+                }
+            }
             else
             {
                 body=cache.Pop();
@@ -167,12 +216,42 @@ namespace Sanctuary.World
                 fighter.body=body;
                 fighter.Tick(clock-resident.slept);
             }
-            fighter.alert=false;
+            fighter.SpawnWave=resident.wave;
+            fighter.alert=trip.IsArena;
+            fighter.patrol=resident.patrol;
             trip.Combat.Add(fighter);
+        }
+        public void Roam(float dt,float radius)=>patrol.Step(dt,radius);
+
+        // Distant hordes keep walking without loading a model or a health bar.
+        void Travel(Vector3 center,float dt,bool moved)
+        {
+            if(patrol==null)return;
+            patrol.Advance(dt);
+            travelTime+=dt;
+            bool tick=travelTime>=.5f;
+            if(!moved && !tick)return;
+            for(int i=travelers.Count-1;i>=0;i--)
+            {
+                var r=travelers[i];
+                if(tick)
+                {
+                    r.point=patrol.Walk(r.patrol,r.point,travelTime);
+                    travelers[i]=r;
+                }
+                if((r.point-center).sqrMagnitude>Load*Load)continue;
+                travelers[i]=travelers[travelers.Count-1];
+                travelers.RemoveAt(travelers.Count-1);
+                Wake(r);
+            }
+            if(tick)travelTime=0;
         }
         public void Update(Vector3 center,float dt)
         {
+            if(Waves!=null){Waves.Advance(dt);return;}
             clock+=dt;
+            bool moved=(center-previous).sqrMagnitude>=1;
+            Travel(center,dt,moved);
             // Use the same threshold as the map fog, even on a sub-metre step through a door.
             var interior=trip.CityField?trip.CityField.InteriorCenter:null;
             if(interior.HasValue && unopened.TryGetValue(interior.Value,out var room))
@@ -180,14 +259,15 @@ namespace Sanctuary.World
                 unopened.Remove(interior.Value);
                 foreach(var resident in room)Store(resident);
             }
-            else if((center-previous).sqrMagnitude<1)return;
+            else if(!moved && (patrol==null || travelTime>0))return;
             previous=center;
             var battle=trip.Combat;
             for(int i=battle.enemies.Count-1;i>=0;i--)
             {
                 var f=battle.enemies[i];
                 if(!f.Alive || (f.Pos-center).sqrMagnitude<Unload*Unload || f.HasEffects)continue;
-                Store(new Resident{data=f.data,point=f.Pos,fighter=f,slept=clock});
+                f.patrol?.Reset();
+                Store(new Resident{data=f.data,point=f.Pos,fighter=f,slept=clock,patrol=f.patrol});
                 battle.ReleaseEnemy(i);
             }
             var min=Bucket(center-Vector3.one*Load);

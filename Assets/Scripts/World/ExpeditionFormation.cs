@@ -67,6 +67,7 @@ namespace Sanctuary.World
                         target=Vector3.MoveTowards(local,Vector3.zero,step);
                     hero.body.localPosition=target;
                 }
+                else if(IsArena)hero.body.position=ArenaPoint(center+target,.65f);
                 else if(target!=local)
                 {
                     var p=scenery.Move(center+local,target-local);
@@ -110,7 +111,7 @@ namespace Sanctuary.World
                 }
                 if(score<=best)continue;
                 if(CityField && !CityField.Clear(center,center+slot))continue;
-                if(!CityField && (scenery.Move(center,slot)-center-slot).sqrMagnitude>.001f)continue;
+                if(scenery && (scenery.Move(center,slot)-center-slot).sqrMagnitude>.001f)continue;
                 best=score;
                 result=slot;
             }

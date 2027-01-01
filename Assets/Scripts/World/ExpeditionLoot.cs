@@ -28,6 +28,7 @@ namespace Sanctuary.World
         readonly List<Pickup> pickups=new List<Pickup>();
         readonly Sprite[] items=new Sprite[Supplies.Count];
         readonly System.Random drops,placement,rewards;
+        readonly ChestMaterials materials;
         readonly Expedition trip;
         readonly ExpeditionUI ui;
         readonly Camera camera;
@@ -37,7 +38,7 @@ namespace Sanctuary.World
         Chest current,outdoor;
         float elapsed;
 
-        public ExpeditionLoot(Expedition trip,ExpeditionUI ui,Camera camera,LootRules rules,int seed)
+        public ExpeditionLoot(Expedition trip,ExpeditionUI ui,Camera camera,LootRules rules,int seed,bool guaranteeWood)
         {
             this.trip=trip;
             this.ui=ui;
@@ -46,9 +47,11 @@ namespace Sanctuary.World
             drops=new System.Random(seed^0x15a3);
             placement=new System.Random(seed^0x785b);
             rewards=new System.Random(seed^0x4561);
+            materials=new ChestMaterials(seed,guaranteeWood);
             scatter=new System.Random(seed^0x64af);
             core=Resources.Load<Sprite>("World/MonsterCore");
             trip.Combat.EnemyKilled+=Killed;
+            if(trip.IsArena)return;
             foreach(var sprite in Resources.LoadAll<Sprite>("World/EmberChest"))
             {
                 if(sprite.name=="EmberChestOpen")open=sprite;
@@ -115,6 +118,10 @@ namespace Sanctuary.World
         public void Dispose()
         {
             trip.Combat.EnemyKilled-=Killed;
+            foreach(var sprite in rewardIcons.Values)
+            {
+                if(Application.isPlaying)Object.Destroy(sprite);else Object.DestroyImmediate(sprite);
+            }
             foreach(var sprite in items)if(sprite)
             {
                 if(Application.isPlaying)Object.Destroy(sprite);
@@ -122,13 +129,58 @@ namespace Sanctuary.World
             }
         }
 
+        int lastCrystalWave;
         void Killed(Fighter enemy)
         {
+            if(trip.IsArena)
+            {
+                var pos=trip.ClampDrop(enemy.Pos);
+                // A wave is cleared before the next starts. Roll crystals separately from items.
+                if(lastCrystalWave!=enemy.SpawnWave || drops.NextDouble()<.2)
+                {
+                    lastCrystalWave=enemy.SpawnWave;
+                    ScatterCores(pos,enemy.level);
+                }
+                if(trip.Practice)return;
+                var special=ArenaWaves.Reward(enemy.SpawnWave,trip.Level,rewards);
+                if(special!=0)
+                {
+                    var visual=Spawn(ArenaSprite(special),pos+Vector3.up*.52f,1.55f);
+                    pickups.Add(new Pickup{art=visual,reward=special,origin=pos});
+                }
+                return;
+            }
             int reward=rules.EnemyReward(enemy.data,enemy.level,drops,trip.Level);
             int bonus=LootRules.ElementReward(enemy.data);
             Vector3 shift=bonus==0?Vector3.zero:camera.transform.right*.5f;
             Drop(bonus,enemy.Pos,shift);
             Drop(reward,enemy.Pos,-shift);
+        }
+
+        readonly Dictionary<int,Sprite> rewardIcons=new Dictionary<int,Sprite>();
+        Sprite ArenaSprite(int id)
+        {
+            if(Supplies.IsItem(id))return ItemSprite(id-Supplies.First);
+            if(rewardIcons.TryGetValue(id,out var sprite))return sprite;
+            if(!LootRules.Recruit(id))
+                return System.Array.Find(Resources.LoadAll<Sprite>("World/ShelterDrops"),s=>s.name=="ShelterDrop"+id);
+            var sheet=Resources.Load<Texture2D>("Home/Cards");
+            var uv=Home.WarehouseUI.HeroUV(id);
+            sprite=Sprite.Create(sheet,new Rect(uv.x*sheet.width,uv.y*sheet.height,uv.width*sheet.width,uv.height*sheet.height),Vector2.one*.5f);
+            return rewardIcons[id]=sprite;
+        }
+        void Collect(int reward)
+        {
+            if(Supplies.IsItem(reward))Bag.CollectSupply(reward);
+            else if(LootRules.Recruit(reward))Bag.heroes.Add(reward);
+            else if(reward>0)Bag.shelters.Add(reward);
+        }
+        internal void CollectArenaFloor()
+        {
+            foreach(var item in pickups)Collect(item.reward);
+            pickups.Clear();
+            Bag.coreCount+=crystals.Count;
+            crystals.Clear();
         }
 
         void Drop(int reward,Vector3 origin,Vector3 shift)
@@ -239,11 +291,12 @@ namespace Sanctuary.World
                 pos.y=player.y;
                 float reach=PickupRadius;
                 if((pos-player).sqrMagnitude>reach*reach || (field && !field.Clear(player,pos)))continue;
-                Bag.CollectSupply(item.reward);
+                Collect(item.reward);
                 ui.ChestReward(camera,item.art.transform.position,item.reward);
                 trip.Art.Remove(item.art.gameObject);
                 pickups.RemoveAt(i);
             }
+            if(trip.IsArena)return;
             var chest=Discover(player);
             if(current!=chest)
             {
@@ -286,10 +339,14 @@ namespace Sanctuary.World
             ui.HideHack();
             if(field)ui.MarkChest(new Vector2(point.x,point.z),open,true);
             int reward=trip.ChestReward(rewards);
-            if(Supplies.IsItem(reward))Bag.CollectSupply(reward);
-            else if(LootRules.Recruit(reward))Bag.heroes.Add(reward);
-            else if(reward>0)Bag.shelters.Add(reward);
-            ui.ChestReward(camera,point,reward);
+            Collect(reward);
+            var (item,count)=materials.Next();
+            if(count>0)
+            {
+                Bag.supplies[item]+=count;
+                Bag.bankedChestMaterials=true;
+            }
+            ui.ChestReward(camera,point,reward,item,count);
             CheckCompletion();
         }
     }

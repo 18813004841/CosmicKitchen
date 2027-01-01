@@ -7,13 +7,7 @@ namespace Sanctuary.Home
 {
     public class HomeScene : MonoBehaviour
     {
-        [Header("Player resources")]
-        public HomeResources resources = new HomeResources {
-            level=18, experience=80, experienceRequired=100,
-            stamina=36, staminaMax=50, diamonds=320
-        };
-
-        public void RefreshResources() => warehouse?.ResourcesBar.Display(resources,Loot.energy);
+        public void RefreshResources() => warehouse?.ResourcesBar.Display(Loot);
 
         [Header("Window rain")]
         [Range(0,2)] public float rainSpeed = 1;
@@ -270,6 +264,7 @@ namespace Sanctuary.Home
             Loot.Prepare(World.BattleData.Load(),extraHeroIds);
             Loot.shelters.AddRange(bag.shelters);
             Loot.RememberFinds(bag);
+            Loot.bankedChestMaterials|=bag.bankedChestMaterials;
             for(int i=0;i<World.Supplies.Count;i++)Loot.supplies[i]+=bag.supplies[i];
             // Settle before playing the receipt. Previously stored cores remain available.
             Loot.energy+=bag.CoreEnergy;

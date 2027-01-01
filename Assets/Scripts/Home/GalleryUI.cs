@@ -56,7 +56,7 @@ namespace Sanctuary.Home
         {
             detail.gameObject.SetActive(false);
             gallery.gameObject.SetActive(false);
-            home.sceneCamera.GetComponent<Physics2DRaycaster>().enabled=true;
+            home.sceneCamera.GetComponent<Physics2DRaycaster>().enabled=!town || !town.gameObject.activeSelf;
         }
 
         void BuildGallery()

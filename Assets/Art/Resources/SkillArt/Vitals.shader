@@ -4,6 +4,7 @@ Shader "Sanctuary/Vitals"
     {
         [PerRendererData] _MainTex ("Sprite",2D)="white"{}
         _Vitals ("Health, loss trail, shield, ally",Vector)=(1,1,0,0)
+        [PerRendererData] _HideLevel ("Hide level badge",Float)=0
     }
     SubShader
     {
@@ -25,13 +26,17 @@ Shader "Sanctuary/Vitals"
                 return o;
             }
             half4 _Vitals;
+            half _HideLevel;
             half4 frag(V i):SV_Target
             {
                 float2 p=i.uv*float2(128,48)-float2(0,24);
+                // Center the health segment alone for rescued civilians.
+                p.x+=_HideLevel*15.5;
                 float2 q=abs(p-float2(22,0));
                 float badge=max(max(q.x,q.y),q.x+q.y-11);
+                if(_HideLevel>.5)badge=128;
                 float end=p.x-.32*p.y;
-                float rail=max(abs(p.y)-11,max(end-122,22-p.x));
+                float rail=max(abs(p.y)-11,max(end-122,_HideLevel>.5?37-end:22-p.x));
                 float aa=max(1,fwidth(p.x));
                 float shield=max(abs(p.y+14)-4,max(end-119,39-end));
                 half3 dark=half3(.035,.058,.10);

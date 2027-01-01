@@ -174,11 +174,15 @@ namespace Sanctuary.Home.Editor
                 Check(ring.fillAmount==0,"Restart on re-entry");
                 Check(!home.Loot.openedFirstChest,"Interrupted hack preserves first chest");
                 int priorCards=home.Loot.shelters.Count;
+                int priorWood=home.Loot.supplies[Supplies.Wood];
                 rules.hackSeconds=.1f;
                 trip.Step(Vector2.zero,.15f);
                 Check(chest.GetComponent<SpriteRenderer>().sprite.name=="EmberChestOpen","Open chest");
                 Check(trip.transform.Find("HUD/Safe/Mini drop/Shelter mini") && home.Loot.openedFirstChest &&
                     home.Loot.shelters.Count==priorCards,"First card pending extraction");
+                Check(trip.transform.Find("HUD/Safe/Mini drop/Chest materials") &&
+                    !home.Loot.bankedChestMaterials && home.Loot.supplies[Supplies.Wood]==priorWood,
+                    "First wood bundle pending extraction");
                 var marker=trip.GetComponentsInChildren<Image>(true).Single(i=>i.name=="Chest" && i.sprite.name=="EmberChestOpen");
                 Check(!marker.transform.parent.GetComponent<Image>().enabled,"Extinguish marker");
                 trip.Step(Vector2.zero,.2f);
@@ -229,6 +233,9 @@ namespace Sanctuary.Home.Editor
                 trip.Step(Vector2.zero,.5f);
                 Check(home.Loot.coreCount==10 && home.Loot.energy==expectedEnergy,"Convert only the defeated enemy's cores");
                 Check(home.Loot.shelters.Count==priorCards+1 && home.Loot.shelters.Last()==1,"First chest returns level one shelter");
+                Check(home.Loot.bankedChestMaterials && home.Loot.supplies[Supplies.Wood]==priorWood+2 &&
+                    JsonUtility.FromJson<LootBag>(JsonUtility.ToJson(home.Loot)).bankedChestMaterials,
+                    "Wood is banked once and its guarantee survives reload");
                 Check(home.Loot.supplies[fire]==previousFire+1,"Keep fire core as material after settlement");
                 var harvest=home.hud.transform.Find("Harvest");
                 Check(harvest && harvest.Find("Crystals/Crystal"),"Present expedition haul");
@@ -348,6 +355,10 @@ namespace Sanctuary.Home.Editor
                 defeat.GetComponent<HarvestView>().Advance(1);
                 Check(defeat.Find("本次探索暂无收获") && !defeat.Find("Cards"),"Defeat has no rewards");
                 defeat.Find("Done").GetComponent<Button>().onClick.Invoke();
+                CheckRescue(home);
+                CheckRescue(home,loseEscort:true);
+                CheckRescue(home,loseParty:true);
+                CheckArenas(home);
             }
             finally
             {
@@ -356,6 +367,207 @@ namespace Sanctuary.Home.Editor
                 PlayerPrefs.Save();
             }
             Debug.Log("Expedition loot checks passed");
+        }
+
+        static void CheckArenas(HomeScene home)
+        {
+            foreach(var receipt in home.hud.GetComponentsInChildren<HarvestView>())
+            {
+                receipt.Advance(10);
+                receipt.transform.Find("Done").GetComponent<Button>().onClick.Invoke();
+            }
+            var rng=new System.Random(321);
+            int drops=0;
+            for(int i=0;i<300000;i++)
+            {
+                Check(ArenaWaves.Reward(i%4+1,1,rng)==0,"Early wave item");
+                if(ArenaWaves.Reward(i%6+5,1,rng)!=0)drops++;
+            }
+            Check(Math.Abs(drops-10000)<500,"Expected ten items per complete run");
+            var bag=home.Loot;
+            bag.arenaEntries=0;
+            for(int i=0;i<7;i++)
+            {
+                bag.shelterRanks[i]=1+i;
+                home.hud.transform.Find("Special shelters/"+Supplies.Elements[i]).GetComponent<Button>().onClick.Invoke();
+                home.hud.transform.Find("Confirmation/Rim/Dialog/Challenge").GetComponent<Button>().onClick.Invoke();
+                var trip=Object.FindObjectOfType<Expedition>();
+                Check(trip && trip.ArenaElement==i && trip.Level==1+i && bag.arenaEntries==Math.Min(i,3),"Arena entry");
+                foreach(int index in trip.Selection.ToArray())trip.Toggle(index);
+                trip.Toggle(trip.roster.FindIndex(u=>u.id==1001));
+                int cards=bag.cards.Count,cores=bag.supplies[Supplies.CoreStart+i];
+                trip.Deploy();
+                var waves=trip.Waves;
+                var battle=trip.Combat;
+                Check(trip.Practice==(i>=3) && battle.enemies.Single().data.element==trip.ElementName,"Element and daily limit");
+                float scale=Time.timeScale;
+                trip.ReturnHome();
+                trip.Step(Vector2.zero,4);
+                Check(waves.Remaining==30,"Pause stops wave timer");
+                if(i==2)
+                {
+                    trip.transform.Find("HUD/Safe/Confirmation/Rim/Dialog/Confirm").GetComponent<Button>().onClick.Invoke();
+                    Check(home.gameObject.activeSelf && !trip,"Abandon returns to home");
+                    Check(!home.hud.transform.Find("Harvest"),"No settlement on abandon");
+                    Check(bag.arenaEntries==3 && bag.cards.Count==cards,"No refund or card loss on abandon");
+                    Check(Time.timeScale==scale,"Abandon restores clock");
+                    continue;
+                }
+                trip.ReturnHome();
+                long arenaEnergy=bag.energy;
+                if(i==0 || i==6)
+                {
+                    battle.party.Single().cloakTime=1000;
+                    for(int step=0;step<30;step++)
+                    {
+                        if(step%3==0)
+                        {
+                            var first=battle.enemies.Single();
+                            first.body.position=Vector3.zero;
+                            first.hp=0;
+                            trip.Step(Vector2.zero,0);
+                            Check(trip.GetComponentsInChildren<SpriteRenderer>().Count(r=>r.name=="MonsterCore")>=first.level,
+                                "First kill scatters arena crystals");
+                        }
+                        trip.Step(Vector2.zero,10);
+                        if(step==0)Check(trip.transform.Find("HUD/Safe/Crystals"),"Arena crystals fly to hero");
+                        foreach(var f in battle.enemies)
+                        {
+                            Check(f.data.element==trip.ElementName && f.SpawnWave<=waves.Wave,"Wave source");
+                            f.hp=0;
+                        }
+                        trip.Step(Vector2.zero,0);
+                        if(step%3==2 && step<29)
+                        {
+                            int wave=waves.Wave;
+                            Check(waves.PortalOpen && waves.PortalTime==5 && battle.enemies.Count==0,"Wave cleared");
+                            trip.Step(Vector2.zero,4.75f);
+                            Check(waves.Wave==wave && waves.PortalOpen && battle.enemies.Count==0,"Portal holds spawns");
+                            trip.Step(Vector2.zero,.25f);
+                            Check(waves.Wave==wave+1 && !waves.PortalOpen && battle.enemies.Count==1,"Portal timeout");
+                        }
+                    }
+                    Check(waves.Finished && waves.Wave==10 && battle.Kills==370,"Ten complete waves");
+                    Check(i==0?bag.energy>arenaEnergy:bag.energy==arenaEnergy,"Only rewarded runs bank crystals");
+                    Check(i==0?bag.supplies[Supplies.CoreStart+i]>cores:bag.supplies[Supplies.CoreStart+i]==cores,"Win core");
+                }
+                else if(i==1)
+                {
+                    battle.party.Single().cloakTime=1000;
+                    var squad=trip.transform.Find("Squad");
+                    var portal=trip.transform.Find("HUD/Safe/传送回基地").GetComponent<Button>();
+                    trip.Step(Vector2.up,30);
+                    Check(squad.position.z>15 && !waves.PortalOpen,"Extra space and no portal with survivors");
+                    foreach(var f in battle.enemies)f.hp=0;
+                    trip.Step(Vector2.zero,0);
+                    Check(waves.PortalOpen && !portal.gameObject.activeSelf,"Outside portal");
+                    portal.onClick.Invoke();
+                    Check(trip && trip.Exploring,"Cannot teleport remotely");
+                    for(int n=0;n<45 && !portal.gameObject.activeSelf;n++)trip.Step(Vector2.down,.1f);
+                    Check(portal.gameObject.activeSelf && waves.Wave==1,"Can reach center before timeout");
+                    portal.onClick.Invoke();
+                    Check(!trip && bag.supplies[Supplies.CoreStart+i]==cores && bag.cards.Count==cards,"Early return without victory core");
+                }
+                else
+                {
+                    battle.party.Single().hp=0;
+                    trip.Step(Vector2.zero,0);
+                    Check(bag.cards.Count==cards,"Arena defeat protects heroes");
+                }
+                var result=home.hud.transform.Find("Harvest");
+                result.GetComponent<HarvestView>().Advance(10);
+                result.Find("Done").GetComponent<Button>().onClick.Invoke();
+            }
+            Debug.Log("Arena checks passed, mean items "+drops/1000f);
+        }
+
+        static void CheckRescue(HomeScene home,bool loseEscort=false,bool loseParty=false)
+        {
+            home.cityBattles=true;
+            Expedition.Open(home,7);
+            var trip=Object.FindObjectOfType<Expedition>();
+            foreach(int index in trip.Selection.ToArray())trip.Toggle(index);
+            trip.Toggle(trip.roster.FindIndex(u=>u.id==1001));
+            trip.Deploy();
+            var battle=trip.Combat;
+            var city=trip.CityField;
+            var squad=trip.transform.Find("Squad");
+            var hero=battle.party.Single();
+            Check(trip.EditorRescueSite.HasValue && battle.escorts.Count==0,"Guaranteed high tier survivor");
+            var site=trip.EditorRescueSite.Value;
+            void MoveTo(Vector3 point)
+            {
+                squad.position=point;
+                city.Track(point);
+                trip.Step(Vector2.zero,0);
+                foreach(var enemy in battle.enemies)enemy.stun=60;
+            }
+            if(battle.enemies.Count==0)MoveTo(city.Encounters.First(s=>s.lotIndex<0).position);
+            var resident=battle.enemies.First();
+            resident.body.position=hero.Pos;
+            hero.stun=60;
+            resident.stun=60;
+            trip.Step(Vector2.zero,0);
+            Check(resident.alert,"Visible player triggers chase");
+            var sight=battle.ClearPath;
+            battle.ClearPath=(a,b)=>false;
+            trip.Step(Vector2.zero,0);
+            Check(!resident.alert,"Breaking line of sight stops attacks");
+            battle.ClearPath=sight;
+            hero.cloakTime=60;
+            MoveTo(site);
+            trip.Step(Vector2.zero,1.6f);
+            Check(battle.escorts.Count==0 && trip.transform.Find("HUD/Safe/Rescue"),"Hold for rescue");
+            MoveTo(trip.Entrance);
+            MoveTo(site);
+            trip.Step(Vector2.zero,1.6f);
+            Check(battle.escorts.Count==0,"Leaving resets rescue");
+            trip.Step(Vector2.zero,1.5f);
+            var npc=battle.escorts.Single();
+            Check(trip.Art.GetComponentsInChildren<TextMesh>().Count(t=>t.name=="LevelText")==
+                battle.party.Count+battle.enemies.Count,"Escorts have no level label");
+            var escortBar=trip.Art.GetComponentsInChildren<SpriteRenderer>().Single(r=>r.name=="Bar" && !r.transform.Find("LevelText"));
+            var props=new MaterialPropertyBlock();
+            escortBar.GetPropertyBlock(props);
+            Check(props.GetFloat("_HideLevel")==1 && props.GetVector("_Vitals").x>0,"Escort health without badge");
+            int cards=home.Loot.cards.Count;
+            int recruits=home.Loot.cards.Count(c=>LootRules.Recruit(c.id));
+            Check(battle.party.Count==1 && npc.data.job=="Civilian" && LootRules.Recruit(npc.data.id),"Civilian uses no hero slot");
+            if(loseParty)
+            {
+                hero.hp=0;
+                trip.Step(Vector2.zero,.1f);
+                Check(!trip && home.Loot.cards.Count(c=>LootRules.Recruit(c.id))==recruits &&
+                    home.hud.transform.Find("Harvest/全队阵亡"),"Escort cannot prevent defeat or award a card");
+                home.hud.transform.Find("Harvest").GetComponent<HarvestView>().Advance(10);
+                return;
+            }
+            if(loseEscort)
+            {
+                int kills=battle.Kills;
+                npc.hp=0;
+                trip.Step(Vector2.zero,0);
+                Check(battle.escorts.Count==0 && battle.party.Count==1 && battle.Kills==kills,"Escort death is not a party or enemy death");
+                MoveTo(trip.Entrance);
+                trip.ReturnHome();
+                trip.Step(Vector2.zero,Expedition.ExitSeconds);
+                Check(!trip && home.Loot.cards.Count==cards,"No card for dead escort");
+                home.hud.transform.Find("Harvest").GetComponent<HarvestView>().Advance(10);
+                return;
+            }
+            MoveTo(trip.Entrance);
+            for(int i=0;i<500 && Vector3.Distance(npc.Pos,trip.Entrance)>3;i++)
+            {
+                foreach(var e in battle.enemies)e.stun=60;
+                trip.Step(Vector2.zero,.1f);
+            }
+            Check(Vector3.Distance(npc.Pos,trip.Entrance)<=3 && city.Free(npc.Pos),"Escort follows through city");
+            Check(home.Loot.cards.Count==cards,"No card before extraction");
+            trip.ReturnHome();
+            trip.Step(Vector2.zero,Expedition.ExitSeconds);
+            Check(!trip && home.Loot.cards.Count==cards+1 && home.Loot.cards.Last().id==npc.data.id &&
+                home.Loot.cards.Last().level==1,"Surviving escort awards one level-one hero");
+            home.hud.transform.Find("Harvest").GetComponent<HarvestView>().Advance(10);
         }
 
         static void CheckPack(HomeScene home,Expedition trip,Transform squad)
@@ -659,8 +871,33 @@ namespace Sanctuary.Home.Editor
             Check(elements.Count==7 && items.Count==Supplies.CoreStart,"All supply and elemental drops reachable");
         }
 
+        static void ChestBundles()
+        {
+            int[] ids={Supplies.Wood,Supplies.Stone,Supplies.Iron,Supplies.Water,Supplies.Food};
+            int[] counts=new int[5],weights={27,21,26,12,14};
+            for(int seed=0;seed<10000;seed++)
+            {
+                var bundles=new ChestMaterials(seed,false);
+                for(int box=1;box<=10;box++)
+                {
+                    var (item,count)=bundles.Next();
+                    Check(count==(box<=4?2:box<=8?1:0),"Bundle quantity and cap");
+                    if(count==0)continue;
+                    int index=Array.IndexOf(ids,item);
+                    Check(index>=0,"Only basic materials in bundles");
+                    counts[index]++;
+                }
+            }
+            for(int i=0;i<5;i++)Check(Math.Abs(counts[i]-weights[i]*800)<800,"Bundle weight within 1 point");
+            var legacy=JsonUtility.FromJson<LootBag>("{\"openedFirstChest\":true}");
+            Check(!legacy.bankedChestMaterials,"Opening a chest alone cannot consume the guarantee");
+            for(int seed=0;seed<10;seed++)
+                Check(new ChestMaterials(seed,true).Next()==(Supplies.Wood,2),"Retry first wood until banked");
+        }
+
         static void Rules()
         {
+            ChestBundles();
             var data=BattleData.Load();
             EnemyProgression(data);
             var rules=new LootRules();

@@ -74,8 +74,9 @@ namespace Sanctuary.World
         Material vitals;
         MaterialPropertyBlock properties;
         static readonly int Vitals=Shader.PropertyToID("_Vitals");
+        static readonly int HideLevel=Shader.PropertyToID("_HideLevel");
 
-        HealthBar MakeBar(bool hero)
+        HealthBar MakeBar(bool hero,bool showLevel)
         {
             if(!vitals)vitals=new Material(Resources.Load<Shader>("SkillArt/Vitals"));
             var rail=Draw("Bar",Vector3.zero,1,Color.white);
@@ -83,6 +84,7 @@ namespace Sanctuary.World
             rail.sortingOrder=5;
             float width=hero?1.02f:1.26f;
             rail.transform.localScale=new Vector3(width,width*48/128,1);
+            if(!showLevel)return new HealthBar{rail=rail};
             var label=new GameObject("LevelText").AddComponent<TextMesh>();
             label.transform.SetParent(rail.transform,false);
             label.transform.localScale=new Vector3(1,128f/48,1);
@@ -101,9 +103,12 @@ namespace Sanctuary.World
         public void Register(Fighter f)
         {
             f.Changed+=ShowChange;
-            var bar=!f.Hero && idleBars.Count>0?idleBars.Pop():MakeBar(f.Hero);
-            bar.label.text=f.level.ToString();
-            bar.label.characterSize=f.level<10?.058f:.043f;
+            var bar=!f.Hero && idleBars.Count>0?idleBars.Pop():MakeBar(f.Hero,f.data.job!="Civilian");
+            if(bar.label)
+            {
+                bar.label.text=f.level.ToString();
+                bar.label.characterSize=f.level<10?.058f:.043f;
+            }
             bar.values=new Vector4(-1,0,0,0);
             bar.rail.gameObject.SetActive(true);
             bars.Add(f,bar);
@@ -132,9 +137,10 @@ namespace Sanctuary.World
                 bar.values=next;
                 properties??=new MaterialPropertyBlock();
                 properties.SetVector(Vitals,next);
+                properties.SetFloat(HideLevel,bar.label?0:1);
                 bar.rail.SetPropertyBlock(properties);
             }
-            bar.label.color=f.blessing!=null?Home.HomeScene.Gold:Color.white;
+            if(bar.label)bar.label.color=f.blessing!=null?Home.HomeScene.Gold:Color.white;
         }
         public void Unregister(Fighter f,bool destroyBody=true)
         {

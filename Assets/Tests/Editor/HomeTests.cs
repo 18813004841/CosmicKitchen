@@ -83,8 +83,10 @@ namespace Sanctuary.Home.Editor
                           Mathf.Abs(Vector2.Dot(offset,lot.Back))>lot.half.y,"Outdoor spawn inside house");
                 }
             }
-            trip.Step(Vector2.zero,5);
-            Check(trip.Combat.enemies.SequenceEqual(active),"No timed reinforcements");
+            var positions=active.Select(e=>e.Pos).ToArray();
+            for(int i=0;i<30;i++)trip.Step(Vector2.zero,.1f);
+            Check(trip.RemainingPopulation+trip.Combat.Kills==city.Encounters.Count,"No timed reinforcements");
+            Check(active.Where((e,i)=>!e.body || e.Pos!=positions[i]).Any(),"Outdoor residents wander");
         }
 
         static void RunIsolated()
@@ -266,27 +268,20 @@ namespace Sanctuary.Home.Editor
             Check(portrait.material.GetVector("_Pose").x<0,"Look left");
             buddy.Pose(7,7,1);
             Check(portrait.material.GetVector("_Pose").x>.5f,"Look right");
-            var initial=scene.resources;
+            var initial=(int[])scene.Loot.supplies.Clone();
             long beforeEnergy=scene.Loot.energy;
             var bar=scene.hud.transform.Find("Resources");
             string Value(string field)=>bar.Find(field+"/Value").GetComponent<UnityEngine.UI.Text>().text;
-            var fill=(RectTransform)bar.Find("Experience/Fill");
-            scene.resources=new HomeResources {level=7,experience=25,experienceRequired=100,
-                stamina=8,staminaMax=90,diamonds=45};
+            var materials=new[]{World.Supplies.Food,World.Supplies.Water};
+            foreach(int id in materials)scene.Loot.supplies[id]=id*13;
             scene.Loot.energy=987654;
             scene.RefreshResources();
-            Check(Value("Level")=="7" && Value("Stamina")=="8/90" &&
-                Value("Energy")=="987,654" && Value("Diamonds")=="45" &&
-                Mathf.Approximately(fill.rect.width,37.5f),"Dynamic resource values");
+            Check(!bar.Find("Level") && !bar.Find("Stamina") && !bar.Find("Diamonds") && !bar.Find("Experience"),
+                "No placeholder resources");
+            Check(bar.Find("Stock").childCount==2 && Value("Energy")=="987,654" &&
+                materials.All(id=>Value("Stock/"+World.Supplies.Names[id])==(id*13).ToString()),"Actual stock");
             Capture("resources");
-            scene.resources.experience=200;
-            scene.RefreshResources();
-            Check(fill.rect.width==150,"Experience capped");
-            scene.resources.experience=0;
-            scene.resources.experienceRequired=0;
-            scene.RefreshResources();
-            Check(fill.rect.width==0,"Empty experience");
-            scene.resources=initial;
+            scene.Loot.supplies=initial;
             scene.Loot.energy=beforeEnergy;
             scene.RefreshResources();
             var special=scene.hud.transform.Find("Special shelters");

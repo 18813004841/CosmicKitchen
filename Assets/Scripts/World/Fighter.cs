@@ -10,8 +10,10 @@ namespace Sanctuary.World
         public readonly UnitData data;
         public Transform body {get;internal set;}
         public bool alert {get;internal set;}=true;
+        internal CityPatrol.Agent patrol;
         internal bool HasEffects=>effects.Count!=0;
         public readonly int level;
+        public int SpawnWave {get;internal set;}
         public Vector3 Pos => body.position;
         public float hp, cooldown, shield;
         public float AttackHold { get; internal set; }

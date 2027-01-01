@@ -83,7 +83,7 @@ namespace Sanctuary.World
             var icon=Box(level,"Shelter",White,-120,32,74,74);
             icon.sprite=home.shelters[trip.Level-1];
             icon.preserveAspect=true;
-            Caption(level,"外界",40,Cream,-28,32,98);
+            Caption(level,trip.IsArena?trip.ElementName+"系":"外界",40,Cream,-28,32,98);
             Caption(level,"Lv."+trip.Level,39,Gold,88,32,130);
             score=Caption(level,"",31,Cream,0,-32,318);
             score.resizeTextForBestFit=true;
@@ -110,6 +110,7 @@ namespace Sanctuary.World
             if(expanded && !Mathf.Approximately(chartSize.y,safe.rect.height-610))RefreshAtlas();
             UpdateLootUI();
             UpdateExit();
+            PositionPortal();
             UpdateBuffs();
         }
 
@@ -142,7 +143,8 @@ namespace Sanctuary.World
             var top=Node(safe,"Status",0,-141,1080,260);
             top.anchorMin=top.anchorMax=new Vector2(.5f,1);
             BuildStatus(top);
-            if(trip.CityField)
+            if(trip.IsArena)BuildWaves(top);
+            else if(trip.CityField)
             {
                 radar.anchoredPosition=new Vector2(370,-27);
                 radar.sizeDelta=new Vector2(294,294);
@@ -190,7 +192,7 @@ namespace Sanctuary.World
             var knob=Instrument(pad.transform,"Grip",new Rect(690,702,260,260),88);
             stick.pad=pad.rectTransform;
             stick.knob=knob.rectTransform;
-            CreateEntranceMarker();
+            if(!trip.IsArena)CreateEntranceMarker();
             CreatePack();
         }
 
@@ -327,11 +329,12 @@ namespace Sanctuary.World
             var limit=size*.5f-Vector2.one*inset;
             dot.anchoredPosition=Vector2.Max(-limit,Vector2.Min(limit,at));
             if(index<0 && expanded)player.gameObject.SetActive(Mathf.Abs(at.x)<=size.x/2 && Mathf.Abs(at.y)<=size.y/2);
-            if(index<0)TrackChests(size);
+            if(index<0){TrackChests(size);TrackPeople(size);}
         }
 
         void OnDestroy()
         {
+            if(ArenaPaused)Time.timeScale=arenaScale;
             if(mistMaterial){if(Application.isPlaying)Destroy(mistMaterial);else DestroyImmediate(mistMaterial);}
             if(symbolMaterial){if(Application.isPlaying)Destroy(symbolMaterial);else DestroyImmediate(symbolMaterial);}
             if(expanded)Time.timeScale=mapTimeScale;
