@@ -69,6 +69,8 @@ namespace Sanctuary.World
             public SpriteRenderer rail;
             public TextMesh label;
             public Vector4 values;
+            public Vector3 position;
+            public bool blessed;
         }
         Font levelFont;
         Material vitals;
@@ -107,6 +109,8 @@ namespace Sanctuary.World
             if(bar.label)
             {
                 bar.label.text=f.level.ToString();
+                bar.blessed=false;
+                bar.label.color=Color.white;
                 bar.label.characterSize=f.level<10?.058f:.043f;
             }
             bar.values=new Vector4(-1,0,0,0);
@@ -128,7 +132,9 @@ namespace Sanctuary.World
         public void Health(Fighter f,float dt=0)
         {
             var bar=bars[f];
-            bar.rail.transform.position=BarPosition(f);
+            var position=BarPosition(f);
+            if(bar.values.x<0 || bar.position!=position)
+                bar.rail.transform.position=bar.position=position;
             float hp=Mathf.Clamp01(f.Ratio);
             float trail=Mathf.MoveTowards(Mathf.Max(hp,bar.values.y),hp,dt*.75f);
             var next=new Vector4(hp,trail,Mathf.Clamp01(f.shield/f.Max),f.Hero?1:0);
@@ -140,7 +146,11 @@ namespace Sanctuary.World
                 properties.SetFloat(HideLevel,bar.label?0:1);
                 bar.rail.SetPropertyBlock(properties);
             }
-            if(bar.label)bar.label.color=f.blessing!=null?Home.HomeScene.Gold:Color.white;
+            if(bar.label && bar.blessed!=(f.blessing!=null))
+            {
+                bar.blessed=f.blessing!=null;
+                bar.label.color=bar.blessed?Home.HomeScene.Gold:Color.white;
+            }
         }
         public void Unregister(Fighter f,bool destroyBody=true)
         {

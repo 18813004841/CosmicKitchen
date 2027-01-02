@@ -1,0 +1,49 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.SceneManagement;
+
+public class LocalScene : IProcessSceneWithReport
+{
+    public int callbackOrder => 100;
+    public void OnProcessScene(Scene scene, BuildReport report)
+    {
+        if (scene.name!="ShelterHome" || report==null) return;
+        var roots=scene.GetRootGameObjects();
+        var home=roots.SelectMany(r=>r.GetComponentsInChildren<Sanctuary.Home.HomeScene>(true)).Single();
+        var binding=home.gameObject.AddComponent<LocalAtlas>();
+        var sprites=home.shelters;
+        binding.slices=sprites.Select(s=>{
+            var key="LocalAtlas/"+s.texture.name;
+            var packed=ReleaseArt.Load(key);
+            if (!packed || packed.width!=s.texture.width || packed.height!=s.texture.height)
+                throw new Exception("Invalid atlas: "+key);
+            return new LocalAtlas.Slice {key=key,label=s.name,rect=s.rect,
+                pivot=new Vector2(s.pivot.x/s.rect.width,s.pivot.y/s.rect.height),
+                units=s.pixelsPerUnit,border=s.border,
+                vertices=s.vertices.Select(v=>v*s.pixelsPerUnit+s.pivot).ToArray(), triangles=s.triangles};
+        }).ToArray();
+        var targets=new List<Component>();
+        var indices=new List<int>();
+        foreach(var c in roots.SelectMany(r=>r.GetComponentsInChildren<Component>(true)))
+        {
+            Sprite s = c is Image img ? img.sprite : c is SpriteRenderer sr ? sr.sprite : null;
+            if (!s) continue;
+            var index=Array.IndexOf(sprites,s);
+            if (index<0) continue;
+            targets.Add(c);
+            indices.Add(index);
+            if(c is Image image) image.sprite=null;
+            else ((SpriteRenderer)c).sprite=null;
+        }
+        binding.targets=targets.ToArray();
+        binding.indices=indices.ToArray();
+        if(sprites.Length!=16 || targets.Count!=15) throw new Exception("Unexpected atlas bindings");
+        home.shelters=new Sprite[sprites.Length];
+        Debug.Log("LOCAL ATLAS OK: "+sprites.Length+" slices, "+targets.Count+" bindings");
+    }
+}

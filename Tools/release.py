@@ -88,7 +88,9 @@ def native_reason(im, meta, refs):
     return None
 
 
-def stage(project, lossless):
+def stage(project, lossless, wechat=False, *, deep=False):
+    if deep and not (wechat and lossless):
+        raise ValueError("Deep staging requires a lossless WeChat copy")
     assets = project / "Assets"
     refs = set()
     resources = {}
@@ -104,8 +106,10 @@ def stage(project, lossless):
     scripts = list((assets / "Scripts").rglob("*.cs"))
     call = "Resources.Load<Texture2D>("
     literals, dynamic = set(), set()
+    runtime = []
     for path in scripts:
         source = path.read_text(encoding="utf8")
+        runtime.append(source)
         if call in source:
             if 'Resources.Load<Texture2D>("World/City"+key)' in source:
                 dynamic.update("World/City" + key for key in ("Surface", "Wrecks", "Debris"))
@@ -116,6 +120,12 @@ def stage(project, lossless):
         if len(matches) != 1:
             raise ValueError(f"Missing or ambiguous texture {key}: {matches}")
     cases, rows = [], []
+    if deep:
+        dynamic.update({"World/InkWrecks", "World/InkDebris", "World/EmberChest", "World/ShelterDrops"})
+        dynamic.update("World/Arena" + str(i) for i in range(7))
+    runtime = "\n".join(runtime)
+    legacy = {"World/" + name for name in (
+        "CitySurface", "CityWrecks", "CityDebris", "CityMaterials", "S1Floor", "S1Roof", "S1Wall")}
     art = project / ART
     for path in sorted(art.rglob("*")):
         if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
@@ -132,6 +142,25 @@ def stage(project, lossless):
         meta["guid"] = re.search(r"guid: ([a-zA-Z0-9+/=]+)", text)[1]
         meta["overridden"] = "overridden: 1" in text
         reason = native_reason(im, meta, refs)
+        if wechat and (not lossless or deep) and key in legacy and reason in (None, "import resize"):
+            # Only omit retired textures in the disposable copy. Keep them if
+            # the old dynamic loader or a direct/serialized reference returns.
+            prefix = "World/City" if key.startswith("World/City") else "World/S1"
+            if key not in literals | dynamic and key not in runtime and f'"{prefix}"' not in runtime:
+                path.unlink()
+                meta_path.unlink()
+                rows.append(dict(key=key, size=im.size, before=len(raw), after=0,
+                                 method="native", reason="unused legacy map", attempts=[], oversized=False,
+                                 source=path.relative_to(art).as_posix(), sha256=hashlib.sha256(raw).hexdigest()))
+                continue
+        if wechat and not lossless and not reason and re.fullmatch(r"World/Arena[0-6]", key):
+            # Cap the native importer only in the WeChat copy, preserving aspect ratio.
+            meta_path.write_text(re.sub(r"(?m)^( +maxTextureSize: )(\d+)$",
+                lambda m: m[1] + str(min(1024, int(m[2]))), text), encoding="utf8")
+            reason = "WeChat arena max 1024"
+        if (deep and key in {"World/EmberChest", "World/ShelterDrops"}
+                and reason == "sprite or special importer"):
+            reason = None
         if not reason and key not in literals | dynamic and not key.startswith("SkillArt/"):
             reason = "review usage"
         if im.format == "PNG" and (raw[24] > 8 or im.n_frames != 1):
@@ -185,7 +214,7 @@ def main():
     print(batch, flush=True)
     for part in parts:
         shutil.copytree(ROOT/part, project/part)
-    rows = stage(project, args.lossless)
+    rows = stage(project, args.lossless, args.wechat)
     shutil.copyfile(ROOT/"Tools/ReleaseBuild.cs.txt", project/"Assets/Editor/ReleaseBuild.cs")
     report = dict(files=rows, before=sum(r["before"] for r in rows), after=sum(r["after"] for r in rows))
     (batch/"report.json").write_text(json.dumps(report, indent=2), encoding="utf8")

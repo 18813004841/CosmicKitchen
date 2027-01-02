@@ -7,6 +7,17 @@ namespace Sanctuary.World
     {
         public readonly List<Fighter> party=new List<Fighter>(), enemies=new List<Fighter>();
         public readonly List<Fighter> escorts=new List<Fighter>();
+        // Movement is sequential. Later enemies see the final positions of earlier ones.
+        internal readonly List<Vector3> enemyPositions=new List<Vector3>();
+        internal Vector3 AvoidEarlierEnemies(int index,Vector3 position,Vector3 move)
+        {
+            for(int j=0;j<index;j++)
+            {
+                var gap=position+move-enemyPositions[j];
+                if(gap.sqrMagnitude<.81f)move+=gap.normalized*(.9f-gap.magnitude);
+            }
+            return move;
+        }
         internal void Escort(Fighter f)
         {
             escorts.Add(f);
@@ -35,6 +46,7 @@ namespace Sanctuary.World
             public HashSet<Fighter> hit=new HashSet<Fighter>();
         }
         readonly List<Shot> shots=new List<Shot>();
+        readonly Stack<Shot> idleShots=new Stack<Shot>();
         public int Kills {get;private set;}
         public void Add(Fighter f)
         {
@@ -109,6 +121,14 @@ namespace Sanctuary.World
             return f.Unlocked && f.stun<=dt && f.cooldown<=dt*f.Recovery && Nearest(f,f.data.range)!=null;
         }
 
+        static void PlaySkill(Fighter f)
+        {
+            if(f.body.TryGetComponent<RoundedHero>(out var hero))hero.Cast();
+            else if(f.body.TryGetComponent<StickmanEquipment>(out var equipment))equipment.Cast();
+            else if(f.data.id==1001 && f.body.TryGetComponent<StickmanLocomotion>(out var punch))
+                punch.PlayPunch();
+        }
+
         void Cast(Fighter f)
         {
             if(!f.Alive || !f.Unlocked || f.cooldown>0 || f.stun>0 || f.cloakTime>0)return;
@@ -130,7 +150,7 @@ namespace Sanctuary.World
                 if(target==null)return;
                 if(target!=f && (target.Pos-f.Pos).sqrMagnitude>.0001f)
                     f.body.rotation=Quaternion.LookRotation(target.Pos-f.Pos);
-                if(f.body.TryGetComponent<RoundedHero>(out var support)) support.Cast();
+                PlaySkill(f);
                 if(heal)f.Treat(target,party,enemies);
                 else target.Bless(d);
                 view.Skills.Support(f,target,heal);
@@ -143,18 +163,28 @@ namespace Sanctuary.World
             Vector3 delta=f.Hero && d.job!="Archer"?Aim(f,t):t.Pos-f.Pos;
             var dir=delta.sqrMagnitude<.00001f?Vector3.forward:delta.normalized;
             f.body.rotation=Quaternion.LookRotation(dir);
-            if(f.body.TryGetComponent<RoundedHero>(out var hero)) hero.Cast();
-            if(f.Hero)view.Sounds?.Launch(d);
-            if(!f.Hero)
+            if(f.Hero)
+            {
+                PlaySkill(f);
+                view.Sounds?.Launch(d);
+            }
+            else
             {
                 f.AttackHold=Mathf.Min(.45f,d.cd);
                 if(f.body.TryGetComponent<StickmanLocomotion>(out var motion))motion.PlayScratch();
+                else if(f.body.TryGetComponent<MonsterSkin>(out var monster))monster.PlayAttack(d.model);
             }
             f.cooldown=d.cd;
             if(d.velocity>0)
             {
-                shots.Add(new Shot{source=f,start=f.Pos,dir=dir,length=!f.Hero || d.radius>0?delta.magnitude:d.range,
-                    target=f.Hero?null:t,position=f.Pos});
+                var shot=idleShots.Count>0?idleShots.Pop():new Shot();
+                shot.source=f;
+                shot.target=f.Hero?null:t;
+                shot.start=shot.position=f.Pos;
+                shot.dir=dir;
+                shot.distance=0;
+                shot.length=!f.Hero || d.radius>0?delta.magnitude:d.range;
+                shots.Add(shot);
             }
             else
             {
@@ -272,6 +302,9 @@ namespace Sanctuary.World
                 var shot=shots[i];
                 if(!Fly(shot,dt))continue;
                 shots.RemoveAt(i);
+                shot.source=shot.target=null;
+                shot.hit.Clear();
+                idleShots.Push(shot);
             }
             Clean(party,dt);
             Clean(escorts,dt);

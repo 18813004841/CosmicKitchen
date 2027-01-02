@@ -5,6 +5,7 @@ Shader "Sanctuary/ArenaFloor"
         _MainTex ("Ground", 2D) = "white" {}
         _Element ("Element", Float) = 0
         _PortalRadius ("Portal radius", Float) = 0
+        _ArenaHalf ("Arena half size", Vector) = (13.5,26,0,0)
     }
     SubShader
     {
@@ -18,18 +19,26 @@ Shader "Sanctuary/ArenaFloor"
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float _Element, _PortalRadius;
+            float2 _ArenaHalf;
             struct Output { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; float2 world:TEXCOORD1; };
             Output vert(appdata_base v)
             {
                 Output o;
                 o.pos=UnityObjectToClipPos(v.vertex);
-                o.uv=v.texcoord.xy;
                 o.world=mul(unity_ObjectToWorld,v.vertex).xz;
+                o.uv=.5+o.world*.5/_ArenaHalf;
                 return o;
             }
             half4 frag(Output i):SV_Target
             {
-                half3 c=tex2D(_MainTex,i.uv).rgb;
+                float2 extent=_ArenaHalf-2.15;
+                float corner=saturate((abs(i.world.x)/extent.x-.34)/.66);
+                extent.y*=.89-.26*corner;
+                float2 beyond=abs(i.world)-extent;
+                float border=max(beyond.x,beyond.y);
+                float fog=smoothstep(0,6,border);
+                float2 uv=1-abs(1-abs(i.uv));
+                half3 c=tex2D(_MainTex,uv).rgb;
                 float t=_Time.y;
                 float2 p=i.uv*float2(22,42);
                 float pulse=sin(t*1.6+p.x+sin(p.y*.4+t));
@@ -39,6 +48,8 @@ Shader "Sanctuary/ArenaFloor"
                 if(_Element==4)
                     pulse=sin(p.y*9+sin(p.x*2+t)+t*3)*saturate((c.b-c.r)*4);
                 c*=1+.09*pulse*light;
+                c=lerp(c,half3(.045,.072,.092),.88*fog);
+                c+=half3(.1,.64,.61)*(.46*exp2(-abs(border)*5)+.42*(1-smoothstep(.015,.07,abs(border))));
                 if(_PortalRadius>0 && dot(i.world,i.world)<1.96*_PortalRadius*_PortalRadius)
                 {
                     float2 v=i.world/_PortalRadius;

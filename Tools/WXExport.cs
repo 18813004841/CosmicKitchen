@@ -34,7 +34,9 @@ public static class WXExport
         var wx = (WeixinMiniGameSettings)profile.miniGameSettings;
         wx.ProjectConf = new WXProjectConf {
             projectName="PatternSanctuary", Appid=Environment.GetEnvironmentVariable("PS_WX_APP"), CDN=Environment.GetEnvironmentVariable("PS_WX_CDN"),
-            assetLoadType=0, compressDataPackage=true, Orientation=WXScreenOritation.Portrait, MemorySize=256,
+            // Android WeChat BrotliUtil allocates a contiguous Java buffer for the
+            // entire expanded file. Avoid that extra allocation on fragmented heaps.
+            assetLoadType=0, compressDataPackage=false, Orientation=WXScreenOritation.Portrait, MemorySize=256,
             DST=output,relativeDST=Path.GetRelativePath(Directory.GetCurrentDirectory(),output)
         };
         wx.SDKOptions = new SDKOptions { PreloadWXFont=true };

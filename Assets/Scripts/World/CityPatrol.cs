@@ -161,12 +161,15 @@ namespace Sanctuary.World
         public void Step(float dt,float radius)
         {
             var list=battle.enemies;
+            var positions=battle.enemyPositions;
+            positions.Clear();
             for(int i=0;i<list.Count;i++)
             {
                 var f=list[i];
+                var p=f.Pos;
+                positions.Add(p);
                 if(!f.Alive || f.patrol==null)continue;
                 var a=f.patrol;
-                var p=f.Pos;
                 var target=battle.Nearest(f,radius+(f.alert?5:0));
                 bool chasing=f.alert;
                 f.alert=target!=null;
@@ -212,14 +215,14 @@ namespace Sanctuary.World
                 }
                 if(step.sqrMagnitude<.000001f)continue;
                 step=Vector3.ClampMagnitude(step,speed*dt);
-                for(int j=0;j<i;j++)
-                {
-                    var gap=p+step-list[j].Pos;
-                    if(gap.sqrMagnitude<.81f)step+=gap.normalized*(.9f-gap.magnitude);
-                }
+                step=battle.AvoidEarlierEnemies(i,p,step);
                 var next=field.Move(p,Vector3.ClampMagnitude(step,speed*dt));
                 if(!f.alert && !field.Indoors(p) && field.Indoors(next))continue;
-                if(next!=p)f.body.SetPositionAndRotation(next,Quaternion.LookRotation(next-p));
+                if(next!=p)
+                {
+                    positions[i]=next;
+                    f.body.SetPositionAndRotation(next,Quaternion.LookRotation(next-p));
+                }
             }
         }
     }

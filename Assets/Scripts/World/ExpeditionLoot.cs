@@ -163,7 +163,7 @@ namespace Sanctuary.World
             if(Supplies.IsItem(id))return ItemSprite(id-Supplies.First);
             if(rewardIcons.TryGetValue(id,out var sprite))return sprite;
             if(!LootRules.Recruit(id))
-                return System.Array.Find(Resources.LoadAll<Sprite>("World/ShelterDrops"),s=>s.name=="ShelterDrop"+id);
+                return ui.ShelterDrop(id);
             var sheet=Resources.Load<Texture2D>("Home/Cards");
             var uv=Home.WarehouseUI.HeroUV(id);
             sprite=Sprite.Create(sheet,new Rect(uv.x*sheet.width,uv.y*sheet.height,uv.width*sheet.width,uv.height*sheet.height),Vector2.one*.5f);

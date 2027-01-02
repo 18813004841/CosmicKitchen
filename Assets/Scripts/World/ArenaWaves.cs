@@ -114,18 +114,21 @@ namespace Sanctuary.World
             if(Exploring && !ui.HoldingPack && !ui.ArenaPaused && InPortal)EndArena(false,true);
         }
 
+        float portalZoom;
         void FrameArena()
         {
             float size=Mathf.Max(15f,8f/view.aspect);
             var visible=new Vector2(size*view.aspect,size/Mathf.Sin(55*Mathf.Deg2Rad));
-            // Keep the arena stable across portrait aspect ratios and stop at the painted edges.
+            // The overscan is only visual. Zooming must never change movement or spawn limits.
             ArenaHalf=Vector2.Max(new Vector2(13.5f,26f),visible+new Vector2(4,6));
-            var room=ArenaHalf-visible;
-            var focus=new Vector3(Mathf.Clamp(squad.position.x,-room.x,room.x),-.8f,
-                Mathf.Clamp(squad.position.z,-room.y,room.y));
-            FrameWorld(view,focus);
-            view.orthographicSize=size;
-            ground.transform.localScale=new Vector3(ArenaHalf.x*2.01f,ArenaHalf.y*2.01f,1);
+            float near=Waves!=null && Waves.PortalOpen?
+                1-Mathf.SmoothStep(0,1,(squad.position.magnitude-PortalRadius)/8):0;
+            portalZoom=Mathf.MoveTowards(portalZoom,near,Time.deltaTime*3);
+            FrameWorld(view,squad.position-Vector3.up*.8f);
+            view.orthographicSize=size*(1+.16f*portalZoom);
+            pavement.SetVector("_ArenaHalf",new Vector4(ArenaHalf.x,ArenaHalf.y,0,0));
+            var extent=ArenaHalf+visible*1.18f;
+            ground.transform.localScale=new Vector3(extent.x*2,extent.y*2,1);
         }
 
         internal Vector3 ClampDrop(Vector3 p)=>ArenaPoint(p,2.15f);

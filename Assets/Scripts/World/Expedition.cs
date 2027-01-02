@@ -87,8 +87,7 @@ namespace Sanctuary.World
             catch
             {
                 root.SetActive(false);
-                if (trip.world.IsValid()) SceneManager.UnloadSceneAsync(trip.world);
-                else DestroyImmediate(root);
+                trip.UnloadWorld();
                 throw;
             }
             source.gameObject.SetActive(false);
@@ -110,6 +109,8 @@ namespace Sanctuary.World
             view = Child("World Camera").gameObject.AddComponent<Camera>();
             view.tag = "MainCamera";
             view.orthographic = true;
+            view.allowHDR = false;
+            view.allowMSAA = false;
             view.clearFlags = CameraClearFlags.SolidColor;
             view.backgroundColor = HomeScene.ColorOf(0x101D30);
             squad = Child("Squad");
@@ -303,6 +304,7 @@ namespace Sanctuary.World
             bounds = new Vector2(Width/2 - .75f - (front-1)*spacing*.5f,
                 Depth/2 - .75f - rowOffset);
             Entrance=squad.position;
+            CreateFormationGuide();
             Follow();
             if(!IsArena)gate=new ShelterGate(Child("Shelter entrance"),Entrance,Level,displayMesh,home,view);
             ui.ShowMap();
@@ -341,7 +343,7 @@ namespace Sanctuary.World
                         Input.GetAxisRaw("Vertical")), 1);
                 Step(input, Time.deltaTime);
             }
-            Follow();
+            else Follow();
         }
 
         public void Step(Vector2 input, float dt)
@@ -364,39 +366,14 @@ namespace Sanctuary.World
                 squad.position = next;
                 if(CityField)CityField.Track(next);
             }
+            formationInk.SetFloat("_Moving",next!=pos?1:0);
             population.Update(next,dt);
             TickFieldItems(dt);
             UpdateFormation(next,dt);
             var enemies=Combat.enemies;
             rescue?.Step(next,dt);
             if(CityField)population.Roam(dt,home.enemyAlertRadius);
-            else for(int i=0;i<enemies.Count;i++)
-            {
-                var f=enemies[i];
-                var enemy=f.body;
-                if(!f.Alive)continue;
-                var target=IsArena || f.alert?Combat.Nearest(f):Combat.Nearest(f,home.enemyAlertRadius);
-                float disengage=home.enemyAlertRadius+5;
-                f.alert=target!=null && (IsArena || (target.Pos-f.Pos).sqrMagnitude<=disengage*disengage);
-                if(!f.alert || f.stun>0 || Combat.StopsToAttack(f,dt))continue;
-                Vector3 delta=target.Pos-enemy.position;
-                float distance=delta.magnitude;
-                float stop=Mathf.Max(1.05f,f.data.range*.78f);
-                if (distance > stop)
-                {
-                    enemy.rotation = Quaternion.LookRotation(delta);
-                    var move = delta * (Mathf.Min(distance - stop, f.Speed * dt) / distance);
-                    // Keep nearby zombies from stacking on the same point.
-                    for (int j = 0; j < i; j++)
-                    {
-                        var gap = enemy.position + move - enemies[j].Pos;
-                        if (gap.sqrMagnitude < .81f)
-                            move += gap.normalized * (.9f - gap.magnitude);
-                    }
-                    move=Vector3.ClampMagnitude(move,f.Speed*dt);
-                    enemy.position=IsArena?enemy.position+move:scenery.Move(enemy.position,move);
-                }
-            }
+            else MoveEnemies(enemies,dt);
             Combat.Step(dt);
             if(Combat.party.Count==0)
             {
@@ -404,6 +381,7 @@ namespace Sanctuary.World
                 Leave(false);
                 return;
             }
+            Follow();
             loot.Step(next,dt);
             if(IsArena)
             {
@@ -427,15 +405,44 @@ namespace Sanctuary.World
             ui.ShowEntrance(ExitCenter-next,inRange);
         }
 
+        void MoveEnemies(List<Fighter> enemies,float dt)
+        {
+            var enemyPositions=Combat.enemyPositions;
+            enemyPositions.Clear();
+            for(int i=0;i<enemies.Count;i++)
+            {
+                var f=enemies[i];
+                var enemy=f.body;
+                var position=enemy.position;
+                enemyPositions.Add(position);
+                if(!f.Alive)continue;
+                var target=IsArena || f.alert?Combat.Nearest(f):Combat.Nearest(f,home.enemyAlertRadius);
+                float disengage=home.enemyAlertRadius+5;
+                f.alert=target!=null && (IsArena || (target.Pos-position).sqrMagnitude<=disengage*disengage);
+                if(!f.alert || f.stun>0 || Combat.StopsToAttack(f,dt))continue;
+                Vector3 delta=target.Pos-position;
+                float distance=delta.magnitude;
+                float stop=Mathf.Max(1.05f,f.data.range*.78f);
+                if (distance > stop)
+                {
+                    enemy.rotation = Quaternion.LookRotation(delta);
+                    var move = delta * (Mathf.Min(distance - stop, f.Speed * dt) / distance);
+                    move=Combat.AvoidEarlierEnemies(i,position,move);
+                    move=Vector3.ClampMagnitude(move,f.Speed*dt);
+                    enemyPositions[i]=enemy.position=IsArena?position+move:scenery.Move(position,move);
+                }
+            }
+        }
+
         void Follow()
         {
             if(!deployed){if(preview && preview.gameObject.activeSelf)stage.Fit();return;}
             if(!Exploring)return;
             if(IsArena){FrameArena();return;}
-            // Keep both the threshold and the rear line in view on arrival.
+            // Zoom around the movement pivot, even when the gate is off to one side.
             float distance=(squad.position-ExitCenter).magnitude;
             float nearby=1-Mathf.SmoothStep(0,1,(distance-ExitRadius)/8);
-            FrameWorld(view,Vector3.Lerp(squad.position,ExitCenter,.65f*nearby));
+            FrameWorld(view,squad.position-Vector3.up*.8f);
             if(CityField)view.orthographicSize*=Mathf.Lerp(.5f,.62f,nearby);
         }
 
@@ -571,8 +578,15 @@ namespace Sanctuary.World
             if(arenaResult!=null)HarvestView.Show(home,haul??new LootBag(),arenaResult:arenaResult);
             else if(haul!=null)HarvestView.Show(home,haul,fallen);
             else if(deployed && fallen.Count>0)HarvestView.Show(home,new LootBag(),fallen,defeated:true);
-            if (world.IsValid()) SceneManager.UnloadSceneAsync(world);
-            else DestroyImmediate(gameObject);
+            UnloadWorld();
+        }
+
+        void UnloadWorld()
+        {
+            if(!world.IsValid()){DestroyImmediate(gameObject);return;}
+            // Wait for scene references to disappear before scanning for unused assets.
+            var unloading=SceneManager.UnloadSceneAsync(world);
+            if(unloading!=null)unloading.completed+=_=>Resources.UnloadUnusedAssets();
         }
 
         void OnDestroy()
@@ -580,6 +594,11 @@ namespace Sanctuary.World
             loot?.Dispose();
             gate?.Dispose();
             stage?.Dispose();
+            if(formationInk)
+            {
+                if(Application.isPlaying)Destroy(formationInk);
+                else DestroyImmediate(formationInk);
+            }
             if (Application.isPlaying) Destroy(displayMesh);
             else DestroyImmediate(displayMesh);
             if (Application.isPlaying) Destroy(pavement);

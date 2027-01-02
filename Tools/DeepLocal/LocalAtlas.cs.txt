@@ -1,0 +1,41 @@
+using UnityEngine;
+using UnityEngine.UI;
+using System;
+using System.Collections.Generic;
+
+[DefaultExecutionOrder(-10000)]
+public class LocalAtlas : MonoBehaviour
+{
+    [Serializable]
+    public class Slice
+    {
+        public string key, label;
+        public Rect rect;
+        public Vector2 pivot;
+        public float units;
+        public Vector4 border;
+        public Vector2[] vertices;
+        public ushort[] triangles;
+        public Sprite Make()
+        {
+            var s = Sprite.Create(ReleaseArt.Load(key), rect, pivot, units, 0, SpriteMeshType.FullRect, border);
+            s.name = label;
+            if (vertices != null && vertices.Length > 0) s.OverrideGeometry(vertices, triangles);
+            return s;
+        }
+    }
+    public Slice[] slices;
+    public Component[] targets;
+    public int[] indices;
+    void Awake()
+    {
+        var home = GetComponent<Sanctuary.Home.HomeScene>();
+        for (int i=0; i<slices.Length; ++i) home.shelters[i]=slices[i].Make();
+        for (int i=0; i<targets.Length; ++i)
+        {
+            var sprite=home.shelters[indices[i]];
+            if (targets[i] is Image image) image.sprite=sprite;
+            else ((SpriteRenderer)targets[i]).sprite=sprite;
+        }
+    }
+}

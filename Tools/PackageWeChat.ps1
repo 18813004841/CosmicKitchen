@@ -16,12 +16,12 @@ if ($kit.network.dataFileCDN.TrimEnd('/') -cne $cdn -or $kit.launch.data.subPref
 }
 $name = $kit.launch.data.fileMD5 + '.data.bin'
 $data = Get-Item -LiteralPath (Join-Path $build "webgl/$name")
-$expected = if ($kit.launch.data.isCompressed) { $kit.launch.data.optFileSize } else { $kit.launch.data.fileSize }
-if ($data.Length -ne $expected) { throw 'Data length mismatch' }
-if ($kit.launch.data.isCompressed) {
-    & node -e "const raw=require('zlib').brotliDecompressSync(require('fs').readFileSync(process.argv[1])); if(raw.length!==Number(process.argv[2]) || !raw.toString('ascii',0,17).startsWith('TuanjieWebData')) process.exit(1)" $data.FullName $kit.launch.data.fileSize
-    if ($LASTEXITCODE) { throw 'Brotli verification failed' }
+if ($kit.launch.data.isCompressed -isnot [bool] -or $kit.launch.data.isCompressed) {
+    throw 'Android startup requires uncompressed game data'
 }
+if ($data.Length -ne $kit.launch.data.fileSize) { throw 'Data length mismatch' }
+$header = Get-Content -LiteralPath $data.FullName -AsByteStream -TotalCount 14
+if ([Text.Encoding]::ASCII.GetString($header) -cne 'TuanjieWebData') { throw 'Invalid raw game data header' }
 $hash = (Get-FileHash -LiteralPath $data.FullName -Algorithm SHA256).Hash
 $url = "$cdn/$name"
 $project.setting.urlCheck = $true

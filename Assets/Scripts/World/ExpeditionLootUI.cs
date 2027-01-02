@@ -7,6 +7,19 @@ namespace Sanctuary.World
 {
     public sealed partial class ExpeditionUI
     {
+        Dictionary<string,Sprite> shelterDrops;
+        internal Sprite ShelterDrop(int id)
+        {
+            if(shelterDrops==null)
+            {
+                shelterDrops=new Dictionary<string,Sprite>();
+                foreach(var sprite in Resources.LoadAll<Sprite>("World/ShelterDrops"))
+                    shelterDrops[sprite.name]=sprite;
+            }
+            shelterDrops.TryGetValue("ShelterDrop"+id,out var icon);
+            return icon;
+        }
+
         readonly Dictionary<Vector2,(Image icon,Image halo)> markers=new Dictionary<Vector2,(Image,Image)>();
         Image hack,progress,coreCount;
         Text coreText;
@@ -130,7 +143,7 @@ namespace Sanctuary.World
             else
             {
                 var art=Box(drop,"Shelter mini",White,0,0,118,158);
-                art.sprite=System.Array.Find(Resources.LoadAll<Sprite>("World/ShelterDrops"),s=>s.name=="ShelterDrop"+reward);
+                art.sprite=ShelterDrop(reward);
             }
             if(material>=0)
             {

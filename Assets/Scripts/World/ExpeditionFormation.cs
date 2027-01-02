@@ -5,6 +5,22 @@ namespace Sanctuary.World
 {
     public sealed partial class Expedition
     {
+        const float FormationRadius=1.25f;
+        Material formationInk;
+        Transform formationGuide;
+
+        void CreateFormationGuide()
+        {
+            formationGuide=Child("Formation center");
+            formationGuide.SetParent(squad,false);
+            formationGuide.localPosition=Vector3.up*.045f;
+            formationGuide.localRotation=Quaternion.Euler(90,0,0);
+            formationGuide.localScale=Vector3.one*(FormationRadius*5.6f);
+            formationGuide.gameObject.AddComponent<MeshFilter>().sharedMesh=displayMesh;
+            formationInk=new Material(Resources.Load<Shader>("World/FormationGuide"));
+            formationGuide.gameObject.AddComponent<MeshRenderer>().sharedMaterial=formationInk;
+        }
+
         // Goals are relative to the player-controlled squad, never pursuit destinations.
         readonly Vector3[] goals=new Vector3[Limit];
         readonly List<Vector3> threats=new List<Vector3>();
@@ -18,8 +34,8 @@ namespace Sanctuary.World
             for(int i=0;i<12;i++)
             {
                 var axis=Quaternion.Euler(0,30*i,0)*Vector3.forward;
-                points[1+i]=axis*.95f;
-                points[13+i]=axis*1.9f;
+                points[1+i]=axis*.78f;
+                points[13+i]=axis*FormationRadius;
             }
             return points;
         }
@@ -27,6 +43,9 @@ namespace Sanctuary.World
         void UpdateFormation(Vector3 center,float dt)
         {
             var party=Combat.party;
+            formationGuide.localRotation=Quaternion.LookRotation(Heading)*Quaternion.Euler(90,0,0);
+            // A forward-facing arrow needs extra clearance above the front row's health bars.
+            formationInk.SetFloat("_ArrowDistance",1.55f+Mathf.Max(0,Heading.z));
             formationTimer-=dt;
             if(formationTimer<=0 || formationSize!=party.Count)
             {
@@ -52,7 +71,7 @@ namespace Sanctuary.World
             {
                 var hero=party[i];
                 var local=hero.body.localPosition;
-                var goal=goals[i];
+                var goal=Vector3.ClampMagnitude(goals[i],FormationRadius);
                 if(CityField)
                 {
                     // Pull a blocked slot inward at doors instead of crossing a wall.
@@ -73,7 +92,7 @@ namespace Sanctuary.World
                     var p=scenery.Move(center+local,target-local);
                     p.x=Mathf.Clamp(p.x,.75f-Width/2,Width/2-.75f);
                     p.z=Mathf.Clamp(p.z,.75f-Depth/2,Depth/2-.75f);
-                    hero.body.position=p;
+                    hero.body.position=center+Vector3.ClampMagnitude(p-center,FormationRadius);
                 }
             }
         }
@@ -90,7 +109,7 @@ namespace Sanctuary.World
             {
                 float score=-.16f*(slot-current).magnitude;
                 for(int j=0;j<index;j++)
-                    score-=12*Mathf.Max(0,1-(slot-goals[j]).magnitude);
+                    score-=12*Mathf.Max(0,.9f-(slot-goals[j]).magnitude);
                 float nearest=float.MaxValue,pressure=0;
                 foreach(var threat in threats)
                 {

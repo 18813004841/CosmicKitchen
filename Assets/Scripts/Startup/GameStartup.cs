@@ -7,6 +7,15 @@ namespace Sanctuary
     // One physical-pixel viewport for the loading overlay, game UI and input.
     internal static class GameViewport
     {
+#if !UNITY_EDITOR && (UNITY_WEBGL || SANCTUARY_WECHAT_SDK || UNITY_ANDROID || UNITY_IOS)
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void LimitFrameRate()
+        {
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = 30;
+        }
+#endif
+
         public static Rect MenuButton { get; private set; }
         public static float StatusBottom { get; private set; }
         public static Rect SafeArea

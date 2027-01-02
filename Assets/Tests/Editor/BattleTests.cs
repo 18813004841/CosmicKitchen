@@ -74,6 +74,11 @@ namespace Sanctuary.Home.Editor
                     {
                         float expected=other.Max-160/1.35f;
                         Check(Mathf.Abs(other.hp-expected)<.01f && Mathf.Abs(extra.hp-expected)<.01f,"Piercing");
+                        caster.cooldown=100;
+                        battle.Step(d.range/d.velocity);
+                        caster.cooldown=0;
+                        battle.Step(d.range/d.velocity+.01f);
+                        Check(other.hp<expected && extra.hp<expected,"Reused projectile must hit both targets again");
                     }
                     {
                         var view=root.GetComponent<BattleView>();

@@ -1,0 +1,18 @@
+#if !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    static extern System.IntPtr WebPDecodeRGBAInto(byte[] src, int length, byte[] dst, int capacity, int stride);
+#endif
+    static bool Read(Texture2D t, string path, byte[] data, int w, int h)
+    {
+        if (w==0) return t.LoadImage(data,true);
+#if UNITY_EDITOR
+        var original=System.IO.Path.Combine(Application.dataPath,"../../verify",path+".png");
+        return t.LoadImage(System.IO.File.ReadAllBytes(original),true);
+#else
+        var pixels=new byte[checked(w*h*4)];
+        if(WebPDecodeRGBAInto(data,data.Length,pixels,pixels.Length,w*4)==System.IntPtr.Zero) return false;
+        t.SetPixelData(pixels,0);
+        t.Apply(true,true);
+        return true;
+#endif
+    }

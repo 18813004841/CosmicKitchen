@@ -265,6 +265,7 @@ namespace Sanctuary.Home.Editor
                 home.Loot.supplies[Supplies.Scanner]=1;
                 trip.SelectTool(Supplies.Scanner);
                 trip.Deploy();
+                CheckFocus(trip);
                 var firstChest=trip.transform.Find("EmberChestClosed");
                 Check(firstChest && trip.CityField.Free(firstChest.position),"Level 1 chest guarantee");
                 var scout=trip.transform.Find("Squad");
@@ -369,6 +370,17 @@ namespace Sanctuary.Home.Editor
             Debug.Log("Expedition loot checks passed");
         }
 
+        static void CheckFocus(Expedition trip)
+        {
+            var center=trip.transform.Find("Squad");
+            var camera=trip.transform.Find("World Camera").GetComponent<Camera>();
+            Vector2 screen=camera.WorldToViewportPoint(center.position);
+            Check(Vector2.Distance(screen,Vector2.one*.5f)<.0001f,"Camera stays centered on squad");
+            Check(center.Find("Formation center").GetComponent<MeshRenderer>().sharedMaterial.shader.isSupported,
+                "Visible formation guide");
+            Check(trip.Combat.party.All(f=>(f.Pos-center.position).sqrMagnitude<=1.251f*1.251f),"Compact party");
+        }
+
         static void CheckArenas(HomeScene home)
         {
             foreach(var receipt in home.hud.GetComponentsInChildren<HarvestView>())
@@ -395,6 +407,8 @@ namespace Sanctuary.Home.Editor
                 Check(trip && trip.ArenaElement==i && trip.Level==1+i && bag.arenaEntries==Math.Min(i,3),"Arena entry");
                 foreach(int index in trip.Selection.ToArray())trip.Toggle(index);
                 trip.Toggle(trip.roster.FindIndex(u=>u.id==1001));
+                if(i==3)
+                    for(int id=1102;id<=1105;id++)trip.Toggle(trip.roster.FindIndex(u=>u.id==id));
                 int cards=bag.cards.Count,cores=bag.supplies[Supplies.CoreStart+i];
                 trip.Deploy();
                 var waves=trip.Waves;
@@ -457,6 +471,7 @@ namespace Sanctuary.Home.Editor
                     var squad=trip.transform.Find("Squad");
                     var portal=trip.transform.Find("HUD/Safe/传送回基地").GetComponent<Button>();
                     trip.Step(Vector2.up,30);
+                    CheckFocus(trip);
                     Check(squad.position.z>15 && !waves.PortalOpen,"Extra space and no portal with survivors");
                     foreach(var f in battle.enemies)f.hp=0;
                     trip.Step(Vector2.zero,0);
@@ -465,12 +480,26 @@ namespace Sanctuary.Home.Editor
                     Check(trip && trip.Exploring,"Cannot teleport remotely");
                     for(int n=0;n<45 && !portal.gameObject.activeSelf;n++)trip.Step(Vector2.down,.1f);
                     Check(portal.gameObject.activeSelf && waves.Wave==1,"Can reach center before timeout");
+                    CheckFocus(trip);
                     portal.onClick.Invoke();
                     Check(!trip && bag.supplies[Supplies.CoreStart+i]==cores && bag.cards.Count==cards,"Early return without victory core");
                 }
                 else
                 {
-                    battle.party.Single().hp=0;
+                    if(i==3)
+                    {
+                        Check(battle.party.Count==5,"Five fighters for combat formation");
+                        var target=battle.enemies.Single();
+                        target.body.position=Vector3.right*4;
+                        target.stun=5;
+                        target.hp=1000000;
+                        for(int tick=0;tick<12;tick++)
+                        {
+                            trip.Step(Vector2.up,.05f);
+                            CheckFocus(trip);
+                        }
+                    }
+                    foreach(var fighter in battle.party)fighter.hp=0;
                     trip.Step(Vector2.zero,0);
                     Check(bag.cards.Count==cards,"Arena defeat protects heroes");
                 }
