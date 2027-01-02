@@ -9,8 +9,38 @@ namespace Sanctuary.Home
 {
     internal sealed partial class WarehouseUI
     {
-        Action refreshTradeDay;
-        bool OfferExchange(Transform p,(int item,int quantity)[] costs,float x,float y,float width)
+        Action refreshService;
+        void WithMaterials((int item,int quantity)[] costs,string action,Func<bool> apply,Action completed,Action cancel=null)
+        {
+            var missing=costs.Where(c=>Inventory.supplies[c.item]<c.quantity)
+                .Select(c=>(c.item,have:Inventory.supplies[c.item],need:c.quantity-Inventory.supplies[c.item])).ToArray();
+            long Price(int item,int count)=>(long)LootBag.ShopPrice(Supplies.First+item)*count;
+            long total=missing.Sum(c=>Price(c.item,c.need));
+            void Commit()
+            {
+                if(Inventory.energy<total || missing.Any(c=>Inventory.supplies[c.item]!=c.have))return;
+                // Only the current action can use the top-up. A rejected action costs nothing.
+                foreach(var c in missing)Inventory.supplies[c.item]+=c.need;
+                if(!apply())
+                {
+                    foreach(var c in missing)Inventory.supplies[c.item]=c.have;
+                    return;
+                }
+                Inventory.energy-=total;
+                home.Save();
+                home.RefreshResources();
+                completed();
+            }
+            if(missing.Length==0){Commit();return;}
+            bool affordable=Inventory.energy>=total;
+            var lines=missing.Select((c,i)=>(i==0?"":i%2==0?"\n":"    ")+
+                $"{Supplies.Names[c.item]} ×{c.need}（{Price(c.item,c.need):N0}）");
+            string message=string.Concat(lines)+$"\n合计 {total:N0} 能量    持有 {Inventory.energy:N0}";
+            home.Confirmation.Show("补购材料并"+action,message,Commit,cancel,
+                confirmText:affordable?"确认购买":"能量不足",destructive:affordable,typeface:Supplies.Font,canConfirm:affordable);
+        }
+
+        bool OfferExchange(Transform p,(int item,int quantity)[] costs,float x,float y,float width,float height=120)
         {
             var trade=TownSite.All[TownSite.Trade-1];
             if(!trade.Restored(Inventory))return false;
@@ -18,15 +48,28 @@ namespace Sanctuary.Home
             {
                 int target=Array.IndexOf(TownSite.Basic,cost.item);
                 if(target<0 || Inventory.supplies[cost.item]>=cost.quantity)continue;
-                MetalButton(p,"GetMaterial","换"+Supplies.Names[cost.item],x,y,width,120,
+                MetalButton(p,"GetMaterial","换"+Supplies.Names[cost.item],x,y,width,height,
                     ()=>OpenService(trade,target:target),size:30);
                 return true;
             }
             return false;
         }
 
+        void MaterialButtons(Transform p,(int item,int quantity)[] costs,float y,UnityEngine.Events.UnityAction back,
+            string key,string action,Func<bool> apply)
+        {
+            bool exchange=OfferExchange(p,costs,0,y,246);
+            float x=exchange?268:195,width=exchange?246:350;
+            MetalButton(p,"Back","返回",-x,y,width,120,back);
+            MetalButton(p,key,"立即"+action,x,y,width,120,()=>WithMaterials(costs,action,apply,()=>{
+                CloseTownModal();
+                RefreshTown();
+            }),true);
+        }
+
         static string ServiceBenefit(TownSite site,int level)
         {
+            if(site.Product>=0)return $"每 {TownSite.Interval(level)/60} 分钟产出 1 份{Supplies.Names[site.Product]}";
             if(site.id==TownSite.Workshop)
             {
                 var odds=TownSite.Chances(level);
@@ -67,15 +110,8 @@ namespace Sanctuary.Home
             Label(p,"Lv."+(level+1)+"     "+ServiceBenefit(site,level+1),0,30,35,Gold);
             var costs=site.UpgradeCost(level);
             bool enough=ShowCosts(p,costs,-109);
-            Label(p,enough?"确认消耗以上材料升级？":"材料不足，外出探索后再来升级",0,-278,30,Parchment);
-            MetalButton(p,"Back","返回",-195,-400,350,120,()=>OpenService(site));
-            if(!enough && OfferExchange(p,costs,195,-400,350))return;
-            MetalButton(p,"Confirm","确认升级",195,-400,350,120,()=>{
-                if(!site.Upgrade(Inventory,level)){OpenService(site);return;}
-                home.Save();
-                RefreshTown();
-                OpenService(site,"升级成功   Lv."+(level+1));
-            },enough,enough);
+            Label(p,enough?"确认消耗以上材料升级？":"材料不足，可用能量补齐",0,-278,30,Parchment);
+            MaterialButtons(p,costs,-400,()=>OpenService(site),"Confirm","升级",()=>site.Upgrade(Inventory,level));
         }
 
         void OpenService(TownSite site,string receipt=null,bool stone=false,int target=0)
@@ -84,6 +120,7 @@ namespace Sanctuary.Home
             if(level==0)return;
             var p=TownPanel(site.name+"   Lv."+level,1120);
             ServiceButtons(p,site);
+            if(site.Product>=0){ProductionPanel(p,site,level);return;}
             if(site.id==TownSite.Trade){TradePanel(p,site,target,receipt);return;}
 
             bool workshop=site.id==TownSite.Workshop;
@@ -120,17 +157,44 @@ namespace Sanctuary.Home
             var costs=site.Recipe(Inventory,stone);
             bool enough=ShowCosts(p,costs,-110);
             string hint=workshop?"获得一张普通避难所卡":"五种职业等概率，额外卡独立抽取";
-            Label(p,receipt??(enough?hint:"材料不足，开启宝箱并安全撤离"),0,-279,31,receipt==null?Parchment:Green);
-            if(!enough && OfferExchange(p,costs,268,-400,246))return;
-            MetalButton(p,"Produce",workshop?"加工":"招募",268,-400,246,122,()=>{
-                int[] result=site.Produce(Inventory,stone);
-                if(result.Length==0){OpenService(site,stone:stone);return;}
-                home.Save();
+            if(!enough)
+            {
+                bool exchange=OfferExchange(p,costs,254,-279,256,94);
+                Label(p,receipt??"材料不足",exchange?-140:0,-279,30,receipt==null?Parchment:Green);
+            }
+            else Label(p,receipt??hint,0,-279,31,receipt==null?Parchment:Green);
+            string action=workshop?"加工":"招募";
+            int[] result=null;
+            MetalButton(p,"Produce",action,268,-400,246,122,()=>WithMaterials(costs,action,
+                ()=>(result=site.Produce(Inventory,stone)).Length>0,()=>{
                 RefreshTown();
                 string reward=workshop?$"Lv.{result[0]} {Names[result[0]]}":
                     string.Join("、",result.Select(id=>LootRules.Hero(catalog,id).name));
                 OpenService(site,"已入背包   "+reward,stone);
-            },enough,enough);
+            }),true);
+        }
+
+        void ProductionPanel(RectTransform p,TownSite site,int level)
+        {
+            Picture(p,"Building",finished,TownMap.Preview(site.id),0,253,426,270);
+            Label(p,ServiceBenefit(site,level),0,55,36,Gold);
+            Supplies.Icon(p,site.Product,-125,-70,98,false);
+            var amount=Label(p,"",48,-70,40,Green);
+            var timer=Label(p,"",0,-177,32,Cream);
+            Label(p,"离线也会生产，点击收取后入库",0,-260,28,Soft);
+            var collect=MetalButton(p,"Collect","收取",268,-400,246,122,()=>CollectYield(site),true);
+            long last=0;
+            refreshService=()=>{
+                long now=TownSite.UtcNow;
+                if(last==now)return;
+                last=now;
+                int count=site.Pending(Inventory,now);
+                amount.text=$"待收取  {count:N0}";
+                long left=site.NextYield(Inventory,now)-now;
+                timer.text=$"距下一份  {left/60:00}:{left%60:00}";
+                collect.interactable=count>0;
+            };
+            refreshService();
         }
 
         void TradePanel(RectTransform p,TownSite site,int target,string receipt)
@@ -188,7 +252,7 @@ namespace Sanctuary.Home
             }
             RefreshOffer();
             float nextCheck=Time.unscaledTime+1;
-            refreshTradeDay=()=>{
+            refreshService=()=>{
                 if(Time.unscaledTime<nextCheck)return;
                 nextCheck=Time.unscaledTime+1;
                 if(TownSite.Today!=day)OpenService(site,target:target);

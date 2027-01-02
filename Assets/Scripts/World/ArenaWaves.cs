@@ -22,6 +22,7 @@ namespace Sanctuary.World
         static readonly int[] Counts={10,15,20,25,30,38,46,54,62,70};
         public const int Total=370,Seconds=30,PortalSeconds=5;
         readonly EnemyRoster roster;
+        readonly UnitData boss;
         readonly System.Random rng;
         readonly Expedition trip;
         readonly System.Action<Vector3,UnitData,int,int> spawn;
@@ -33,11 +34,12 @@ namespace Sanctuary.World
         public float Remaining=>PortalOpen?PortalTime:Mathf.Max(0,Seconds-elapsed);
         int sent;
         float elapsed;
-        internal ArenaWaves(Expedition trip,EnemyRoster roster,System.Random rng,
+        internal ArenaWaves(Expedition trip,EnemyRoster roster,UnitData boss,System.Random rng,
             System.Action<Vector3,UnitData,int,int> spawn)
         {
             this.trip=trip;
             this.roster=roster;
+            this.boss=boss;
             this.rng=rng;
             this.spawn=spawn;
         }
@@ -68,15 +70,17 @@ namespace Sanctuary.World
                 int side=rng.Next(4);
                 int sign=(side&1)==0?-1:1;
                 var pos=side<2?new Vector3(sign*edge.x,0,along*edge.y):new Vector3(along*edge.x,0,sign*edge.y);
-                spawn(pos,roster.Roll(rng),Expedition.EnemyLevel(trip.Level,rng.Next(100)),Wave);
+                // Replace one slot so the wave totals and completion checks stay in sync.
+                if(sent==0 && (Wave==5 || Wave==10))spawn(pos,boss,trip.Level,Wave);
+                else spawn(pos,roster.Roll(rng),Expedition.EnemyLevel(trip.Level,rng.Next(100)),Wave);
                 sent++;
                 Spawned++;
             }
         }
 
-        // 300 eligible enemies, 85% non-empty main chest rewards.
+        // Roll once for ten expected drops across 300 enemies, then use the non-empty chest pool.
         public static int Reward(int wave,int level,System.Random rng)
-            =>wave>=5 && wave<=10 && rng.NextDouble()<10.0/(300*.85)?LootRules.Reward(level,rng):0;
+            =>wave>=5 && wave<=10 && rng.NextDouble()<10.0/300?LootRules.Reward(level,rng,includeEmpty:false):0;
     }
 
     public sealed partial class Expedition

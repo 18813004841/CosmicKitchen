@@ -65,7 +65,7 @@ namespace Sanctuary.Home.Editor
                     if(d.job=="Healer")Check(ally.hp>100,"Healing "+d.id);
                     else if(d.job=="Warlock")
                     {
-                        Check(ally.blessing==d && ally.Max>1100,"Blessing "+d.id);
+                        Check(ally.blessing==d && ally.Max>ally.data.hp,"Blessing "+d.id);
                         ally.Tick(13);
                         Check(ally.blessing==null && Mathf.Abs(ally.hp-100)<.01f,"Expiry "+d.id);
                     }

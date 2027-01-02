@@ -1,0 +1,136 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using UnityEngine;
+using UnityEngine.Networking;
+#if !UNITY_EDITOR
+using WeChatWASM;
+#endif
+
+// Generated into the disposable WeChat project only. The code package pins the manifest.
+public static partial class CdnArt
+{
+    [Serializable] class Catalog { public string label, cdn; public Item[] files; }
+    [Serializable] partial class Item { public string key, hash, slot; public int bytes; }
+    static readonly Dictionary<string, Item> Items = new Dictionary<string, Item>();
+    static readonly Dictionary<string, byte[]> Volatile = new Dictionary<string, byte[]>();
+    static Catalog catalog;
+    public static float Progress { get; private set; }
+    public static bool Retry { get; private set; }
+    public static string Label { get { Init(); return catalog.label; } }
+    static void Init()
+    {
+        if (catalog != null) return;
+#if UNITY_EDITOR
+        string json = System.IO.File.ReadAllText("CdnStaging/ps-art.json");
+#else
+        string json = WX.GetFileSystemManager().ReadFileSync("ps-art.json","utf8");
+#endif
+        var next = JsonUtility.FromJson<Catalog>(json);
+        foreach (var entry in next.files) Items.Add(entry.key,entry);
+        catalog = next;
+    }
+
+    static bool Valid(Item item, byte[] bytes)
+    {
+        if (bytes == null || bytes.Length != item.bytes) return false;
+        using var sha = SHA256.Create();
+        return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant()==item.hash;
+    }
+
+    static byte[] Read(Item item)
+    {
+        if (Volatile.TryGetValue(item.key,out var memory)) return memory;
+#if UNITY_EDITOR
+        return System.IO.File.ReadAllBytes("CdnStaging/art/"+item.hash+".bin");
+#else
+        try
+        {
+            var fs=WX.GetFileSystemManager();
+            var path=WX.env.USER_DATA_PATH+"/ps-art-"+item.slot;
+            if (fs.AccessSync(path)=="access:ok") return fs.ReadFileSync(path);
+        }
+        catch (Exception e) { Debug.LogWarning(e.Message); }
+        return null;
+#endif
+    }
+
+    static void Store(Item item,byte[] bytes)
+    {
+#if !UNITY_EDITOR
+        try
+        {
+            var fs=WX.GetFileSystemManager();
+            fs.WriteFileSync(WX.env.USER_DATA_PATH+"/ps-art-"+item.slot,bytes,"binary");
+            if (Valid(item,Read(item))) return;
+        }
+        catch (Exception e) { Debug.LogWarning(e.Message); }
+#endif
+        // A full device must still be able to play the current session.
+        Volatile[item.key]=bytes;
+        Debug.LogWarning("CDN art in memory: "+item.key);
+    }
+
+    public static byte[] Load(string key)
+    {
+        Init();
+        if (!Items.TryGetValue(key,out var item)) return null;
+        var bytes=Read(item);
+        if (!Valid(item,bytes)) throw new InvalidOperationException("Invalid CDN art: "+key);
+        return bytes;
+    }
+
+    public static IEnumerator Prepare(string[] keys=null)
+    {
+        Init();
+        Progress=0;
+        var batch=keys==null ? catalog.files : Array.ConvertAll(keys,key=>Items[key]);
+        int received=0, total=0, downloaded=0;
+        foreach (var item in batch) total+=item.bytes;
+        foreach (var item in batch)
+        {
+            var payload=Read(item);
+            if (!Valid(item,payload))
+            {
+                for (int attempt=0;;attempt++)
+                {
+                    if (attempt==3)
+                    {
+#if PS_BUNDLES
+                        if (Optional(item.key)) yield break;
+#endif
+                        Retry=true;
+                        while (!Input.GetMouseButtonDown(0) && Input.touchCount==0) yield return null;
+                        Retry=false;
+                        attempt=0;
+                    }
+                    if (attempt>0) yield return new WaitForSecondsRealtime(attempt);
+                    using var request=UnityWebRequest.Get(catalog.cdn+"/art/"+item.hash+".bin");
+                    request.timeout=30;
+                    var op=request.SendWebRequest();
+                    while(!op.isDone)
+                    {
+                        Progress=(received+item.bytes*request.downloadProgress)/total;
+                        yield return null;
+                    }
+                    var bytes=request.result==UnityWebRequest.Result.Success?request.downloadHandler.data:null;
+                    if (!Valid(item,bytes)) { Debug.LogWarning("CDN art retry: "+item.key+" "+request.error); continue; }
+                    Store(item,bytes);
+                    payload=bytes;
+                    downloaded+=item.bytes;
+                    break;
+                }
+            }
+#if PS_BUNDLES
+            yield return Mount(item,payload);
+            Volatile.Remove(item.key);
+#endif
+            payload=null;
+            received+=item.bytes;
+            Progress=(float)received/total;
+            yield return null;
+        }
+        Debug.Log("CDN art bytes downloaded="+downloaded+" reused="+(total-downloaded));
+    }
+}

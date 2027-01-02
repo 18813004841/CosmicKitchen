@@ -12,6 +12,8 @@ namespace Sanctuary.World
         public bool openedFirstChest;
         public bool bankedChestMaterials;
         public int townRepairs;
+        public long terraceUtc,wellUtc;
+        public int terraceLevel,wellLevel;
         public int workshopLevel,radioLevel,tradeLevel,tradeDiscountDay;
         public int[] supplies=new int[Supplies.Count];
         public int[] shelterRanks=new int[7];
@@ -22,7 +24,7 @@ namespace Sanctuary.World
         public List<int> granted=new List<int>();
         public long energy;
         public int nextSerial;
-        public const int Required=10;
+        public const int Required=3;
         public const int StarterId=1001;
         public static long Cost(int level)=>100L*level;
         public const int EnergyPerCore=10;
@@ -137,10 +139,8 @@ namespace Sanctuary.World
             if(opened>=8)return (-1,0);
             opened++;
             if(opened==1 && guaranteeWood)return (Supplies.Wood,2);
-            int roll=random.Next(100);
-            int item=roll<27?Supplies.Wood:roll<48?Supplies.Stone:
-                roll<74?Supplies.Iron:roll<86?Supplies.Water:Supplies.Food;
-            return (item,opened<=4?2:1);
+            int reward=LootWeights.Current.Draw(LootWeights.Pool.Bonus,1,random);
+            return reward==0?(-1,0):(reward-Supplies.First,opened<=4?2:1);
         }
     }
 
@@ -149,6 +149,8 @@ namespace Sanctuary.World
     {
         [Range(0,1)] public float monsterChance=.60f;
         [Range(0,1)] public float zombieChance=.20f;
+        [Range(0,1),Tooltip("额外掉落补给的概率，粮食和净化水各占一半")]
+        public float rationChance=.12f;
         [Range(0,1),Tooltip("1 级房间宝箱概率，每升一级增加 2 个百分点")] public float roomChance=.20f;
         public float ChestChance(int level)=>Mathf.Clamp01(roomChance+.02f*(Mathf.Clamp(level,1,Home.ShelterBoard.MaxLevel)-1));
         [Min(.1f)] public float hackSeconds=2.5f;
@@ -162,7 +164,7 @@ namespace Sanctuary.World
             bool elemental=!string.IsNullOrEmpty(enemy.element) && enemy.element!="无";
             if(DropsCore(elemental?"Monster":enemy.kind,rng.NextDouble()))
                 return Mathf.Clamp(level,1,15);
-            return elemental?RollSupply(battlefield>0?battlefield:level,rng):0;
+            return elemental?LootWeights.Current.Draw(LootWeights.Pool.Supply,battlefield>0?battlefield:level,rng):0;
         }
         public static int ElementReward(UnitData enemy)
         {
@@ -170,30 +172,26 @@ namespace Sanctuary.World
             int index=Supplies.Elements.IndexOf(enemy.element[0]);
             return index<0?0:Supplies.First+Supplies.CoreStart+index;
         }
-        static int RollSupply(int level,System.Random random)
-        {
-            int item=random.Next(level>3?Supplies.CoreStart:Supplies.Blueprint+1);
-            if(level<=3 && item==Supplies.Blueprint)item=Supplies.Wild;
-            return Supplies.First+item;
-        }
-        public const float CoreSize=.74f/4;
+        public const float CoreSize=.37f, ArenaCoreSize=1.16f;
 
         // Job templates provide base stats, equipment and actions, never elemental ownership.
         static readonly int[] Templates={1002,1009,1016,1023,1030};
         public static int GalleryId(int id)=>Recruit(id)?Templates[id-RecruitStart]:id;
         public const int RecruitStart=1101;
+        public const int FirstElementHero=1002,LastElementHero=1036;
+        public static bool HeroReward(int id)=>Recruit(id) || id>=FirstElementHero && id<=LastElementHero;
         public static bool Recruit(int id)=>id>=RecruitStart && id<RecruitStart+Templates.Length;
         public static UnitData Hero(BattleData data,int id)=>
             data.Get(GalleryId(id)).NeutralRecruit(id);
 
-        // Keep approximately the same card frequency per room when doubling chest density.
-        public static int Reward(int level,System.Random random)
+        // Resolve card level or profession only after its category wins the weighted draw.
+        public static int Reward(int level,System.Random random,bool includeEmpty=true)
         {
-            int roll=random.Next(100);
-            if(roll<15)return 0;
-            if(roll<65)return RollSupply(level,random);
-            if(roll<90)return random.Next(Mathf.Max(1,level-5),level+1);
-            return RecruitStart+random.Next(Templates.Length);
+            var pool=includeEmpty?LootWeights.Pool.Chest:LootWeights.Pool.Arena;
+            int reward=LootWeights.Current.Draw(pool,level,random);
+            if(reward==LootWeights.Shelter)return random.Next(Mathf.Max(1,level-5),level+1);
+            if(reward==LootWeights.Recruit)return RecruitStart+random.Next(Templates.Length);
+            return reward;
         }
 
         // Local coordinates follow the partitions in MarketHall, EngineShed and DistrictInterior.

@@ -1,0 +1,58 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+public static class BundleBuild
+{
+    [Serializable] public class Catalog { public string label,cdn; public Item[] files; }
+    [Serializable] public class Item {
+        public string key, phase, hash, slot;
+        public int bytes;
+        public string[] paths, deps;
+    }
+    static string Hash(byte[] data) {
+        using var sha=SHA256.Create();
+        return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","").ToLowerInvariant();
+    }
+    public static void Pack()
+    {
+        var index=JsonUtility.FromJson<Catalog>(File.ReadAllText("plan.json"));
+        index.cdn=Environment.GetEnvironmentVariable("PS_WX_CDN");
+        string dir=Path.GetFullPath("../Bundles");
+        string stage=Path.GetFullPath("CdnStaging");
+        Directory.CreateDirectory(dir);
+        Directory.CreateDirectory(stage+"/art");
+
+        // Bake bindings before dependency collection, so no source atlas texture enters the scene AB.
+        var scene=EditorSceneManager.OpenScene("Assets/Scenes/ShelterHome.unity");
+        if(!UnityEngine.Object.FindObjectOfType<LocalAtlas>()){
+            LocalScene.Bake(scene);
+            if(!EditorSceneManager.SaveScene(scene))throw new Exception("Cannot save staged scene");
+        }
+        EditorSceneManager.OpenScene("Assets/Scenes/FirstScene.scene");
+        EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene("Assets/Scenes/FirstScene.scene",true)};
+        var builds=index.files.Select(i=>new AssetBundleBuild{assetBundleName=i.key+".ab",assetNames=i.paths}).ToArray();
+        var manifest=BuildPipeline.BuildAssetBundles(dir,builds,
+            BuildAssetBundleOptions.ChunkBasedCompression|BuildAssetBundleOptions.StrictMode|
+            BuildAssetBundleOptions.ForceRebuildAssetBundle,EditorUserBuildSettings.activeBuildTarget);
+        if(!manifest || manifest.GetAllAssetBundles().Length!=builds.Length) throw new Exception("AssetBundle build failed");
+        foreach(var item in index.files){
+            string name=item.key+".ab";
+            item.deps=manifest.GetDirectDependencies(name).Select(s=>Path.GetFileNameWithoutExtension(s)).OrderBy(s=>s).ToArray();
+            var bytes=File.ReadAllBytes(dir+"/"+name);
+            item.bytes=bytes.Length;
+            item.hash=Hash(bytes);
+            item.slot=Hash(System.Text.Encoding.UTF8.GetBytes(item.key)).Substring(0,32);
+            File.WriteAllBytes(stage+"/art/"+item.hash+".bin",bytes);
+            Debug.Log("BUNDLE "+name+" "+item.bytes+" deps="+string.Join(",",item.deps));
+        }
+        File.WriteAllText(stage+"/ps-art.json",JsonUtility.ToJson(index));
+        Debug.Log("BUNDLES OK "+index.files.Length);
+    }
+}

@@ -11,6 +11,23 @@
 5. 点 **构建并生成预览码**。也可以先 **仅本地构建**，在历史页选 **仅同步云资源** 单独验证托管，再点 **重新预览**。检查真机首次下载、加载页版本、安全区、进入避难所、战斗、前后台恢复及二次启动。确认开发者工具显示的实际包体和真机内存占用。
 6. 在 **历史与回滚** 对同一构建上传开发版。核对微信后台的版本号和备注，再按需设置体验版、提交审核、正式发布。脚本止于开发版上传。若上传超时，先核对后台再重试。
 
+## 增量 CDN 图片缓存（试验）
+
+在「构建与上传」勾选「增量 CDN 图片缓存」，或给 BuildWeChat.ps1 增加 -Incremental。仅作用于新构建，默认关闭。旧版归档无需迁移。这个开关独立于编辑器无损预览，使用常规微信构建的图片和导入设置。
+
+- 常规构建已转成 .bytes 且不小于 64 KiB 的图片独立打包。启动封面、原生图集、音频、模型、场景等仍在基础数据中。外置图片目录是 wxgame/PatternSanctuary/art/，文件名由实际内容 SHA256 决定。代码包携带 ps-art.json，固定当前版本的资源清单及加载页版本号。不会改写线上共享版本指针。
+- 发布前按云端文件清单排除已上传对象，先部署缺失的图片，再部署缺失的基础包。首次公网 SHA256 校验后在本机 Builds/Releases 保存校验记录。域名、环境、路径、SHA256、大小、ETag 或修改时间不匹配时需要重新核对。远端长度异常会阻止同名覆盖。日志统计成功同步的文件字节数，不含请求头和失败重试。
+- 进入仓库前逐个校验微信用户文件目录中的图片缓存。每个资源路径占一个槽位，内容变更会替换原槽位，因此回滚也可能需要补下载。下载失败自动重试两次，仍失败可点屏幕重试。储存失败则当前会话暂存内存。清除微信缓存、换设备或首次切换到本模式时需重新下载。基础包变更仍会整包更新。
+- 预览前核对微信后台的合法域名，启动插件及 UnityWebRequest 请求均应允许访问托管域名。先在开发版测试首次启动、二次启动、更新单图、断网恢复与回滚。检查日志 CDN art bytes downloaded 和 reused，仅统计外置图片。未完成真机验证前不建议直接用于生产。
+- 共享图片沿用历史版本保护和手动清理规则。不要直接删除 art 目录。旧版本仍在使用时须保留所有引用。所有发布机应汇总历史归档。
+
+本地模拟无需访问云端。使用 PowerShell 7 在增量构建完成后运行以下命令。
+
+~~~powershell
+node --test Tools/WeChatRelease.test.mjs
+pwsh -NoProfile -File Tools/TestCdnArt.ps1 -Stage Builds/Optimization/WXOptimized/PatternSanctuary/CdnStaging
+~~~
+
 ## 构建与恢复
 
 **微信 80082** 若同时提示 `get plugin ... permission deny`，请在微信开发者工具中打开对应测试副本，按提示为当前小游戏添加 game.json 中声明的插件。当前 WXGameKit 的插件 ID 是 `wxe5a48f1ed5f544b7`。授权生效后重新预览。
@@ -20,9 +37,9 @@
 本地构建和生成预览码都会先在独立副本中整理图片。首次构建请按[发布资源整理](ReleaseArt.md)准备 Python 依赖，检查逐图报告和解码结果。
 
 - 构建读取磁盘文件，开始前请保存场景和资源。版本号为三段数字，构建时同步到 Player Settings。导出成功并完成打包校验后递增 `Tools/WeChatBuild.txt`。打包时不要并行改动源文件。
-- 仅在 `Builds/Optimization/WXOptimized/PatternSanctuary` 副本注入微信 SDK、胶囊安全区宏和版本标签。使用 FirstScene → ShelterHome，原有 Resources 随引擎 Brotli 数据包下载。当前不拆分业务资源。构建日志在副本的上一级。
+- 仅在 `Builds/Optimization/WXOptimized/PatternSanctuary` 副本注入微信 SDK、胶囊安全区宏和版本标签。使用 FirstScene → ShelterHome，默认随未压缩的引擎数据包下载，可通过增量选项拆分大图。构建日志在副本的上一级。
 - `Builds/WeChat-Optimized` 是默认导出位置。旧目录被占用时新导出会带时间戳，最近成功打包的目录名见 `Builds/WeChatLatest.txt`。正常情况下旧导出改名为 `Previous-时间戳`。归档在 `Builds/Releases/版本_编号`，包含 minigame、wxgame/PatternSanctuary 和 manifest.json。请单独备份归档。手动导入微信工具时使用副本，避免改动归档。
-- 上传只部署缺失的 `<hash>.data.bin`，公网下载的 SHA256 一致后才调用微信 CLI。成功后保存 preview.png、preview.jpg 或 upload.json。可用历史包重新预览或上传，无法直接回退线上版本。切换账号或环境后请重新构建。
+- 上传只部署缺失的基础数据与增量图片，校验通过后才调用微信 CLI。成功后保存 preview.png、preview.jpg 或 upload.json。可用历史包重新预览或上传，无法直接回退线上版本。切换账号或环境后请重新构建。
 - **云端资源** 默认只读扫描。版本状态由本机手工标记。确认微信后台和旧客户端不再引用后才可退役。普通包保护 7 天，曾标记正式的包保护 30 天，最近两个退役稳定包保留。多机发布须先汇总归档。删除需单文件确认、重新扫描和校验备份。
 
 ## 在另一台 Windows 机器准备工具

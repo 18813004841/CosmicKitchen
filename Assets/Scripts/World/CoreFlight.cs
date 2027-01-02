@@ -24,7 +24,7 @@ namespace Sanctuary.World
             var field=trip.CityField;
             for(int i=0;i<count;i++,angle+=2.399963f)
             {
-                var c=pool.Count>0?pool.Pop():new Crystal{art=Spawn(core,origin,trip.IsArena?.58f:LootRules.CoreSize).transform};
+                var c=pool.Count>0?pool.Pop():new Crystal{art=Spawn(core,origin,trip.IsArena?LootRules.ArenaCoreSize:LootRules.CoreSize).transform};
                 float radius=.4f+.7f*Mathf.Sqrt((i+(float)scatter.NextDouble())/count);
                 var delta=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*radius;
                 if(field)
@@ -61,11 +61,13 @@ namespace Sanctuary.World
 
         bool AdvanceCrystal(Crystal c,float dt)
         {
+            // Leave room for the lower edge of the larger camera-facing arena sprite.
+            float height=trip.IsArena?.38f:.24f;
             if(c.age<c.fall)
             {
                 c.age+=dt;
                 float t=Mathf.Clamp01(c.age/c.fall);
-                c.art.position=Vector3.Lerp(c.source,c.ground,t)+Vector3.up*(.52f-.28f*t+2.4f*t*(1-t));
+                c.art.position=Vector3.Lerp(c.source,c.ground,t)+Vector3.up*(Mathf.Lerp(.52f,height,t)+2.4f*t*(1-t));
                 if(t<1)return false;
                 dt=c.age-c.fall;
             }
@@ -73,7 +75,7 @@ namespace Sanctuary.World
                 (trip.CityField && !trip.CityField.Clear(c.ground,c.target.Pos))))
             {
                 c.target=null;
-                c.art.position=c.ground+Vector3.up*.24f;
+                c.art.position=c.ground+Vector3.up*height;
             }
             if(c.target==null)
             {
@@ -89,7 +91,8 @@ namespace Sanctuary.World
             if(progress>=1)return true;
             float fraction=(progress*progress-previous*previous)/(1-previous*previous);
             c.ground=Vector3.Lerp(c.ground,c.target.Pos,fraction);
-            c.art.position=c.ground+Vector3.up*(.24f+.42f*progress+.26f*Mathf.Sin(Mathf.PI*progress));
+            c.art.position=c.ground+Vector3.up*(Mathf.Lerp(height,.66f,progress)+.26f*Mathf.Sin(Mathf.PI*progress));
+            if(trip.MagnetTime>0)trip.Art.Skills.CoreTrail(c.art.position,c.target.Pos);
             return false;
         }
 

@@ -131,6 +131,7 @@ namespace Sanctuary.World
 
         public void Health(Fighter f,float dt=0)
         {
+            if(f.Frozen>0)Skills.IceShell(f.Pos,f.Frozen);
             var bar=bars[f];
             var position=BarPosition(f);
             if(bar.values.x<0 || bar.position!=position)

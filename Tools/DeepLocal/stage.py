@@ -8,14 +8,17 @@ sys.path.insert(0, str(tools))
 import release
 
 root = tools.parent
-work = root / 'Builds/DeepLocal'
+work = root / 'Builds' / ('AsyncTrial' if '--bundles' in sys.argv else 'DeepLocal')
+if '--bundles' in sys.argv and len(sys.argv)>3:
+    work=work.with_name(f'AsyncTrial-{int(sys.argv[3]):03d}')
 project = work / 'Game'
 assets = project / 'Assets'
 art = project / release.ART
 lib = work / 'libwebp-1.6.0'
 sdk = root / 'Builds/WXBuild/SDK'
 ems = Path(sys.argv[1]).parent / 'Data/PlaybackEngines/WeixinMiniGameSupport/BuildTools/Emscripten'
-archive = work/'libwebp-1.6.0.tar.gz'
+archive = root/'Builds/DeepLocal/libwebp-1.6.0.tar.gz'
+work.mkdir(exist_ok=True)
 if hashlib.sha256(archive.read_bytes()).hexdigest() != 'e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564':
     raise ValueError('Unexpected libwebp archive')
 if not lib.exists():

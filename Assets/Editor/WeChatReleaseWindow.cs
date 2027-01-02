@@ -15,13 +15,14 @@ namespace Sanctuary.EditorTools
     {
         [Serializable] class Request
         {
+            public bool incremental;
             public string action, mode, id, role, key, version, note, editor;
         }
 #pragma warning disable 0649
         [Serializable] class Release
         {
             public string app, envId, id, label, note, role, status, key, updated;
-            public long bytes, codeBytes;
+            public long bytes, codeBytes, artBytes;
         }
         [Serializable] class Resource
         {
@@ -45,7 +46,7 @@ namespace Sanctuary.EditorTools
         Scan report;
         Process task;
         int tab;
-        bool failed;
+        bool failed, incremental;
         string qrId;
         bool Busy => task != null;
 
@@ -153,7 +154,7 @@ namespace Sanctuary.EditorTools
                     if (PlayerSettings.bundleVersion != version) PlayerSettings.bundleVersion = version;
                     AssetDatabase.SaveAssets();
                 }
-                var request = new Request {action=action,mode=mode,id=id,role=role,key=key,
+                var request = new Request {action=action,mode=mode,id=id,role=role,key=key,incremental=incremental,
                     version=version, note=build ? note.Trim() : "", editor=EditorApplication.applicationPath};
                 string input = Path.Combine(Home,"request-"+Guid.NewGuid().ToString("N")+".json");
                 File.WriteAllText(input, JsonUtility.ToJson(request), new UTF8Encoding(false));
@@ -265,6 +266,8 @@ namespace Sanctuary.EditorTools
             }
             EditorGUILayout.EndHorizontal();
             note = EditorGUILayout.TextField("更新说明",note);
+            incremental = EditorGUILayout.ToggleLeft("增量 CDN 图片缓存（试验，仅新构建）", incremental);
+            if (incremental) EditorGUILayout.HelpBox("大图按内容独立上传。首次进入前下载，更新时复用本机缓存。基础数据仍整包更新。", MessageType.Info);
             EditorGUILayout.HelpBox("构建时会保存项目版本号，在工程副本中导出、校验并归档。预览和上传会先检查授权，再同步腾讯云并校验公网文件。微信登录请在开发者工具中完成。", MessageType.Info);
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button("仅本地构建",GUILayout.Height(34))) Run("new","local");
@@ -283,7 +286,7 @@ namespace Sanctuary.EditorTools
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 GUILayout.Label(m.label+"   ["+m.role+"]   "+m.status,EditorStyles.boldLabel);
-                GUILayout.Label($"{m.note}    代码目录 {m.codeBytes/1048576f:F2} MiB    云资源 {m.bytes/1048576f:F2} MiB",EditorStyles.wordWrappedLabel);
+                GUILayout.Label($"{m.note}    代码目录 {m.codeBytes/1048576f:F2} MiB    云资源 {(m.bytes+m.artBytes)/1048576f:F2} MiB",EditorStyles.wordWrappedLabel);
                 GUILayout.Label(m.key);
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("校验归档")) Run("reuse","local",m.id);

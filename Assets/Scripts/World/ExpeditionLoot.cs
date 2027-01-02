@@ -27,7 +27,7 @@ namespace Sanctuary.World
         readonly Dictionary<(Vector2,Rect),Chest> rooms=new Dictionary<(Vector2,Rect),Chest>();
         readonly List<Pickup> pickups=new List<Pickup>();
         readonly Sprite[] items=new Sprite[Supplies.Count];
-        readonly System.Random drops,placement,rewards;
+        readonly System.Random drops,placement,rewards,bossDrops,rations;
         readonly ChestMaterials materials;
         readonly Expedition trip;
         readonly ExpeditionUI ui;
@@ -44,6 +44,8 @@ namespace Sanctuary.World
             this.ui=ui;
             this.camera=camera;
             this.rules=rules;
+            bossDrops=new System.Random(seed^0x44701);
+            rations=new System.Random(seed^0x62751);
             drops=new System.Random(seed^0x15a3);
             placement=new System.Random(seed^0x785b);
             rewards=new System.Random(seed^0x4561);
@@ -104,6 +106,8 @@ namespace Sanctuary.World
             return art;
         }
 
+        internal SpriteRenderer CreateGrenade(int item,Vector3 origin)=>Spawn(ItemSprite(item),origin,.94f);
+
         Sprite ItemSprite(int index)
         {
             if(items[index])return items[index];
@@ -132,6 +136,26 @@ namespace Sanctuary.World
         int lastCrystalWave;
         void Killed(Fighter enemy)
         {
+            if(!trip.Practice && rations.NextDouble()<rules.rationChance)
+            {
+                int item=rations.Next(2)==0?Supplies.Food:Supplies.Water;
+                var point=enemy.Pos+Vector3.forward*.86f;
+                if(trip.IsArena)point=trip.ClampDrop(point);
+                else if(trip.CityField && !trip.CityField.Clear(enemy.Pos,point))point=enemy.Pos;
+                Drop(Supplies.First+item,point,Vector3.zero);
+            }
+            if(BossRoster.IsBoss(enemy.data))
+            {
+                if(trip.Practice)return;
+                var at=trip.IsArena?trip.ClampDrop(enemy.Pos):enemy.Pos;
+                int guaranteed=LootRules.ElementReward(enemy.data);
+                if(guaranteed==0)guaranteed=bossDrops.Next(LootRules.FirstElementHero,LootRules.LastElementHero+1);
+                var side=camera.transform.right*.65f;
+                Drop(guaranteed,at,side);
+                Drop(LootWeights.Current.Draw(LootWeights.Pool.Boss,enemy.level,bossDrops),at,-side);
+                ScatterCores(at,enemy.level*bossDrops.Next(8,13));
+                return;
+            }
             if(trip.IsArena)
             {
                 var pos=trip.ClampDrop(enemy.Pos);
@@ -162,7 +186,7 @@ namespace Sanctuary.World
         {
             if(Supplies.IsItem(id))return ItemSprite(id-Supplies.First);
             if(rewardIcons.TryGetValue(id,out var sprite))return sprite;
-            if(!LootRules.Recruit(id))
+            if(!LootRules.HeroReward(id))
                 return ui.ShelterDrop(id);
             var sheet=Resources.Load<Texture2D>("Home/Cards");
             var uv=Home.WarehouseUI.HeroUV(id);
@@ -172,7 +196,7 @@ namespace Sanctuary.World
         void Collect(int reward)
         {
             if(Supplies.IsItem(reward))Bag.CollectSupply(reward);
-            else if(LootRules.Recruit(reward))Bag.heroes.Add(reward);
+            else if(LootRules.HeroReward(reward))Bag.heroes.Add(reward);
             else if(reward>0)Bag.shelters.Add(reward);
         }
         internal void CollectArenaFloor()
@@ -186,6 +210,12 @@ namespace Sanctuary.World
         void Drop(int reward,Vector3 origin,Vector3 shift)
         {
             if(reward==0)return;
+            if(LootRules.HeroReward(reward))
+            {
+                var card=Spawn(ArenaSprite(reward),origin+shift+Vector3.up*.65f,1.4f);
+                pickups.Add(new Pickup{art=card,reward=reward,origin=origin});
+                return;
+            }
             if(!Supplies.IsItem(reward))
             {
                 ScatterCores(origin,reward);
@@ -256,6 +286,7 @@ namespace Sanctuary.World
             if((p-player).sqrMagnitude>rules.hackRange*rules.hackRange ||
                 trip.CityField && !trip.CityField.Clear(player,p))return false;
             Open(current);
+            trip.Art.Skills.ToolEffect(Supplies.Key,p);
             return true;
         }
 
@@ -291,6 +322,7 @@ namespace Sanctuary.World
                 pos.y=player.y;
                 float reach=PickupRadius;
                 if((pos-player).sqrMagnitude>reach*reach || (field && !field.Clear(player,pos)))continue;
+                if(trip.MagnetTime>0)trip.Art.Skills.Attraction(item.art.transform.position,player);
                 Collect(item.reward);
                 ui.ChestReward(camera,item.art.transform.position,item.reward);
                 trip.Art.Remove(item.art.gameObject);

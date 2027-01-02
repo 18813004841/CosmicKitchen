@@ -11,11 +11,13 @@ namespace Sanctuary.World
 
         public static int ShopPrice(int id)
         {
-            if(id>=1 && id<=ShelterBoard.MaxLevel)return 50 << (id-1);
-            if(id==StarterId || LootRules.Recruit(id))return 100;
+            if(id>=1 && id<=ShelterBoard.MaxLevel)return 500 << (id-1);
+            if(id==StarterId || LootRules.Recruit(id))return 1000;
             if(!Supplies.IsItem(id))return 0;
             int i=id-Supplies.First;
             if(i==Supplies.Wild)return 150;
+            if(System.Array.IndexOf(Supplies.Materials,i)>=0)
+                return i>=Supplies.CoreStart?500:Supplies.Advanced(i)?200:50;
             if(!Supplies.Usable(i))return 0;
             if(i<3)return 20*(i+1);
             return Supplies.Exploration(i)?80:50;
@@ -41,7 +43,7 @@ namespace Sanctuary.World
 
         public void RememberStock(int[] levels)
         {
-            foreach(int i in Supplies.Equipment)if(supplies[i]>0)Remember(Supplies.First+i);
+            for(int i=0;i<supplies.Length;i++)if(supplies[i]>0)Remember(Supplies.First+i);
             foreach(var card in cards)Remember(card.id);
             foreach(int id in granted)Remember(id);
             foreach(int level in shelters)Remember(level);

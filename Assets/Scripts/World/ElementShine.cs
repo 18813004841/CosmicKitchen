@@ -34,7 +34,7 @@ namespace Sanctuary.World
 
         public static void Bind(GameObject icon,int index)
         {
-            if(index<Supplies.CoreStart || index>=Supplies.Count)return;
+            if(!Supplies.IsCore(index))return;
             if(!glow)glow=Highlight(false);
             if(!star)star=Highlight(true);
             var fx=icon.GetComponent<ElementShine>() ?? icon.AddComponent<ElementShine>();

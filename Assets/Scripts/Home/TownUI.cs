@@ -8,33 +8,58 @@ namespace Sanctuary.Home
 {
     internal sealed partial class WarehouseUI
     {
-        RectTransform town,land,townNav,townModal,townFill,townHeader;
+        RectTransform town,land,townModal,townFill;
+        RawImage townTab,shelterTab,townSky;
         TownMap restored;
         Texture ruins,finished;
         Text townProgress;
         readonly RectTransform[] ready=new RectTransform[TownSite.All.Length];
+        System.Action<long> refreshYields;
+        float nextYieldCheck;
         const float AtlasScale=WorkbenchFrame.Scale;
 
-        void BindTownTab(RawImage tab)
+        void BuildNavigation(Transform hud)
         {
-            Click(tab,OpenTown);
-            var inset=Box(tab.transform,"Home",0x191B20,0,0,159,167);
-            var house=Node(inset.transform,"House",0,25,126,111).gameObject.AddComponent<Image>();
-            house.sprite=home.shelters[2];
-            house.preserveAspect=true;
-            house.raycastTarget=false;
-            WorkbenchArt.Engrave(Label(inset.transform,"家园",0,-51,35,White));
+            var atlas=Resources.Load<Texture2D>("Home/HomeNavigation");
+            RawImage Tab(string name,int x,int width,UnityEngine.Events.UnityAction action)
+            {
+                var image=Picture(hud,name,atlas,new Rect(x/941f,0,width/941f,1),
+                    (x+width*.5f-470.5f)*AtlasScale,-745*AtlasScale,width*AtlasScale,182*AtlasScale);
+                lower.Add(image.rectTransform);
+                Click(image,action);
+                return image;
+            }
+            Tab("商店",0,200,()=>{if(InTown)CloseTown();OpenShop();});
+            townTab=Tab("家园",200,178,()=>{if(InTown)TownList();else OpenTown();});
+            shelterTab=Tab("Shelter",378,184,()=>{if(InTown)CloseTown();else home.Tap(-1);});
+            Tab("Backpack",562,183,()=>{if(InTown)CloseTown();else OpenBag(0);});
+            Tab("营地",745,196,()=>{
+                message.text="营地暂未开放";
+                notice.SetAsLastSibling();
+                notice.gameObject.SetActive(true);
+                until=Time.unscaledTime+1.4f;
+            });
+            SelectTown(false);
+        }
+
+        bool InTown=>town && town.gameObject.activeSelf;
+        void SelectTown(bool selected)
+        {
+            townTab.material=shelterTab.material=selected?null:home.ShelterSelection;
         }
 
         void FitTown()
         {
             if(!town)return;
-            // The original HUD resource strip stays live above the map.
-            float height=TownMap.Height*AtlasScale+2*extension;
-            land.anchoredPosition=Vector2.up*(836-TownMap.Top-TownMap.Height*.5f)*AtlasScale;
+            float height=1080*TownMap.MapAspect;
+            float bottom=-654*AtlasScale-extension;
+            land.anchoredPosition=Vector2.up*(bottom+height*.5f);
             land.sizeDelta=new Vector2(1080,height);
-            townHeader.sizeDelta=new Vector2(582,Mathf.Max(112,height*94/TownMap.Height));
-            townNav.anchoredPosition=Vector2.down*(745*AtlasScale+extension);
+            float gap=TownMap.Height*AtlasScale+2*extension-height;
+            const float overlap=44;
+            townSky.rectTransform.sizeDelta=new Vector2(1080,gap+overlap);
+            townSky.rectTransform.anchoredPosition=Vector2.up*((height+gap-overlap)*.5f);
+            townSky.uvRect=new Rect(0,-overlap,1080,gap+overlap);
         }
 
         static RawImage Picture(Transform p,string key,Texture atlas,Rect uv,float x,float y,float w,float h)
@@ -53,6 +78,7 @@ namespace Sanctuary.Home
             if(!town)BuildTown();
             town.SetAsLastSibling();
             town.gameObject.SetActive(true);
+            SelectTown(true);
             FitTown();
             RefreshTown();
         }
@@ -61,6 +87,7 @@ namespace Sanctuary.Home
         {
             CloseTownModal();
             town.gameObject.SetActive(false);
+            SelectTown(false);
             home.sceneCamera.GetComponent<Physics2DRaycaster>().enabled=true;
             home.Refresh();
         }
@@ -87,82 +114,99 @@ namespace Sanctuary.Home
             restored.uvRect=uv;
             restored.Init();
             restored.select=id=>{sounds.Play();ShowSite(TownSite.All[id-1]);};
+            townSky=Picture(land,"Sky",ruins,new Rect(0,0,1,1),0,0,1080,1);
+            townSky.material=home.TownSky;
+            townSky.raycastTarget=true;
 
             // Overlay the painted counter with a live, tappable progress plaque.
-            var plate=WorkbenchArt.Plate(land,"Progress",WorkbenchArt.Steel,0,0,582,132);
-            townHeader=plate.rectTransform;
+            var plate=WorkbenchArt.Plate(land,"Progress",WorkbenchArt.Steel,0,0,582,104);
+            var townHeader=plate.rectTransform;
             townHeader.anchorMin=townHeader.anchorMax=townHeader.pivot=new Vector2(.5f,1);
+            townHeader.anchoredPosition=Vector2.up*8;
             Click(plate,TownList);
-            townProgress=Label(plate.transform,"家园重建",0,12,34,White);
+            townProgress=Label(plate.transform,"家园重建",-100,2,32,White);
             WorkbenchArt.Engrave(townProgress);
-            var track=Box(plate.transform,"Track",0x091419,0,-20,416,12);
-            townFill=Box(track.transform,"Fill",0x3DE8EB,0,0,0,11).rectTransform;
+            WorkbenchArt.Engrave(Label(plate.transform,"清单  >",179,2,30,Cream));
+            var track=Box(plate.transform,"Track",0x46515B,59,0,116,9);
+            track.sprite=null;
+            townFill=Box(track.transform,"Fill",0x8CDED2,0,0,0,9).rectTransform;
+            townFill.GetComponent<Image>().sprite=null;
             townFill.anchorMin=townFill.anchorMax=townFill.pivot=new Vector2(0,.5f);
             for(int i=0;i<ready.Length;i++)
             {
                 var site=TownSite.All[i];
                 var center=TownMap.Centers[i];
-                var mark=Box(land,"Repair "+site.id,0xFFCB65,0,0,62,61);
+                var mark=Box(land,"Repair "+site.id,0,0,0,62,61);
+                mark.color=Color.clear;
                 mark.rectTransform.anchorMin=mark.rectTransform.anchorMax=new Vector2(
                     center.x/941,1-(center.y-TownMap.Top)/TownMap.Height);
                 ready[i]=mark.rectTransform;
-                var inset=Box(mark.transform,"Inset",0x322110,0,0,54,53);
-                inset.rectTransform.anchorMin=Vector2.zero;
-                inset.rectTransform.anchorMax=Vector2.one;
-                inset.rectTransform.sizeDelta=new Vector2(-8,-8);
-                WorkbenchArt.Engrave(Label(mark.transform,"修",0,0,32,Gold));
+                var pin=Box(mark.transform,"Pin",0x392615,0,0,28,28);
+                pin.sprite=null;
+                pin.rectTransform.localRotation=Quaternion.Euler(0,0,45);
+                Box(pin.transform,"Gold",0xFFCD63,0,0,20,20).sprite=null;
+                Box(pin.transform,"Center",0xFFF2BB,0,0,10,10).sprite=null;
                 Click(mark,()=>ShowSite(site));
+                if(site.Product>=0)BuildYieldMarker(site,mark.rectTransform.anchorMin);
             }
-            townNav=Picture(town,"Navigation",ruins,TownMap.Region(0,1490,941,182),0,0,
-                1080,182*AtlasScale).rectTransform;
-            void Tab(string key,int x,int w,UnityEngine.Events.UnityAction action)
+        }
+
+        void BuildYieldMarker(TownSite site,Vector2 anchor)
+        {
+            var badge=Box(land,"Collect "+site.id,0x15232A,site.id==TownSite.Well?-102:0,
+                site.id==TownSite.Terrace?41:0,110,62);
+            badge.rectTransform.anchorMin=badge.rectTransform.anchorMax=anchor;
+            Supplies.Icon(badge.transform,site.Product,-27,0,46,false);
+            var count=Label(badge.transform,"",22,0,28,Cream);
+            count.rectTransform.sizeDelta=new Vector2(58,44);
+            Click(badge,()=>CollectYield(site));
+            int last=-1;
+            refreshYields+=now=>{
+                int amount=site.Pending(Inventory,now);
+                if(amount==last)return;
+                last=amount;
+                badge.gameObject.SetActive(amount>0);
+                count.text=amount>99?"99+":amount.ToString();
+            };
+        }
+
+        void CollectYield(TownSite site)
+        {
+            long now=TownSite.UtcNow;
+            int amount=site.Collect(Inventory,now);
+            string name=Supplies.Names[site.Product];
+            if(amount>0)
             {
-                var button=Node(townNav,key,(x+w*.5f-470.5f)*AtlasScale,0,w*AtlasScale,182*AtlasScale)
-                    .gameObject.AddComponent<Image>();
-                button.color=Color.clear;
-                Click(button,action);
+                home.Save();
+                CloseTownModal();
+                RefreshTown();
+                message.text=name+" +"+amount;
             }
-            Tab("Shop",0,200,()=>{CloseTown();OpenShop();});
-            Tab("Town",200,178,TownList);
-            Tab("Shelter",378,184,CloseTown);
-            Tab("Backpack",562,183,()=>{CloseTown();OpenBag(0);});
-            Tab("Camp",745,196,()=>{
-                message.text="营地暂未开放";
-                notice.SetAsLastSibling();
-                notice.gameObject.SetActive(true);
-                until=Time.unscaledTime+1.4f;
-            });
+            else
+            {
+                long wait=site.NextYield(Inventory,now)-now;
+                message.text=Inventory.supplies[site.Product]==int.MaxValue?name+"库存已满":$"下一份{name}还需 {wait/60:00}:{wait%60:00}";
+            }
+            notice.SetAsLastSibling();
+            notice.gameObject.SetActive(true);
+            until=Time.unscaledTime+1.5f;
         }
 
         void RefreshTown()
         {
             int n=TownSite.Progress(Inventory);
-            townProgress.text="家园重建   <color=#61FFF4>"+n+"/20</color>   清单 >";
-            townFill.sizeDelta=new Vector2(416*n/20f,11);
+            townProgress.text="重建   "+n+"/20";
+            townFill.sizeDelta=new Vector2(116*n/20f,9);
             restored.Show(Inventory.townRepairs);
             for(int i=0;i<ready.Length;i++)
-            {
-                var site=TownSite.All[i];
-                int level=site.Level(Inventory);
-                var mark=ready[i];
-                if(level>0)
-                {
-                    mark.sizeDelta=new Vector2(111,53);
-                    mark.anchoredPosition=Vector2.down*60;
-                    mark.GetComponent<Image>().color=Blue;
-                    mark.Find("Inset").GetComponent<Image>().color=ColorOf(0x0E2332);
-                    var label=mark.GetComponentInChildren<Text>(true);
-                    label.text="Lv."+level;
-                    label.color=White;
-                }
-                mark.gameObject.SetActive(level>0 || site.CanRepair(Inventory));
-            }
+                ready[i].gameObject.SetActive(TownSite.All[i].CanRepair(Inventory));
+            refreshYields?.Invoke(TownSite.UtcNow);
             home.RefreshResources();
         }
 
         void CloseTownModal()
         {
-            refreshTradeDay=null;
+            refreshService=null;
             if(!townModal)return;
             townModal.gameObject.SetActive(false);
             if(Application.isPlaying)Object.Destroy(townModal.gameObject);
@@ -173,6 +217,7 @@ namespace Sanctuary.Home
         RectTransform TownPanel(string title,float height)
         {
             CloseTownModal();
+            notice.gameObject.SetActive(false);
             var shade=Box(town,"Dialog",0,0,0,5200,5200);
             shade.sprite=null;
             shade.color=new Color(.015f,.023f,.037f,.72f);
@@ -206,10 +251,10 @@ namespace Sanctuary.Home
             MetalButton(p,"Back","返回家园",0,-608,400,126,CloseTownModal);
         }
 
-        void ShowSite(TownSite site,string receipt=null)
+        void ShowSite(TownSite site)
         {
             bool done=site.Restored(Inventory),can=site.CanRepair(Inventory);
-            if(done && site.IsCore && receipt==null){OpenService(site);return;}
+            if(done && site.IsCore){OpenService(site);return;}
             var p=TownPanel(site.name,960);
             var uv=TownMap.Preview(site.id);
             foreach(int sign in new[]{-1,1})
@@ -220,9 +265,8 @@ namespace Sanctuary.Home
             Label(p,site.benefit,0,0,36,Cream);
             if(done)
             {
-                Label(p,receipt??"已修复",0,-127,36,Green);
-                MetalButton(p,"Back","返回家园",site.IsCore?-190:0,-309,350,134,CloseTownModal);
-                if(site.IsCore)MetalButton(p,"Use","进入建筑",190,-309,350,134,()=>OpenService(site),true);
+                Label(p,"已修复",0,-127,36,Green);
+                MetalButton(p,"Back","返回家园",0,-309,350,134,CloseTownModal);
                 return;
             }
             for(int i=0;i<site.costs.Length;i++)
@@ -234,19 +278,10 @@ namespace Sanctuary.Home
                 Label(p,Supplies.Names[item]+" "+have+"/"+need,x,-154,28,have>=need?Green:ColorOf(0xFF9880));
             }
             int pending=TownSite.Progress(Inventory)+1;
-            bool advanced=System.Array.Exists(site.costs,c=>Supplies.Advanced(c.item) && Inventory.supplies[c.item]<c.quantity);
             string hint=can?(pending%5==0?"额外获得 "+TownSite.Milestone(pending):"确认消耗以上材料？"):
-                advanced?"前往 4 级及以上外界搜寻高级材料":"外出开启宝箱，安全撤离后带回材料";
+                "材料不足，可用能量补齐";
             Label(p,hint,0,-217,29,Parchment);
-            MetalButton(p,"Back","返回",-198,-332,348,120,CloseTownModal);
-            if(!can && OfferExchange(p,site.costs,198,-332,348))return;
-            MetalButton(p,"Repair",can?"立即修复":"材料不足",198,-332,348,120,()=>{
-                if(!site.Repair(Inventory))return;
-                home.Save();
-                RefreshTown();
-                string prize=TownSite.Milestone(TownSite.Progress(Inventory));
-                ShowSite(site,prize==""?"修复完成":"重建奖励   "+prize);
-            },can,can);
+            MaterialButtons(p,site.costs,-332,CloseTownModal,"Repair","修复",()=>site.Repair(Inventory));
         }
     }
 }

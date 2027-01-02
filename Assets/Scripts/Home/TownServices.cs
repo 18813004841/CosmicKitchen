@@ -8,21 +8,28 @@ namespace Sanctuary.Home
     public sealed partial class TownSite
     {
         public const int Workshop=1,Radio=3,Sawmill=12,Trade=15,MaxLevel=5;
-        public bool IsCore=>id==Workshop || id==Radio || id==Trade;
+        public bool IsCore=>id==Workshop || id==Radio || id==Trade || Product>=0;
 
         // The repair bit is authoritative, including saves from before upgrades.
         public int Level(LootBag bag)
         {
             if(!IsCore || !Restored(bag))return 0;
-            int value=id==Workshop?bag.workshopLevel:id==Radio?bag.radioLevel:bag.tradeLevel;
+            int value=id switch
+            {
+                Workshop=>bag.workshopLevel, Radio=>bag.radioLevel, Terrace=>bag.terraceLevel,
+                Well=>bag.wellLevel, _=>bag.tradeLevel
+            };
             return UnityEngine.Mathf.Clamp(value,1,MaxLevel);
         }
 
         public (int item,int quantity)[] UpgradeCost(int level)
         {
             if(!IsCore || level<1 || level>=MaxLevel)return Array.Empty<(int,int)>();
-            int primary=id==Workshop?Wood:id==Radio?Food:Iron;
-            int secondary=id==Workshop?Stone:id==Radio?Water:Wood;
+            var (primary,secondary)=id switch
+            {
+                Workshop=>(Wood,Stone), Radio=>(Food,Water), Terrace=>(Wood,Water),
+                Well=>(Stone,Iron), _=>(Iron,Wood)
+            };
             int qty=10<<(level-1);
             if(level==1)return new[]{(primary,qty),(secondary,qty/2)};
             int rare=level==2?Parts:level==3?Steel:25;
@@ -37,12 +44,23 @@ namespace Sanctuary.Home
             return true;
         }
 
-        public bool Upgrade(LootBag bag,int expectedLevel)
+        public bool Upgrade(LootBag bag,int expectedLevel)=>Upgrade(bag,expectedLevel,UtcNow);
+
+        public bool Upgrade(LootBag bag,int expectedLevel,long now)
         {
             if(Level(bag)!=expectedLevel || !Spend(bag,UpgradeCost(expectedLevel)))return false;
             if(id==Workshop)bag.workshopLevel=expectedLevel+1;
             else if(id==Radio)bag.radioLevel=expectedLevel+1;
-            else bag.tradeLevel=expectedLevel+1;
+            else if(id==Trade)bag.tradeLevel=expectedLevel+1;
+            else
+            {
+                // Scale elapsed time so both whole units and progress on the next unit survive.
+                long start=ProductionStart(bag);
+                if(start<=0)start=now;
+                if(now>start)start=now-(now-start)*Interval(expectedLevel+1)/Interval(expectedLevel);
+                if(id==Terrace){bag.terraceUtc=start;bag.terraceLevel=expectedLevel+1;}
+                else {bag.wellUtc=start;bag.wellLevel=expectedLevel+1;}
+            }
             return true;
         }
 

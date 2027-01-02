@@ -46,6 +46,7 @@ namespace Sanctuary.World
             public HashSet<Fighter> hit=new HashSet<Fighter>();
         }
         readonly List<Shot> shots=new List<Shot>();
+        readonly List<(Fighter source,Fighter target,MonoBehaviour effect,float remaining)> charging=new();
         readonly Stack<Shot> idleShots=new Stack<Shot>();
         public int Kills {get;private set;}
         public void Add(Fighter f)
@@ -173,6 +174,31 @@ namespace Sanctuary.World
                 f.AttackHold=Mathf.Min(.45f,d.cd);
                 if(f.body.TryGetComponent<StickmanLocomotion>(out var motion))motion.PlayScratch();
                 else if(f.body.TryGetComponent<MonsterSkin>(out var monster))monster.PlayAttack(d.model);
+                else if(f.body.TryGetComponent<SolarBeam>(out var beam))
+                {
+                    f.AttackHold=SolarBeam.Duration;
+                    f.cooldown=Mathf.Max(d.cd,SolarBeam.Duration);
+                    beam.PlayAttack(t.Pos+Vector3.up*BattleView.ProjectileHeight,t.body);
+                    charging.Add((f,t,beam,SolarBeam.Duration-SolarBeam.HitTime));
+                    return;
+                }
+                else if(f.body.TryGetComponent<GildedSlash>(out var slash))
+                {
+                    f.AttackHold=GildedSlash.Duration;
+                    f.cooldown=Mathf.Max(d.cd,GildedSlash.Duration);
+                    slash.PlayAttack(delta.magnitude);
+                    charging.Add((f,t,slash,GildedSlash.Duration-GildedSlash.HitTime));
+                    return;
+                }
+                else if(BossRoster.IsBoss(d) && f.body.TryGetComponent<BossImpact>(out var boss))
+                {
+                    if(f.body.TryGetComponent<TorrentFX>(out var torrent))torrent.PlayAttack(delta.magnitude);
+                    else boss.actor.SetTrigger("Attack");
+                    f.AttackHold=d.duration;
+                    f.cooldown=d.cd;
+                    charging.Add((f,t,boss,d.duration-BossRoster.Contact(d)));
+                    return;
+                }
             }
             f.cooldown=d.cd;
             if(d.velocity>0)
@@ -241,6 +267,38 @@ namespace Sanctuary.World
             return true;
         }
 
+        // Resolve once on the impact frame, before starting another cast.
+        void ResolveChargedAttacks()
+        {
+            for(int i=charging.Count-1;i>=0;i--)
+            {
+                var (source,target,effect,remaining)=charging[i];
+                if(!effect || !source.body || source.body!=effect.transform || !effect.isActiveAndEnabled)
+                {
+                    charging.RemoveAt(i);
+                    continue;
+                }
+                if(!source.Alive || !target.Alive || !target.body || source.stun>0 ||
+                   target.cloakTime>0 || !Visible(source.Pos,target.Pos))
+                {
+                    if(effect is SolarBeam beam)beam.Cancel();
+                    if(effect is GildedSlash slash)slash.Cancel();
+                }
+                else
+                {
+                    if(source.AttackHold>remaining)continue;
+                    if(!(effect is SolarBeam) && Vector3.Distance(source.Pos,target.Pos)>source.data.range)
+                    {
+                        charging.RemoveAt(i);
+                        continue;
+                    }
+                    if(source.data.radius>0)Explode(source,target.Pos);
+                    else EnemyHit(source,target,source.Pos);
+                }
+                charging.RemoveAt(i);
+            }
+        }
+
         bool Fly(Shot s,float dt)
         {
             if(s.target!=null)return FlyEnemy(s,dt);
@@ -296,6 +354,7 @@ namespace Sanctuary.World
             foreach(var f in escorts)f.Tick(dt);
             foreach(var f in enemies)f.Tick(dt);
             foreach(var f in party)Cast(f);
+            ResolveChargedAttacks();
             foreach(var f in enemies)if(f.alert)Cast(f);
             for(int i=shots.Count-1;i>=0;i--)
             {

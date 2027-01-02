@@ -1,0 +1,158 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using Sanctuary.Home;
+using Sanctuary.World;
+using Object=UnityEngine.Object;
+
+[InitializeOnLoad]
+public static class ABChecks
+{
+    const string Key="OfflineABCheck";
+    static int step;
+    static HomeScene home;
+    static Expedition trip;
+    static int frame;
+    static string error;
+    static ABChecks(){
+        EditorApplication.update+=Tick;
+        Application.logMessageReceived+=(msg,trace,type)=>{
+            if(type==LogType.Exception || msg.Contains("AB not ready"))error=msg;
+        };
+    }
+    public static void Run(){
+        EditorSceneManager.OpenScene("Assets/Scenes/FirstScene.scene");
+        SessionState.SetFloat(Key,(float)EditorApplication.timeSinceStartup+160);
+        EditorApplication.EnterPlaymode();
+    }
+    public static void Saved(){
+        SessionState.SetBool("ABSavedGame",true);
+        Run();
+    }
+    static void SavedFlow(){
+        home=Object.FindObjectOfType<HomeScene>();
+        if(!home||home.Board==null||CdnArt.Busy)return;
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var ui=typeof(HomeScene).GetField("warehouse",flags).GetValue(home);
+        void Call(string name,params object[] args)=>ui.GetType().GetMethod(name,flags).Invoke(ui,args);
+        switch(step){
+            case 0:
+                Require(home.Board.Levels[2]==15 && home.shelters.Take(15).All(s=>s),"Saved tiers");
+                Require(!CdnArt.Has("music_home"),"Muted music");
+                home.Loot.shelters.Add(12);
+                Call("OpenBag",1); Next("saved backpack"); break;
+            case 1:
+                Require(CdnArt.Has("card_props"),"Bag art");
+                Call("CloseBag");Call("OpenShop");Next("shop");break;
+            case 2:
+                Call("DrawShop",2,0f,null);Next("shelter shop");break;
+            case 3:
+                Call("CloseBag");Call("Open");Next("gallery");break;
+            case 4:
+                Require(CdnArt.Has("gallery"),"Gallery art");
+                Call("Close");Call("OpenTown");Next("town");break;
+            case 5:
+                Require(CdnArt.Has("town_complete") && CdnArt.Has("town_ruins"),"Town art");
+                Call("CloseTown");
+                Require(!CdnArt.Has("music_home") && !CdnArt.Has("battle_units"),"Unexpected prefetch");
+                Debug.Log("AB SAVE OK");
+                SessionState.EraseFloat(Key);
+                EditorApplication.Exit(0);break;
+        }
+    }
+    static void Require(bool ok,string msg){if(!ok)throw new Exception(msg);}
+    static void Next(string msg){
+        Debug.Log("AB STEP "+step+" "+msg);
+        step++;
+        frame=Time.frameCount;
+    }
+    static void Tick(){
+        var end=SessionState.GetFloat(Key,0);
+        if(end==0)return;
+        try{
+            Require(EditorApplication.timeSinceStartup<=end,"Timeout step "+step);
+            if(!Application.isPlaying || Time.frameCount<=frame)return;
+            Require(error==null,error);
+            if(SessionState.GetBool("ABSavedGame",false)){SavedFlow();return;}
+            if(step==0){
+                home=Object.FindObjectOfType<HomeScene>();
+                if(!home||home.Board==null)return;
+                Require(home.shelters.Take(5).All(s=>s)&&home.shelters.Skip(5).All(s=>!s),"Cold home tiers");
+                Require(!CdnArt.Has("battle_units")&&!CdnArt.Has("world_loot"),"Early battle");
+                CdnArt.Prefetch("lineup","window");
+                CdnArt.Prefetch("lineup","window");
+                Expedition.Open(home,1);
+                Next("cold home and foreground promotion");
+                return;
+            }
+            if(CdnArt.Busy)return;
+            if(step==1 || step==4){
+                trip=Object.FindObjectOfType<Expedition>();
+                if(!trip)return;
+                Require(trip.Selection.Count>0 && !trip.Exploring,"No party");
+                Require(!CdnArt.Has("arena_2"),"Wrong arena");
+                home.Loot.supplies[Supplies.Food]=home.Loot.supplies[Supplies.Water]=20;
+                Next("lineup ready "+trip.ArenaElement);
+                trip.Deploy(trip.IsArena);
+                return;
+            }
+            if(step==2 || step==5){
+                if(!trip || !trip.Exploring || Time.frameCount<frame+3)return;
+                Require(CdnArt.Has("battle_units"),"No battle dependencies");
+                Require(trip.IsArena ? trip.Stamina>Expedition.Minute : trip.Stamina<=Expedition.Minute,
+                    "Supply choice changed while waiting for assets");
+                if(!trip.IsArena)Require(home.Loot.supplies[Supplies.Food]==20 &&
+                    home.Loot.supplies[Supplies.Water]==20,"Unexpected meal charge");
+                Require(step==2?CdnArt.Has("world_loot"):CdnArt.Has("arena_0")&&!CdnArt.Has("world_loot"),"Map isolation");
+                typeof(Expedition).GetMethod("Leave",BindingFlags.NonPublic|BindingFlags.Instance)
+                    .Invoke(trip,new object[]{false,null});
+                Next("deployed and returned");
+                return;
+            }
+            if(!CdnArt.Idle || trip)return;
+            if(step==3 || step==6){
+                Require(!CdnArt.Has("battle_units")&&!CdnArt.Has("arena_0")&&!CdnArt.Has("formation_lineup")&&!CdnArt.Has("world_loot"),"Release");
+                Require(home.gameObject.activeInHierarchy && CdnArt.Has("home_scene"),"Home lost");
+                if(step==3){
+                    typeof(Expedition).GetMethod("Open",BindingFlags.Static|BindingFlags.NonPublic)
+                        .Invoke(null,new object[]{home,1,0});
+                    Next("re-enter via arena");
+                    return;
+                }
+                home.Board.Levels[0]=5;
+                home.Board.Levels[1]=10;
+                home.Refresh();
+                Next("boundary levels 5 and 10");
+                return;
+            }
+            if(step==7){
+                Require(home.shelters.Take(15).All(s=>s),"Unlock tiers");
+                var c=JsonUtility.FromJson<BundleBuild.Catalog>(File.ReadAllText("CdnStaging/ps-art.json"));
+                CdnArt.Delay(()=>{},c.files.Select(i=>i.phase).Distinct().ToArray());
+                Next("check every bundle");
+                return;
+            }
+            var catalog=JsonUtility.FromJson<BundleBuild.Catalog>(File.ReadAllText("CdnStaging/ps-art.json"));
+            var bundles=AssetBundle.GetAllLoadedAssetBundles().ToArray();
+            Require(bundles.Length==catalog.files.Length,"Loaded "+bundles.Length);
+            Require(home.shelters.All(s=>s),"Home bindings");
+            int count=0;
+            foreach(var item in catalog.files)
+            foreach(var p in item.paths){
+                if(!p.Contains("/Packed/"))continue;
+                var key=p.Split(new[]{"/Packed/"},StringSplitOptions.None)[1];
+                var asset=Resources.Load(key.Substring(0,key.LastIndexOf('.')));
+                if(!asset || asset is TextAsset t && !t.bytes.SequenceEqual(File.ReadAllBytes(p)))throw new Exception(p);
+                count++;
+            }
+            Require(Resources.Load<Sprite>("World/MonsterCore"),"MonsterCore");
+            Debug.Log("AB CHECK OK bundles="+bundles.Length+" assets="+count);
+            SessionState.EraseFloat(Key);
+            EditorApplication.Exit(0);
+        }catch(Exception e){SessionState.EraseFloat(Key);Debug.LogException(e);EditorApplication.Exit(1);}
+    }
+}

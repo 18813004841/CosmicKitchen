@@ -4,6 +4,7 @@ Shader "Sanctuary/WindowRain"
     {
         [PerRendererData] _MainTex ("Window",2D) = "white" {}
         _Lintel ("Window header",2D) = "black" {}
+        _Sky ("Clouds outside the window",2D) = "black" {}
         _LintelHeight ("Header height",Float) = 1
         _Speed ("Rain speed",Range(0,2)) = 1
         _Strength ("Droplet strength",Range(0,1.5)) = 1
@@ -22,7 +23,7 @@ Shader "Sanctuary/WindowRain"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
-            sampler2D _MainTex, _Lintel;
+            sampler2D _MainTex, _Lintel, _Sky;
             float _LintelHeight;
             float _Speed, _Strength, _PreviewTime;
             struct Interpolators { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; };
@@ -114,11 +115,9 @@ Shader "Sanctuary/WindowRain"
                     mask*=max(hardware,shade*gap);
                 }
                 float2 uv=input.uv;
-                // Carry the new glass through the existing HUD panes. Fade
-                // near their bottom edges, away from the safe-area boundary.
-                bool glass=(p.x>=177 && p.x<269) || (p.x>=295 && p.x<512) ||
-                           (p.x>=538 && p.x<758) || (p.x>=782 && p.x<859);
-                float paneEnd=p.x<280 ? 58 : 29;
+                // The upper window is a single sheet of glass above the HUD.
+                bool glass=p.x>=177 && p.x<873;
+                float paneEnd=lerp(58.,29.,smoothstep(220.,260.,p.x));
                 float h=max(1.,_LintelHeight);
                 float reach=lerp(0.,paneEnd,smoothstep(188.,245.,p.x));
                 float2 header=float2(lintelX(p.x),188*saturate((p.y+h)/(h+reach)));
@@ -133,14 +132,27 @@ Shader "Sanctuary/WindowRain"
                 half3 scene=tex2Dgrad(_MainTex,uv+offset,ddx(uv),ddy(uv)).rgb;
                 float2 headerUV=float2(header.x/1536,1-header.y/1024);
                 float2 dx=ddx(headerUV),dy=ddy(headerUV);
+                // Keep the sky independent of the outer frame's atlas remapping.
+                float skyWidth=max(941.,3*h);
+                float2 skyUV=float2(.5,.12)+float2(p.x-470.5,-3*p.y)/skyWidth;
+                float2 skyDx=ddx(skyUV),skyDy=ddy(skyUV);
                 if(join>0)
                 {
                     if(header.x>1239 && header.y>56)
                     {
                         if(header.x<1472) headerUV.x=(2438-header.x)/1536;
-                        else headerUV.x=lerp(1502.,1535.,(header.x-1472)/64)/1536;
+                        // Skip the baked menu without stretching the brass corner.
+                        else headerUV.x=max(header.x,1472+31*smoothstep(62.,97.,header.y))/1536;
                     }
                     half3 frame=tex2Dgrad(_Lintel,headerUV+offset,dx,dy).rgb;
+                    if(glass && header.y>51)
+                    {
+                        // Fully cover the painted posts. Shade the sky itself under
+                        // the top beam so no post silhouettes bleed through.
+                        float clouds=smoothstep(280.,380.,header.x)*smoothstep(51.,56.,header.y);
+                        half3 sky=tex2Dgrad(_Sky,skyUV+offset,skyDx,skyDy).rgb;
+                        frame=lerp(frame,sky*lerp(.28,.76,smoothstep(54.,77.,header.y)),clouds);
+                    }
                     scene=lerp(scene,frame,join);
                 }
                 scene*=1-saturate(water.w)*.78;

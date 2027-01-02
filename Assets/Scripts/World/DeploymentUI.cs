@@ -139,7 +139,7 @@ namespace Sanctuary.World
             thumb.anchorMin=thumb.anchorMax=thumb.pivot=new Vector2(.5f,1);
             scroll.onValueChanged.AddListener(v=>Progress(v.y));
             SteelButton(picker,"返回仓库",-289,-792,330,132,36,trip.ReturnHome);
-            go=SteelButton(picker,"进入外界",173,-792,562,140,48,trip.Deploy,true);
+            go=SteelButton(picker,"进入外界",173,-792,562,140,48,ShowRations,true);
             frame.Bind(header,BuildToolPicker());
         }
 

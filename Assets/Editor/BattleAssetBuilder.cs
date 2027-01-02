@@ -15,8 +15,14 @@ public static class BattleAssetBuilder
             data=ScriptableObject.CreateInstance<BattleAssets>();
             AssetDatabase.CreateAsset(data,path);
         }
+        // Keep the boss available for spawning independently of the current wave roster.
         data.monsters=BattleData.Load().units.Where(u=>u.kind=="Monster")
-            .Select(u=>AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Monsters/"+u.model+".prefab")).ToArray();
+            .Select(u=>u.model).Concat(BossRoster.Models).Distinct()
+            .Select(model=>AssetDatabase.LoadAssetAtPath<GameObject>(model=="InfernoBoar"
+                ? "Assets/Monsters/BossTrio/InfernoBoar/InfernoBoar.prefab"
+                : BossRoster.Models.Contains(model)
+                ? $"Assets/Monsters/{model}/{model}.prefab"
+                : "Assets/Monsters/"+model+".prefab")).ToArray();
         const string gear="Assets/Art/StickmanV5/Equipment/";
         var meshes=AssetDatabase.LoadAllAssetsAtPath(gear+"Heroes.wardrobe").OfType<Mesh>();
         data.outfits=Enum.GetNames(typeof(StickmanEquipment.Role)).Select(r=>meshes.Single(m=>m.name==r+"Gear")).ToArray();

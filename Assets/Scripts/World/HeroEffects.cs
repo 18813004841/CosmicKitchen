@@ -48,6 +48,7 @@ namespace Sanctuary.World
 
         public void Dispose()
         {
+            DisposeVeil();
             if(Application.isPlaying){Object.Destroy(mesh);Object.Destroy(material);}
             else{Object.DestroyImmediate(mesh);Object.DestroyImmediate(material);}
         }
@@ -314,22 +315,118 @@ namespace Sanctuary.World
         }
 
         readonly List<(int item,Vector3 center,float age)> waves=new List<(int,Vector3,float)>();
-        public void ItemAura(Fighter f)
+        public void ThrowTrail(int item,Vector3 previous,Vector3 point,Vector3 landing)
         {
-            var p=f.Pos+Height;
-            if(f.shield>0)Quad(p,Vector3.right*.89f,up*.94f,Cyan,.62f,2);
-            if(f.cloakTime>0)Ring(f.Pos,.71f,Violet,.86f);
-            if(f.rageTime>0)Glow(p,.57f,Fire,.52f);
+            var tint=item==Supplies.Fire?Fire:Cyan;
+            Ring(landing+Vector3.up*.05f,Expedition.BlastRadius,tint,.36f);
+            Glow(point,.75f,tint,.7f);
+            Line(previous,point,.13f,tint,.88f);
+            Line(previous,point,.04f,Color.white,.9f);
+            Star(previous,.16f,tint,.9f);
+            Star(landing+Vector3.up*.1f,.32f,tint,.75f);
         }
-        public void FieldItem(int item,Vector3 p,float time)
+
+        void Shard(Vector3 foot,Vector3 axis,float width,float alpha)
         {
-            if(item!=Supplies.Fire){waves.Add((item,p,0));return;}
-            Ring(p,5,Fire,.58f);
-            for(int j=0;j<28;j++)
+            var half=axis*.5f;
+            Quad(foot+half,Vector3.Cross(normal,axis).normalized*width,half,Color.white,alpha,10);
+        }
+
+        public void IceShell(Vector3 p,float seconds)
+        {
+            float a=Mathf.Clamp01(seconds*4);
+            p+=Vector3.up*.09f;
+            Quad(p,Vector3.right*.76f,Vector3.forward*.61f,new Color(1,.3f,0),a,9);
+            Glow(p+up*.45f,.94f,Cyan,.31f*a);
+            float breakUp=1-a;
+            for(int j=-1;j<=1;j++)
             {
-                float a=j*2.4f,r=Mathf.Sqrt(j/28f)*4.75f;
-                Glow(p+new Vector3(Mathf.Cos(a)*r,.2f,Mathf.Sin(a)*r),
-                    .7f+.22f*Mathf.Sin(8*time+j),Fire,.74f);
+                var foot=p+Vector3.right*(j*(.27f+breakUp*.26f));
+                var axis=up*(j==0?1.12f:.83f+j*.09f)+Vector3.right*(j*.29f);
+                Shard(foot,axis*(1-.45f*breakUp),j==0?.33f:.21f,(j==0?.42f:.94f)*a);
+                if(j!=0)Star(foot+axis,.095f+.055f*Mathf.Sin(seconds*8+j),Color.white,a);
+            }
+        }
+
+        void IceBurst(Vector3 center,float t)
+        {
+            float radius=Expedition.BlastRadius;
+            float spread=1-Mathf.Pow(Mathf.Max(0,1-t*2.4f),3)*.84f;
+            float fade=1-Mathf.SmoothStep(0,1,(t-.51f)*2.05f);
+            float seed=Mathf.Repeat(center.x*.17f+center.z*.31f,1);
+            Quad(center,Vector3.right*radius,Vector3.forward*radius,new Color(spread,seed,0),fade,9);
+            float flash=Mathf.Clamp01(1-t*3);
+            Glow(center+up*.39f,2.3f,Cyan,flash);
+            Star(center+up*.43f,1.05f,Color.white,flash);
+            for(int j=0;j<23;j++)
+            {
+                float phase=j*2.39996f+seed*6;
+                var ray=Radial(phase);
+                float size=.5f+.5f*Mathf.Sin(j*47+seed);
+                float reach=.74f+.21f*size;
+                float rise=Mathf.SmoothStep(0,1,(spread-reach+.12f)*5);
+                if(rise>0)
+                {
+                    var tip=center+ray*(radius*reach);
+                    var axis=(up*(.43f+size*.94f)+Vector3.right*(ray.x*.46f))*rise;
+                    Shard(tip,axis,.14f+.14f*size,fade);
+                    if(size>.6f)Shard(tip+Vector3.right*.22f,axis*.59f+Vector3.right*.23f,.14f,fade);
+                }
+                float f=Mathf.Clamp01(t*(1.05f+size*.62f));
+                var fleck=center+ray*(radius*f*(.51f+.48f*size))+up*(f*(1-f)*6);
+                Shard(fleck,ray*.36f+up*.21f,.096f,1-f);
+                Star(fleck,.13f,Color.white,1-f);
+            }
+        }
+        public void FieldWave(int item,Vector3 p)=>waves.Add((item,p,0));
+
+        // Uneven runs of burning fuel around a lower, readable centre.
+        static readonly Vector3[] flameBanks={
+            new Vector3(-.63f,.47f,1.5f),new Vector3(-.28f,.71f,1.12f),
+            new Vector3(.32f,.68f,1.83f),new Vector3(.64f,.39f,.97f),
+            new Vector3(.79f,.02f,1.24f),new Vector3(.62f,-.46f,1.62f),
+            new Vector3(.22f,-.7f,.84f),new Vector3(-.32f,-.71f,1.35f),
+            new Vector3(-.61f,-.47f,.87f),new Vector3(-.79f,-.16f,1.8f),
+            new Vector3(-.38f,.13f,.98f),new Vector3(.06f,.24f,.76f),
+            new Vector3(.34f,-.1f,1.04f),new Vector3(-.15f,-.29f,.8f)
+        };
+
+        public void FirePool(Vector3 p,float time)
+        {
+            const float radius=Expedition.BlastRadius;
+            float remaining=Expedition.FireSeconds-time;
+            float fade=Mathf.SmoothStep(0,1,remaining*1.4f);
+            float flash=Mathf.Clamp01(1-time*3.6f);
+            float spread=1-flash*flash*.82f;
+            p+=Vector3.up*.09f;
+            float clock=time/Expedition.FireSeconds;
+            float seed=Mathf.Repeat(p.x*.351f+p.z*.179f,1);
+            Quad(p,Vector3.right*radius,Vector3.forward*radius,new Color(seed,clock,spread),Mathf.Clamp01(remaining*4),8);
+            if(flash>0)
+            {
+                Glow(p,radius*.82f,Gold,flash);
+                Ring(p,radius*spread,Gold,.7f*flash);
+            }
+            var rotation=Quaternion.Euler(0,seed*360,0);
+            for(int j=0;j<flameBanks.Length;j++)
+            {
+                Vector3 bank=flameBanks[j];
+                float phase=j*2.39996f+seed*6;
+                Vector3 foot=p+rotation*new Vector3(bank.x,0,bank.y)*(radius*spread);
+                float flicker=1+.12f*Mathf.Sin(phase+time*7)+.075f*Mathf.Sin(phase*4-time*12);
+                float h=bank.z*flicker*(.82f+flash*.45f)*fade;
+                float width=(1.28f+.23f*Mathf.Cos(phase))*spread;
+                // Keep the light flush with the floor so it won't clip at the flame base.
+                Quad(foot,Vector3.right*(width*1.52f),Vector3.forward*(width*1.16f),Fire,.59f*fade,0);
+                Vector3 lift=(up+Vector3.right*.12f)*h;
+                Quad(foot+lift,Vector3.right*width,lift,
+                    new Color(Mathf.Repeat(phase,1),clock,0),fade,7);
+                for(int k=0;k<3;k++)
+                {
+                    float age=Mathf.Repeat(time*(.72f+k*.19f)+phase+k*.37f,1);
+                    var spark=foot+up*(age*(bank.z+1.4f))+Vector3.right*(age*age*.92f+.55f*Mathf.Sin(phase+k*4+age*3));
+                    Line(spark,spark+(up+Vector3.right*.45f)*(.08f+.1f*age),.034f,Gold,fade*(1-age));
+                }
             }
         }
 
@@ -339,17 +436,30 @@ namespace Sanctuary.World
             {
                 var w=waves[i];
                 float t=Mathf.Clamp01(w.age/.64f);
-                var tint=w.item==Supplies.Frost?Cyan:Violet;
-                Ring(w.center,5*Mathf.Sqrt(t),tint,1-t);
-                for(int j=0;j<14;j++)
+                var center=w.center+Vector3.up*.08f;
+                if(w.item==Supplies.Frost)IceBurst(center,t);
+                else
                 {
-                    var ray=Quaternion.Euler(0,j*360f/14,0)*Vector3.forward;
-                    var tip=w.center+ray*(5*t);
-                    Line(tip,tip+(w.item==Supplies.Frost?up:ray)*.81f,.076f,tint,1-t);
+                    float radius=Expedition.BlastRadius*Mathf.Sqrt(Mathf.Min(1,t*2+.025f));
+                    Ring(center,radius,Violet,1-t);
+                    Ring(center,radius*.84f,Violet,.6f*(1-t));
+                    for(int j=0;j<14;j++)
+                    {
+                        var ray=Radial(j*Mathf.PI/7);
+                        var tip=center+ray*radius;
+                        var bend=Vector3.Cross(Vector3.up,ray)*(.4f*Mathf.Sin(j*27+t*47));
+                        var elbow=tip-ray*radius*.21f+bend;
+                        var kink=tip-ray*radius*.28f-bend*.4f;
+                        Line(tip-ray*radius*.45f,kink,.054f,Violet,1-t);
+                        Line(kink,elbow,.064f,Violet,1-t);
+                        Line(elbow,tip,.065f,Violet,1-t);
+                        Star(tip,.22f,Violet,1-t);
+                    }
                 }
                 w.age+=dt;
                 if(w.age>.64f)waves.RemoveAt(i);else waves[i]=w;
             }
+            DrawSupplies(dt);
             DrawEnemyEffects(dt);
             for(int i=events.Count-1;i>=0;i--)
             {

@@ -261,10 +261,13 @@ namespace Sanctuary.World
             Preview();
         }
 
-        public void Deploy()
+        public void Deploy()=>Deploy(CanPack);
+
+        public void Deploy(bool supplied)
         {
             if (deployed || selected.Count == 0) return;
             if(!selected.TrueForAll(Available)){RefreshRoster();return;}
+            if(supplied && !CanPack)return;
             PlayerPrefs.SetString(FormationKey, string.Join(",", selected.ConvertAll(i => roster[i].FormationId)));
             PlayerPrefs.Save();
             if(preview)Art.Remove(preview.gameObject);
@@ -287,6 +290,7 @@ namespace Sanctuary.World
                 scenery.Build(Level);
                 scenery.ReserveEntrance();
             }
+            StartRations(supplied);
             // Center each row independently so even a two-person party stays symmetric.
             int front = Mathf.Min(3, selected.Count);
             const float spacing = 1.55f * BattleAssets.CombatScale;
@@ -349,11 +353,12 @@ namespace Sanctuary.World
         public void Step(Vector2 input, float dt)
         {
             if (!Exploring || ui.HoldingPack || ui.MapOpen || ui.ArenaPaused) return;
+            TickStamina(dt);
             float speed=float.MaxValue;
             foreach(var f in Combat.party)
                 speed=Mathf.Min(speed,f.stun>0 || f.root>0?0:(f.data.speed+item.flat)*(1+item.rate)*(f.slow>0?1-f.slowRate:1)*(f.bootsTime>0?1.3f:1));
             var pos = squad.position;
-            var deltaMove=new Vector3(input.x,0,input.y)*(speed*PartySpeedScale*dt);
+            var deltaMove=new Vector3(input.x,0,input.y)*(speed*PartySpeedScale*dt*StaminaScale);
             // Leave time to reach the portal even from a far corner with a slow party.
             if(IsArena && Waves.PortalOpen && speed>0)
                 deltaMove=new Vector3(input.x,0,input.y)*Mathf.Max(speed*PartySpeedScale,ArenaHalf.magnitude/5f)
@@ -374,6 +379,7 @@ namespace Sanctuary.World
             rescue?.Step(next,dt);
             if(CityField)population.Roam(dt,home.enemyAlertRadius);
             else MoveEnemies(enemies,dt);
+            TickGrenades(dt);
             Combat.Step(dt);
             if(Combat.party.Count==0)
             {
@@ -468,34 +474,13 @@ namespace Sanctuary.World
         internal int AvailableSupply(int i)=>Supplies.Exploration(i)?
             (Tool==i && home.Loot.supplies[i]>0?1:0):home.Loot.supplies[i]+loot.Bag.supplies[i]-(practiceSpent?[i]??0);
 
-        readonly List<(Vector3 point,float damage,float time,int ticks)> fires=new List<(Vector3,float,float,int)>();
         public float MagnetTime {get;private set;}
-        bool InBlast(Fighter f,Vector3 point)=>f.Alive && (f.Pos-point).sqrMagnitude<=25 &&
-            (!CityField || CityField.Clear(point,f.Pos));
+        bool InBlast(Fighter f,Vector3 point)=>f.Alive && InsideBlast(point,f.Pos);
 
         void TickFieldItems(float dt)
         {
             MagnetTime=Mathf.Max(0,MagnetTime-dt);
-            for(int i=fires.Count-1;i>=0;i--)
-            {
-                var fire=fires[i];
-                fire.time+=dt;
-                while(fire.ticks<5 && fire.time>=fire.ticks)
-                {
-                    foreach(var enemy in Combat.enemies)
-                        if(InBlast(enemy,fire.point))enemy.Hurt(fire.damage);
-                    fire.ticks++;
-                }
-                if(fire.time>=5)fires.RemoveAt(i);
-                else
-                {
-                    Art.Skills.FieldItem(Supplies.Fire,fire.point,fire.time);
-                    fires[i]=fire;
-                }
-            }
-            foreach(var f in Combat.party)
-                if(f.cloakTime>0 || f.shield>0 || f.rageTime>0)
-                    Art.Skills.ItemAura(f);
+            if(MagnetTime>0)Art.Skills.Magnet(squad.position,MagnetTime);
         }
 
         bool Activate(int i)
@@ -504,25 +489,19 @@ namespace Sanctuary.World
             switch(i)
             {
                 case Supplies.Key:return loot.Unlock(p);
-                case Supplies.Scanner:return loot.Scan(p);
-                case Supplies.Map:return ui.RevealCity();
+                case Supplies.Scanner:
+                case Supplies.Map:
+                    if(!(i==Supplies.Scanner?loot.Scan(p):ui.RevealCity()))return false;
+                    Art.Skills.ToolEffect(i,p);
+                    return true;
                 case Supplies.Magnet:MagnetTime=15;return true;
                 case Supplies.Fire:
-                    float damage=0;
-                    foreach(var hero in Combat.party)damage=Mathf.Max(damage,hero.Attack);
-                    fires.Add((p,damage,0,0));
+                case Supplies.Frost:return ThrowItem(i,p);
+                case Supplies.Pulse:return Shockwave(p);
+                default:
+                    if(!Supplies.Apply(i,Combat.party,Art.Skills))return false;
+                    if(i==Supplies.Medkit)Art.Skills.ToolEffect(i,p);
                     return true;
-                case Supplies.Frost:case Supplies.Pulse:
-                    bool hit=false;
-                    foreach(var enemy in Combat.enemies)
-                    {
-                        if(!InBlast(enemy,p))continue;
-                        enemy.stun=Mathf.Max(enemy.stun,i==Supplies.Frost?3:2);
-                        hit=true;
-                    }
-                    if(hit)Art.Skills.FieldItem(i,p,0);
-                    return hit;
-                default:return Supplies.Apply(i,Combat.party);
             }
         }
 
@@ -533,10 +512,11 @@ namespace Sanctuary.World
             if(!Activate(i))
             {
                 ui.ItemNotice(i==Supplies.Key?"请靠近未开启的宝箱":i==Supplies.Scanner?"附近没有未开启的宝箱":
-                    i==Supplies.Map?"城市地图已点亮":i<3?"全队生命已满":"附近没有敌人");
+                    i==Supplies.Map?"城市地图已点亮":Supplies.Healing(i)?"全队生命已满":"附近没有敌人");
                 return;
             }
             if(Supplies.Exploration(i))ui.ItemNotice(Supplies.Names[i]+" 已使用");
+            else ui.ClearItemNotice();
             if(Supplies.Exploration(i))Tool=-1;
             else if(loot.Bag.supplies[i]>0){loot.Bag.supplies[i]--;return;}
             if(Practice){practiceSpent[i]++;return;}

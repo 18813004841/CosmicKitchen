@@ -95,7 +95,7 @@ namespace Sanctuary
 
         public bool Show(string title,string message,Action confirmed,Action cancelled=null,
             string confirmText="确认",string cancelText="取消",Sprite illustration=null,bool destructive=false,Font typeface=null,
-            int materialIndex=-1,Action challengeAction=null,string challengeLabel=null)
+            int materialIndex=-1,Action challengeAction=null,string challengeLabel=null,bool canConfirm=true)
         {
             if(IsOpen)return false;
             heading.font=body.font=accept.font=cancel.font=typeface?typeface:defaultFont;
@@ -109,7 +109,7 @@ namespace Sanctuary
                 World.ElementShine.Bind(materialIcon.gameObject,materialIndex);
             }
             body.fontSize=materialAtlas?29:35;
-            body.resizeTextForBestFit=materialAtlas!=null;
+            body.resizeTextForBestFit=true;
             body.resizeTextMinSize=22;
             body.resizeTextMaxSize=body.fontSize;
             body.text=message;
@@ -118,10 +118,11 @@ namespace Sanctuary
             body.rectTransform.anchoredPosition=new Vector2(illustration?102:materialAtlas?84:0,24);
             body.rectTransform.sizeDelta=new Vector2(illustration?522:materialAtlas?562:710,194);
             accept.text=confirmText;
+            primary.GetComponent<Button>().interactable=canConfirm;
             cancel.text=cancelText;
             primary.uvRect=destructive?WorkbenchArt.Red:WorkbenchArt.Steel;
             accept.color=destructive?Color.white:new Color32(255,214,121,255);
-            onConfirm=confirmed;
+            onConfirm=canConfirm?confirmed:null;
             onCancel=cancelled;
             onChallenge=challengeAction;
             var dialog=(RectTransform)challenge.transform.parent;

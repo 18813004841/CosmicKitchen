@@ -163,3 +163,57 @@ test('Windows CLI contract: preview, upload receipt, rollback, tamper and cleanu
     write(base+'/'+m.id+'/minigame/game.js','tamper')
     invoke({mode:'upload'},false)
 })
+
+test('incremental archive verifies each file and rejects an unlisted or altered blob',async t=>{
+    const {dir,base,src,write}=fixture(t)
+    const {createHash}=await import('node:crypto')
+    const sha=s=>createHash('sha256').update(s).digest('hex')
+    const hash=sha('art'), key='World/Arena1', slot=sha(key).slice(0,32)
+    const label='v0.1.3 (Build 009)'
+    const kit=JSON.parse(fs.readFileSync(path.join(dir,src,'minigame/wx-game-kit/config.json')))
+    kit.loadingPage.textConfig.initText=label
+    write(src+'minigame/wx-game-kit/config.json',kit)
+    write(src+'version.txt',label)
+    write(src+'minigame/ps-art.json',{cdn,label,files:[{key,slot,hash,bytes:3}]})
+    write(src+'art/'+hash+'.bin','art')
+    const m=archive(path.join(dir,base),path.join(dir,src),'incremental')
+    assert.equal(m.artBytes,3)
+    assert.equal(m.art[0].url,cdn+'/art/'+hash+'.bin')
+    const root=path.join(dir,base,m.id)
+    assert.deepEqual(inspect(root).art,m.art)
+    write(base+'/'+m.id+'/'+m.art[0].key,'bad')
+    assert.throws(()=>inspect(root),/图片校验失败/)
+})
+
+test('public verification reuses exact receipts and uploads only missing objects',async()=>{
+    const {syncObjects}=await import('./WeChatRelease.mjs')
+    const items=['first','second'].map(key=>({key,sha256:key,bytes:10,url:cdn+'/'+key}))
+    const m={key,sha256:'main',url:cdn+'/main',bytes:4,art:items}
+    const receipts={}, uploaded=[], verified=[], remote=[]
+    const sync=()=>syncObjects(m,remote,receipts,missing=>{
+        for(const o of missing){
+            uploaded.push(o.key)
+            remote.push({key:o.key,size:o.bytes,eTag:'v1',lastModified:old})
+        }
+    },()=>remote,o=>verified.push(o.key))
+    assert.deepEqual(await sync(),{uploaded:24,downloaded:24})
+    assert.deepEqual(await sync(),{uploaded:0,downloaded:0})
+    m.art=[items[0],{key:'third',sha256:'third',bytes:6,url:cdn+'/third'}]
+    assert.deepEqual(await sync(),{uploaded:6,downloaded:6})
+    remote[0].eTag='changed'
+    assert.deepEqual(await sync(),{uploaded:0,downloaded:10})
+    assert.deepEqual(uploaded,['first','second',key,'third'])
+    assert.deepEqual(verified,[...uploaded,'first'])
+    remote[0].size=0
+    await assert.rejects(sync(),/长度不符/)
+})
+
+test('shared incremental art stays protected until all owning versions retire',()=>{
+    const art={key:'wxgame/PatternSanctuary/art/'+'a'.repeat(64)+'.bin',bytes:9}
+    const remote=[{key:art.key,size:9,lastModified:old,eTag:'etag'}]
+    const owner={...retired,art:[art]}
+    const active={...owner,id:'0.1.3_005',number:'005',role:'正式'}
+    assert.equal(scan([owner,active],remote,Date.parse(old)+day*40)[0].reason,'仍有版本保护')
+    assert.equal(scan([owner],remote,Date.parse(old)+day*40)[0].reason,'可清理')
+    assert.equal(scan([] ,remote,Date.parse(old)+day*40)[0].reason,'未归档，保留')
+})

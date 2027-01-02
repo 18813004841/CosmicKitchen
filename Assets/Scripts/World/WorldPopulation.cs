@@ -123,10 +123,12 @@ namespace Sanctuary.World
                 point=point,data=unit,level=Expedition.EnemyLevel(trip.Level,levels.Next(100))
             };
             var roster=new EnemyRoster(data,trip.Level);
+            var bossRng=new System.Random(seed^0x39b71);
+            var boss=trip.IsArena?null:BossRoster.Roll(data,trip.Level,bossRng);
             if(trip.IsArena)
             {
                 roster.Imbue(trip.ArenaElement);
-                Waves=new ArenaWaves(trip,roster,rng,(point,unit,level,wave)=>
+                Waves=new ArenaWaves(trip,roster,BossRoster.Create(data,trip.ArenaElement),rng,(point,unit,level,wave)=>
                     Wake(new Resident{point=point,data=unit,level=level,wave=wave}));
                 Count=ArenaWaves.Total;
             }
@@ -134,10 +136,16 @@ namespace Sanctuary.World
             {
                 patrol=new CityPatrol(trip,seed);
                 var spawns=trip.CityField.Encounters;
+                // Pick one outdoor slot once, before streaming any residents in or out.
+                int bossSlot=-1,eligible=0;
+                if(boss!=null)
+                    for(int i=0;i<spawns.Count;i++)
+                        if(spawns[i].lotIndex<0 && bossRng.Next(++eligible)==0)bossSlot=i;
                 for(int i=0;i<spawns.Count;i++)
                 {
                     var spawn=spawns[i];
                     var resident=Create(spawn.position,roster.Roll(rng));
+                    if(i==bossSlot){resident.data=boss;resident.level=trip.Level;}
                     resident.patrol=patrol.Assign(i);
                     if(spawn.lotIndex<0)
                     {
@@ -166,7 +174,9 @@ namespace Sanctuary.World
                     foreach(var p in positions)if((p-point).sqrMagnitude<4){clear=false;break;}
                     if(!clear)continue;
                     var unit=positions.Count==0?data.Get(3001):roster.Roll(rng);
-                    Store(Create(point,unit));
+                    var resident=Create(point,unit);
+                    if(positions.Count==0 && boss!=null){resident.data=boss;resident.level=trip.Level;}
+                    Store(resident);
                     positions.Add(point);
                 }
                 Count=positions.Count;
@@ -195,7 +205,7 @@ namespace Sanctuary.World
             if(!pool.TryGetValue(resident.data.id,out var cache) || cache.Count==0)
             {
                 body=assets.Spawn(resident.data,resident.point,trip.transform,BattleAssets.CombatScale);
-                if(trip.IsArena && resident.data.kind=="Monster")
+                if(trip.IsArena && resident.data.kind=="Monster" && !BossRoster.IsBoss(resident.data))
                 {
                     var colors=new[]{0xFFF4BB,0xB445FF,0xFFCB37,0x89ED49,0x37C8FF,0xFF572D,0xD99C54};
                     var tint=new MaterialPropertyBlock();

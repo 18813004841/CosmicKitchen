@@ -78,7 +78,7 @@ namespace Sanctuary.World
                     if(!CityField.Clear(center,center+local))local=Vector3.zero;
                     while(goal.sqrMagnitude>.01f && !CityField.Clear(center,center+goal))goal*=.5f;
                 }
-                float step=hero.stun>0 || hero.root>0?0:dt*4.2f*(hero.slow>0?1-hero.slowRate:1);
+                float step=hero.stun>0 || hero.root>0?0:dt*4.2f*hero.staminaScale*(hero.slow>0?1-hero.slowRate:1);
                 var target=Vector3.MoveTowards(local,goal,step);
                 if(CityField)
                 {

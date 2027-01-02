@@ -1,7 +1,8 @@
 param(
     [string]$Editor='D:/WorkSpace/GAPEN/Tools/Tuanjie/1.11.1/Editor/Tuanjie.exe',
     [string]$Sdk=$env:PS_WX_SDK,
-    [int]$ReleasePid=0
+    [int]$ReleasePid=0,
+    [switch]$Incremental
 )
 $ErrorActionPreference='Stop'
 $src=(Resolve-Path "$PSScriptRoot/..").Path
@@ -69,7 +70,12 @@ try {
     $label="v$version (Build {0:D3})" -f $number
     Write-Host $label
     $art="$project/Assets/Art/Resources"
-    Set-Content -LiteralPath "$art/WeChatBuildLabel.txt" -Value $label -Encoding utf8NoBOM -NoNewline
+    if ($Incremental) {
+        & $python "$PSScriptRoot/cdn_art.py" $project $label
+        if ($LASTEXITCODE) { throw 'CDN art staging failed' }
+    } else {
+        Set-Content -LiteralPath "$art/WeChatBuildLabel.txt" -Value $label -Encoding utf8NoBOM -NoNewline
+    }
     Add-Content "$project/Assets/csc.rsp" "`n-define:SANCTUARY_WECHAT_SDK" -Encoding utf8NoBOM
     Copy-Item "$PSScriptRoot/WXExport.cs" "$project/Assets/Editor/"
     $pkg="$project/Packages"
@@ -104,6 +110,14 @@ try {
         throw "Export failed: $log"
     }
     & "$PSScriptRoot/PackageWeChat.ps1" -Label $label
+    if ($Incremental) {
+        Copy-Item "$project/CdnStaging/ps-art.json" "$env:PS_WX_OUTPUT/minigame/"
+        New-Item -ItemType Directory "$env:PS_WX_OUTPUT/art" | Out-Null
+        $catalog=Get-Content "$project/CdnStaging/ps-art.json" -Raw | ConvertFrom-Json
+        foreach ($entry in $catalog.files) {
+            Copy-Item "$project/CdnStaging/art/$($entry.hash).bin" "$env:PS_WX_OUTPUT/art/"
+        }
+    }
     Copy-Item "$work/$stamp-art.json" "$env:PS_WX_OUTPUT/art-report.json"
     Set-Content "$root/Builds/WeChatLatest.txt" ([IO.Path]::GetFileName($env:PS_WX_OUTPUT)) -Encoding ascii
     Set-Content -LiteralPath $counter -Value $number -Encoding ascii

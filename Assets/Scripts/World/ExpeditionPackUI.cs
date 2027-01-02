@@ -8,8 +8,8 @@ namespace Sanctuary.World
     {
         RectTransform pack,wheel,guide,tip;
         Image shade;
-        readonly Image[] sockets=new Image[Supplies.Map+1];
-        readonly Text[] quantities=new Text[Supplies.Map+1];
+        readonly Image[] sockets=new Image[Supplies.Count];
+        readonly Text[] quantities=new Text[Supplies.Count];
         static readonly int[] Timed={3,4,5,Supplies.Rage,Supplies.Cloak,Supplies.Barrier,Supplies.Magnet};
         readonly Text[] durations=new Text[Timed.Length];
         Text title,effect,instruction,paused;
@@ -57,8 +57,8 @@ namespace Sanctuary.World
                 fan.type=Image.Type.Filled;
                 fan.fillMethod=Image.FillMethod.Radial360;
                 fan.fillOrigin=(int)Image.Origin360.Top;
-                fan.fillAmount=66/360f;
-                fan.rectTransform.localRotation=Quaternion.Euler(0,0,123);
+                fan.fillAmount=90/360f;
+                fan.rectTransform.localRotation=Quaternion.Euler(0,0,129);
             }
             Sector(874,new Color(.13f,.10f,.08f,.83f));
             Sector(656,new Color(.59f,.43f,.26f,.7f));
@@ -117,15 +117,15 @@ namespace Sanctuary.World
                 if(count>0)total++;
                 quantities[i].text=count.ToString();
             }
-            // Three inner, four middle and six outer slots fit the 1080-wide safe area.
+            // Three inner, five middle and six outer slots, including one exploration tool.
             int index=0;
-            for(int i=0;i<sockets.Length;i++)
+            foreach(int i in Supplies.Equipment)
             {
                 if(!sockets[i] || !sockets[i].gameObject.activeSelf)continue;
-                int first=index<3?0:index<7?3:7;
-                int n=Mathf.Min(total-first,first==0?3:first==3?4:6);
-                float angle=(index-first-(n-1)*.5f)*(first==0?30:first==3?19:13)*Mathf.Deg2Rad;
-                if(first==7)angle+=11*Mathf.Deg2Rad;
+                int first=index<3?0:index<8?3:8;
+                int n=Mathf.Min(total-first,first==0?3:first==3?5:6);
+                float angle=(index-first-(n-1)*.5f)*(first==0?30:first==3?17:13)*Mathf.Deg2Rad;
+                if(first==8)angle+=11*Mathf.Deg2Rad;
                 sockets[i].rectTransform.anchoredPosition=new Vector2(-Mathf.Cos(angle),-Mathf.Sin(angle))*(first==0?332:first==3?555:786);
                 index++;
             }
@@ -158,7 +158,7 @@ namespace Sanctuary.World
             guide.localRotation=Quaternion.Euler(0,0,Mathf.Atan2(vector.y,vector.x)*Mathf.Rad2Deg);
             title.text=Supplies.Names[aimed];
             effect.text=Supplies.Effects[aimed];
-            instruction.text=aimed>=3?"松手使用":
+            instruction.text=!Supplies.Healing(aimed)?"松手使用":
                 trip.Combat.party.Exists(f=>f.Alive && f.hp<f.Max)?"松手使用":"生命已满";
         }
 
@@ -174,6 +174,10 @@ namespace Sanctuary.World
 
         Text itemNotice;
         float noticeEnd;
+        internal void ClearItemNotice()
+        {
+            if(itemNotice)itemNotice.transform.parent.gameObject.SetActive(false);
+        }
         internal void ItemNotice(string message)
         {
             if(!itemNotice)

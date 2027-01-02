@@ -24,8 +24,9 @@ namespace Sanctuary.World
             waveFill.anchorMin=waveFill.anchorMax=waveFill.pivot=new Vector2(0,.5f);
             SteelButton(top,"暂停",405,40,217,114,38,PauseArena);
             if(trip.Practice)Caption(top,"练习模式 · 无奖励",32,Gold,50,-76,430);
-            portalHint=Caption(top,"走进中央传送阵可返回基地",34,Cream,0,-156,640);
+            portalHint=Caption(top,"进入中央传送阵可补给或回基地",32,Cream,0,-178,690);
             portalReturn=SteelButton(safe,"传送回基地",0,0,266,100,34,trip.TakePortal);
+            BuildPortalMeals();
             exitCanvas=safe.GetComponentInParent<Canvas>();
             portalReturn.gameObject.SetActive(false);
             portalHint.gameObject.SetActive(false);
@@ -58,6 +59,7 @@ namespace Sanctuary.World
             Score(kills,alive);
             int seconds=Mathf.CeilToInt(waves.Remaining);
             portalReturn.gameObject.SetActive(trip.InPortal);
+            if(trip.InPortal)RefreshPortalMeals();
             portalHint.gameObject.SetActive(waves.PortalOpen && !trip.InPortal);
             waveFill.sizeDelta=new Vector2(344*waves.Remaining/(waves.PortalOpen?ArenaWaves.PortalSeconds:ArenaWaves.Seconds),12);
             if(seconds==previousSecond && previousWave==waves.Wave && previousPortal==waves.PortalOpen)return;

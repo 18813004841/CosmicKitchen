@@ -26,6 +26,7 @@ namespace Sanctuary.World
             if(extra>0)Changed?.Invoke(this,Change.ShieldGain,extra);
         }
         public float root,stun,slow,weaken,ward,fury,shieldTime,regen,regenTick,regenAmount;
+        public float Frozen {get;internal set;}
         public float slowRate,weakRate,armorRate,reduction,attackRate,haste;
         public float blessTime;
         public UnitData blessing;
@@ -33,7 +34,8 @@ namespace Sanctuary.World
         public bool Hero => data.kind=="Hero";
         public bool Unlocked => level>=data.unlock;
         public float Ratio => hp/Max;
-        public float Speed => (data.speed+data.speedGain*(level-1))*(slow>0?1-slowRate:1);
+        internal float staminaScale=1;
+        public float Speed => staminaScale*(data.speed+data.speedGain*(level-1))*(slow>0?1-slowRate:1);
         float Bonus => blessing?.power??0;
         public UnitData Element(string e)
         {
@@ -46,7 +48,7 @@ namespace Sanctuary.World
         // Keep armor linear: scaling it again would slow down equal-level fights.
         readonly float levelScale;
         public float Max => Mathf.Round((data.hp+(level-1)*data.hpGain)*levelScale*(1+Rate("木")+Bonus));
-        public float Attack => Mathf.Floor((data.attack+(level-1)*data.attackGain)*levelScale*
+        public float Attack => staminaScale*(BossRoster.IsBoss(data)?2:1)*Mathf.Floor((data.attack+(level-1)*data.attackGain)*levelScale*
             (1+Rate("金")+Bonus+(fury>0?attackRate:0)-(weaken>0?weakRate:0))*(swordTime>0?1.3f:1)+.5001f);
         public float Armor => Mathf.Round((data.armor+(level-1)*data.armorGain)*
             (1+Rate("土")+Bonus+(ward>0?armorRate:0))*(guardTime>0?1.3f:1));
@@ -135,6 +137,7 @@ namespace Sanctuary.World
             if(blessing!=null && (blessTime-=dt)<=0)Bless(null);
             if((shieldTime-=dt)<=0)shield=0;
             root-=dt;stun-=dt;slow-=dt;weaken-=dt;ward-=dt;fury-=dt;
+            if(Frozen>0)Frozen=Mathf.Max(0,Frozen-dt);
             if(regen>0)
             {
                 regenTick-=Mathf.Min(dt,regen);

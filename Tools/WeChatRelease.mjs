@@ -50,6 +50,23 @@ function git(...args) {
     const r=spawnSync('git',args,{cwd:project,encoding:'utf8',windowsHide:true})
     return r.status===0?r.stdout.trim():null
 }
+function catalog(game) {
+    const file=path.join(game,'ps-art.json')
+    if(!fs.existsSync(file)) return []
+    const index=json(plain(file)), names=new Set(), objects=new Map()
+    ensure(index.cdn===cdn && Array.isArray(index.files) && index.files.length,'增量清单异常')
+    for(const entry of index.files){
+        const {key,hash:hex,slot,bytes}=entry
+        ensure(typeof key==='string' && /^[\w]+(?:\/[\w]+)*$/.test(key) && !names.has(key) &&
+            slot===hash(key).slice(0,32) && /^[a-f0-9]{64}$/.test(hex) &&
+            Number.isSafeInteger(bytes) && bytes>0,'图片清单异常')
+        names.add(key)
+        const name='art/'+hex+'.bin'
+        ensure(!objects.has(name)||objects.get(name).bytes===bytes,'图片长度冲突')
+        objects.set(name,{key:prefix+'/'+name,bytes,sha256:hex,url:cdn+'/'+name})
+    }
+    return [...objects.values()]
+}
 export function inspect(dir) {
     const game=path.join(dir,'minigame')
     const config=json(path.join(game,'project.config.json'))
@@ -60,10 +77,17 @@ export function inspect(dir) {
     ensure(resourcePattern.test(key) && kit.network.dataFileCDN.replace(/\/$/,'')===cdn && !data.subPrefix && !data.loadFromSubpackage,'云端资源地址错误')
     ensure(/^[a-f0-9]{16,32}$/.test(code) && fs.existsSync(path.join(game,'wasmcode',code+'.wasm.br')) && fs.existsSync(path.join(game,'game.js')),'缺少小游戏代码')
     ensure(!kit.network.preload?.preloadList?.length,'意外的预下载清单')
-    ensure(JSON.stringify(files(path.join(dir,'wxgame')))===JSON.stringify(['PatternSanctuary/'+path.basename(key)]),'归档含有额外文件')
+    const art=catalog(game)
+    const expected=[key,...art.map(x=>x.key)].map(k=>k.slice('wxgame/'.length)).sort()
+    ensure(JSON.stringify(files(path.join(dir,'wxgame')).sort())===JSON.stringify(expected),'归档含有额外文件')
+    for(const a of art){
+        const f=plain(path.join(dir,a.key))
+        ensure(fs.statSync(f).size===a.bytes && sha(f)===a.sha256,'增量图片校验失败 '+a.key)
+    }
     const file=plain(path.join(dir,key)), size=fs.statSync(file).size
     ensure(size>0 && size===Number(data.isCompressed?data.optFileSize:data.fileSize),'资源长度不一致')
-    return {key,bytes:size,sha256:sha(file),url:cdn+'/'+path.basename(key),...digest(game)}
+    const extra=art.length?{art,artBytes:art.reduce((s,a)=>s+a.bytes,0)}:{}
+    return {key,bytes:size,sha256:sha(file),url:cdn+'/'+path.basename(key),...extra,...digest(game)}
 }
 export function archive(base,source,note,role='测试',revision=null) {
     const label=text(path.join(source,'version.txt'))
@@ -82,6 +106,14 @@ export function archive(base,source,note,role='测试',revision=null) {
     fs.cpSync(src,path.join(temp,'minigame'),{recursive:true,filter:f=>!['project.private.config.json','.plugincache','.git','node_modules'].includes(path.basename(f))})
     fs.mkdirSync(path.join(temp,prefix),{recursive:true})
     fs.copyFileSync(path.join(source,'webgl',name),path.join(temp,prefix,name))
+    const objects=catalog(src)
+    ensure(objects.length || !fs.existsSync(path.join(source,'art')),'缺少增量图片清单')
+    if(objects.length){
+        ensure(json(path.join(src,'ps-art.json')).label===label,'增量清单版本不一致')
+        const art=plain(path.join(source,'art'))
+        fs.mkdirSync(path.join(temp,prefix,'art'))
+        for(const a of objects) fs.copyFileSync(plain(path.join(art,path.basename(a.key))),path.join(temp,a.key))
+    }
     const art = path.join(source,'art-report.json')
     if (fs.existsSync(art)) fs.copyFileSync(art,path.join(temp,'art-report.json'))
     const m={id,app,envId,version,number,label,note,role,revision,created:now(),updated:now(),status:'已归档',events:[],...inspect(temp)}
@@ -103,28 +135,32 @@ function history() {
 }
 function check(m) {
     const actual=inspect(path.join(home,m.id))
+    ensure(JSON.stringify(m.art)===JSON.stringify(actual.art),'增量归档清单不一致')
     for(const k of Object.keys(actual))
         ensure(JSON.stringify(m[k])===JSON.stringify(actual[k]),'归档校验失败 '+m.id+' '+k)
 }
-function record(m,status) {
+function record(m,status,keepRetirementDate=false) {
+    const time=now()
     m.status=status
-    m.updated=now()
-    m.events.push({time:m.updated,status,role:m.role})
+    if(!keepRetirementDate) m.updated=time
+    m.events.push({time,status,role:m.role})
     save(path.join(home,m.id,'manifest.json'),m)
     console.log(m.id+' '+status)
 }
+const artPattern=/^wxgame\/PatternSanctuary\/art\/[a-f0-9]{64}\.bin$/
+function resource(m,key) { return m.key===key ? m : m.art?.find(item=>item.key===key) }
 export function scan(all,remote,time=Date.now()) {
     const keep=all.filter(m=>m.stable || ['体验','正式'].includes(m.role))
         .sort((a,b)=>Number(b.number)-Number(a.number)).filter(m=>m.role==='退役').slice(0,2)
-    return remote.filter(r=>resourcePattern.test(r.key)).map(r=>{
-        const refs=all.filter(m=>m.key===r.key)
+    return remote.filter(r=>resourcePattern.test(r.key)||artPattern.test(r.key)).map(r=>{
+        const refs=all.filter(m=>resource(m,r.key))
         let reason='未归档，保留'
         if(refs.length){
             const days=refs.some(m=>m.production)?30:7
             const dates=[r.lastModified,...refs.map(m=>m.updated)].map(s=>Date.parse(s))
             reason=refs.some(m=>m.role!=='退役')?'仍有版本保护':
                 refs.some(m=>keep.includes(m))?'保留最近两个稳定备份':
-                refs.some(m=>m.bytes!==Number(r.size))?'大小不符，保留':
+                refs.some(m=>resource(m,r.key).bytes!==Number(r.size))?'大小不符，保留':
                 !(time-Math.max(...dates)>=days*86400000)?'退役保护期 '+days+' 天':'可清理'
         }
         return {key:r.key,size:Number(r.size),etag:r.eTag||'',modified:r.lastModified,ids:refs.map(m=>m.id).join(', '),reason}
@@ -182,9 +218,56 @@ async function verify(m) {
 export async function deploy(m,rows,upload,verifyRemote,sleep=wait) {
     if(!rows.some(r=>r.key===m.key)) upload()
     else console.log('已存在同名资源，不覆盖，核对内容')
+    return verifyWithRetry(m,verifyRemote,sleep)
+}
+async function verifyWithRetry(m,verifyRemote,sleep){
     for(let n=0;;n++){
         try { await verifyRemote(m); return }
         catch(error){if(n===3) throw error; await sleep(2000*(n+1))}
+    }
+}
+// Only reuse a completed public verification if the remote object identity still matches.
+function identity(file,row) {
+    if(!row || Number(row.size)!==file.bytes || !row.eTag || !row.lastModified) return null
+    return hash(JSON.stringify([envId,file.url,file.sha256,file.bytes,row.eTag,row.lastModified]))
+}
+export async function syncObjects(m,rows,receipts,upload,refresh,verifyRemote=verify) {
+    const objects=[...(m.art||[]),m], known=new Map(rows.map(r=>[r.key,r]))
+    const missing=objects.filter(o=>!known.has(o.key))
+    for(const item of objects){
+        const remote=known.get(item.key)
+        if(remote) ensure(Number(remote.size)===item.bytes,'远端同名文件长度不符，停止发布 '+item.key)
+    }
+    if(missing.length){
+        await upload(missing)
+        rows=await refresh()
+    }
+    const current=new Map(rows.map(r=>[r.key,r]))
+    let downloaded=0,uploaded=0
+    for(const item of objects){
+        const stamp=identity(item,current.get(item.key))
+        if(!known.has(item.key)) uploaded+=item.bytes
+        else if(stamp && stamp===receipts[item.key]) continue
+        await verifyWithRetry(item,verifyRemote,wait)
+        downloaded+=item.bytes
+        if(stamp) receipts[item.key]=stamp
+    }
+    return {uploaded,downloaded}
+}
+function uploadObjects(m,objects) {
+    for(const parent of new Set(objects.map(o=>path.posix.dirname(o.key)))){
+        const dir=fs.mkdtempSync(path.join(home,'.deploy-'))
+        try {
+            for(const o of objects.filter(o=>path.posix.dirname(o.key)===parent)){
+                const file=path.join(dir,path.basename(o.key))
+                fs.copyFileSync(path.join(home,m.id,o.key),file)
+                ensure(sha(file)===o.sha256,'上传副本校验失败')
+            }
+            cloud('deploy',dir,parent,'--retry-count','3')
+        } finally {
+            for(const file of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir,file))
+            fs.rmdirSync(dir)
+        }
     }
 }
 export function savePreview(qr,dir) {
@@ -240,9 +323,11 @@ function build(q) {
     const rev={commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--','.')!==''}
     const bundled=path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe')
     const shell=process.env.PS_WX_PWSH||(fs.existsSync(bundled)?bundled:'pwsh.exe')
-    run(shell,['-NoProfile','-File',path.join(tools,'BuildWeChat.ps1'),'-Editor',q.editor,'-ReleasePid',String(process.pid)],
+    run(shell,['-NoProfile','-File',path.join(tools,'BuildWeChat.ps1'),'-Editor',q.editor,'-ReleasePid',String(process.pid),...(q.incremental===true?['-Incremental']:[])],
         {cwd:project,timeout:0,stdio:['ignore','inherit','inherit']})
-    return archive(home,latestExport(),q.note,'测试',rev)
+    const source=latestExport()
+    ensure((q.incremental===true)===fs.existsSync(path.join(source,'minigame/ps-art.json')),'构建与增量选项不一致')
+    return archive(home,source,q.note,'测试',rev)
 }
 async function execute(q) {
     const {action,id,mode}=q
@@ -286,11 +371,14 @@ async function execute(q) {
             const row=rows.find(r=>r.key===q.key)
             ensure(row && row.reason==='可清理' && row.etag && Date.now()-Date.parse(previous.time)<600000 &&
                 previous.rows.some(r=>JSON.stringify(r)===JSON.stringify(row)),'清理条件已变化，请重新扫描')
-            const refs=history().filter(m=>m.key===row.key)
-            for(const m of refs){check(m); await verify(m)}
+            const refs=history().filter(m=>resource(m,row.key))
+            ensure(refs.length,'缺少资源归档')
+            for(const m of refs) check(m)
+            await verify(resource(refs[0],row.key))
             cloud('delete',row.key,'--yes')
             ensure(!list().some(r=>r.key===row.key),'删除未确认，请重新扫描')
-            for(const m of refs)record(m,'云端已清理，本地归档保留')
+            // Removing one file must not restart the retirement period for its siblings.
+            for(const m of refs) record(m,'已清理 '+row.key+'，本地归档保留',true)
             rows.splice(rows.indexOf(row),1)
         }
         save(report,{time:now(),rows})
@@ -309,20 +397,11 @@ async function execute(q) {
         if(m.role==='退役' && mode!=='cloud') m.role='测试'
         record(m,'正在核对腾讯云')
         const rows=list()
-        await deploy(m,rows,()=>{
-            // Upload only the missing file, never a sibling that already exists remotely.
-            const dir=fs.mkdtempSync(path.join(home,'.deploy-'))
-            const file=path.join(dir,path.basename(m.key))
-            try {
-                fs.copyFileSync(path.join(home,m.id,m.key),file)
-                ensure(sha(file)===m.sha256,'上传副本校验失败')
-                cloud('deploy',dir,path.posix.dirname(m.key),'--retry-count','3')
-            } finally {
-                if(fs.existsSync(file))fs.unlinkSync(file)
-                fs.rmdirSync(dir)
-            }
-        },verify)
-        record(m,'公网 SHA256 校验通过')
+        const receiptFile=path.join(home,'verified-'+hash(envId+cdn)+'.json')
+        const receipts=fs.existsSync(receiptFile)?json(plain(receiptFile)):{}
+        const stats=await syncObjects(m,rows,receipts,items=>uploadObjects(m,items),list)
+        save(receiptFile,receipts)
+        record(m,'云资源校验通过，上传 '+stats.uploaded+' 字节，公网校验下载 '+stats.downloaded+' 字节')
         if(mode==='cloud'){
             console.log(m.url)
             return

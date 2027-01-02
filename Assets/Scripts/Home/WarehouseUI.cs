@@ -148,6 +148,7 @@ namespace Sanctuary.Home
             edge.pivot=new Vector2(.5f,0);
             upperWindow.texture=room.texture;
             home.WindowRain.SetTexture("_Lintel",Resources.Load<Texture2D>("Home/WorkshopLintel"));
+            home.WindowRain.SetTexture("_Sky",Resources.Load<Texture2D>("Home/WorkshopSky"));
             upperWindow.material=home.WindowRain;
             upperWindow.raycastTarget=false;
             Click(ResourcesBar.Avatar,Open);
@@ -158,28 +159,11 @@ namespace Sanctuary.Home
             Pending("任务",20,332,112,100);
             Pending("邮件",817,121,112,103);
             Pending("排行",817,228,112,99);
-            Click(Slice("商店",0,1490,200,182),OpenShop);
-            BindTownTab(Slice("家园",200,1490,178,182));
-            Click(Slice("Shelter",378,1490,184,182),()=>home.Tap(-1));
+            BuildNavigation(hud);
             var book=Slice("Heroes",562,1490,183,182);
             book.rectTransform.anchoredPosition=new Vector2(402.5f,454)*WorkbenchFrame.Scale;
             book.rectTransform.sizeDelta=new Vector2(112,101)*WorkbenchFrame.Scale;
             heroes=Click(book,Open);
-            var pack=Slice("Backpack",200,1490,178,182);
-            pack.rectTransform.anchoredPosition=new Vector2(183,-745)*WorkbenchFrame.Scale;
-            pack.rectTransform.sizeDelta=new Vector2(183,182)*WorkbenchFrame.Scale;
-            Click(pack,()=>OpenBag(0));
-            // Tuck two cards into the pack.
-            for(int i=0;i<2;i++)
-            {
-                var mini=Node(pack.transform,"Card",34+i*28,15,44,64).gameObject.AddComponent<RawImage>();
-                BindHero(mini,1001+i);
-                mini.rectTransform.localRotation=Quaternion.Euler(0,0,8-22*i);
-                mini.raycastTarget=false;
-            }
-            var caption=Box(pack.transform,"Caption",0x17191D,0,-45,112,47);
-            WorkbenchArt.Engrave(Label(caption.transform,"背包",0,1,34,White));
-            Pending("营地",745,1490,196,182);
 
             var grid = home.slots[0].transform.parent;
             grid.localPosition=Vector3.zero;
@@ -291,25 +275,29 @@ namespace Sanctuary.Home
             string color=owned>=next?"#89F4BD":"#FF927A";
             string costs=$"<color={color}>{Supplies.Names[core]} {owned}/{next}</color>\n";
             bool enough=owned>=next;
+            var required=new (int item,int quantity)[1+Supplies.Wild-Supplies.Blueprint];
+            required[0]=(core,next);
             for(int i=Supplies.Blueprint;i<Supplies.Wild;i++)
             {
+                required[1+i-Supplies.Blueprint]=(i,next);
                 int have=Inventory.supplies[i];
                 enough&=have>=next;
                 costs+=Supplies.Names[i]+" "+have+"/"+next+(i==Supplies.Blueprint+1?"\n":"  ");
             }
             string action=rank==0?"解锁":"升级";
-            string hint=owned<next?"击败"+Elements[index]+"属性怪物可获得"+Supplies.Names[core]:
-                enough?"确认消耗以上材料？":"材料不足，前往 4 级及以上战场收集";
-            home.Confirmation.Show(name+"  Lv."+next,costs+"\n"+hint,()=>{
-                if(!enough || Inventory.shelterRanks[index]!=rank || Inventory.supplies[core]<next)return;
-                for(int i=Supplies.Blueprint;i<Supplies.Wild;i++)if(Inventory.supplies[i]<next)return;
-                for(int i=Supplies.Blueprint;i<Supplies.Wild;i++)Inventory.supplies[i]-=next;
-                Inventory.supplies[core]-=next;
+            string hint=enough?"确认消耗以上材料？":"材料不足，可用能量补齐";
+            bool Upgrade()
+            {
+                if(Inventory.shelterRanks[index]!=rank)return false;
+                foreach(var c in required)if(Inventory.supplies[c.item]<c.quantity)return false;
+                foreach(var c in required)Inventory.supplies[c.item]-=c.quantity;
                 Inventory.shelterRanks[index]=next;
+                return true;
+            }
+            home.Confirmation.Show(name+"  Lv."+next,costs+"\n"+hint,()=>WithMaterials(required,action,Upgrade,()=>{
                 if(rank==0)home.UnlockShelter(Elements[index].ToString());
                 else rankLabels[index].text=Elements[index]+" Lv."+next;
-                home.Save();
-            },confirmText:enough?action:"知道了",typeface:Supplies.Font,
+            },()=>BuildSpecial(index)),confirmText:"立即"+action,typeface:Supplies.Font,
                 materialIndex:core,challengeAction:fight,challengeLabel:challenge);
         }
 
@@ -330,7 +318,12 @@ namespace Sanctuary.Home
 
         public void Tick()
         {
-            refreshTradeDay?.Invoke();
+            refreshService?.Invoke();
+            if(town && town.gameObject.activeInHierarchy && Time.unscaledTime>=nextYieldCheck)
+            {
+                nextYieldCheck=Time.unscaledTime+1;
+                refreshYields?.Invoke(TownSite.UtcNow);
+            }
             if(notice.gameObject.activeSelf && Time.unscaledTime>=until)notice.gameObject.SetActive(false);
         }
 

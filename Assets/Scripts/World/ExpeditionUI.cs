@@ -143,6 +143,7 @@ namespace Sanctuary.World
             var top=Node(safe,"Status",0,-141,1080,260);
             top.anchorMin=top.anchorMax=new Vector2(.5f,1);
             BuildStatus(top);
+            BuildStamina(top);
             if(trip.IsArena)BuildWaves(top);
             else if(trip.CityField)
             {

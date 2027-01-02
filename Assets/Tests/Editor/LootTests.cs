@@ -94,6 +94,7 @@ namespace Sanctuary.Home.Editor
                 atlas.Find("Survey/关闭").GetComponent<Button>().onClick.Invoke();
                 Check(bag.activeSelf && frame.rectTransform.sizeDelta==small && frame.transform.parent==status &&
                     Time.timeScale==mapScale,"Restore minimap and field pack");
+                CheckFullWheel(home,trip);
                 Use(trip,Supplies.Key);
                 Check(home.Loot.supplies[Supplies.Key]==2,"Cannot use an unequipped tool");
                 Use(trip,Supplies.Map);
@@ -128,15 +129,19 @@ namespace Sanctuary.Home.Editor
                 enemy.data.element="火";
                 enemy.body.position=squad.position;
                 enemy.hp=0;
+                float oldRations=rules.rationChance;
+                rules.rationChance=1;
                 trip.Combat.Step(0);
+                rules.rationChance=oldRations;
+                Check(trip.transform.Find("粮食") || trip.transform.Find("净化水"),"Extra ration alongside normal drops");
                 enemy.data.element=original;
                 Check(trip.transform.Find("火核心").GetComponent<SpriteRenderer>().sprite,"Matching elemental core on ground");
                 Check(trip.transform.Find("火核心/Facet glint") && !trip.transform.Find("MonsterCore/Facet glint"),
                     "Only elemental loot receives facet highlights");
                 var pile=trip.GetComponentsInChildren<SpriteRenderer>().Where(x=>x.name=="MonsterCore").ToArray();
                 Check(pile.Length==enemy.level &&
-                    pile.All(x=>Mathf.Approximately(x.sprite.bounds.size.y*x.transform.localScale.y,.185f)),
-                    "One quarter-size core per enemy level");
+                    pile.All(x=>Mathf.Approximately(x.sprite.bounds.size.y*x.transform.localScale.y,.37f)),
+                    "One field core per enemy level at the expected size");
                 var launch=pile[0].transform.position;
                 trip.Step(Vector2.zero,.15f);
                 Check(pile.All(x=>x.transform.position.y>launch.y) &&
@@ -264,7 +269,15 @@ namespace Sanctuary.Home.Editor
                 }
                 home.Loot.supplies[Supplies.Scanner]=1;
                 trip.SelectTool(Supplies.Scanner);
-                trip.Deploy();
+                home.Loot.supplies[Supplies.Food]=6;
+                home.Loot.supplies[Supplies.Water]=5;
+                var deployment=trip.transform.Find("HUD/Safe/Deployment");
+                deployment.Find("进入外界").GetComponent<Button>().onClick.Invoke();
+                var rationPanel=deployment.Find("Rations/Frame/Panel");
+                Check(!trip.Exploring && home.Loot.supplies[Supplies.Water]==5,"Preview does not spend rations");
+                rationPanel.Find("补给出战").GetComponent<Button>().onClick.Invoke();
+                Check(trip.Stamina==180 && home.Loot.supplies[Supplies.Food]==1 &&
+                    home.Loot.supplies[Supplies.Water]==0,"Five heroes consume five paired meals");
                 CheckFocus(trip);
                 var firstChest=trip.transform.Find("EmberChestClosed");
                 Check(firstChest && trip.CityField.Free(firstChest.position),"Level 1 chest guarantee");
@@ -316,14 +329,19 @@ namespace Sanctuary.Home.Editor
                 enemy=trip.Combat.enemies.First();
                 enemy.body.position=squad.position+Vector3.right*2;
                 for(int i=Supplies.Frost;i<=Supplies.Pulse;i++)home.Loot.supplies[i]=1;
+                float beforePulse=enemy.hp;
                 Use(trip,Supplies.Pulse);
-                Check(enemy.stun==2,"EMP stun");
-                Use(trip,Supplies.Frost);
-                Check(enemy.stun==3,"Frost control");
+                Check(enemy.stun==2 && enemy.hp<beforePulse,"EMP stun and damage");
+                // Keep the impact test independent of denser groups on random maps.
+                foreach(var other in trip.Combat.enemies)
+                    if(other!=enemy)other.body.position=squad.position+Vector3.forward*20;
                 float hp=enemy.hp;
+                trip.Combat.party.Single().cooldown=2;
                 Use(trip,Supplies.Fire);
-                trip.Step(Vector2.zero,0);
-                Check(enemy.hp<hp,"Fire burns in range");
+                trip.Step(Vector2.zero,.1f);
+                Check(enemy.hp==hp && home.Loot.supplies[Supplies.Fire]==0,"Bottle consumed before impact");
+                trip.Step(Vector2.zero,.45f);
+                Check(enemy.hp<hp,"Fire burns on impact");
                 enemy.body.position=squad.position+Vector3.right*4;
                 enemy.hp=0;
                 trip.Step(Vector2.zero,0);
@@ -407,19 +425,36 @@ namespace Sanctuary.Home.Editor
                 Check(trip && trip.ArenaElement==i && trip.Level==1+i && bag.arenaEntries==Math.Min(i,3),"Arena entry");
                 foreach(int index in trip.Selection.ToArray())trip.Toggle(index);
                 trip.Toggle(trip.roster.FindIndex(u=>u.id==1001));
+                if(i==2)
+                    for(int id=1102;id<=1103;id++)trip.Toggle(trip.roster.FindIndex(u=>u.id==id));
                 if(i==3)
                     for(int id=1102;id<=1105;id++)trip.Toggle(trip.roster.FindIndex(u=>u.id==id));
                 int cards=bag.cards.Count,cores=bag.supplies[Supplies.CoreStart+i];
-                trip.Deploy();
+                bag.supplies[Supplies.Food]=bag.supplies[Supplies.Water]=5;
+                if(i==0)trip.Deploy(false);
+                else if(i==1)
+                {
+                    bag.supplies[Supplies.Water]=0;
+                    trip.Deploy(true);
+                    Check(!trip.Exploring && bag.supplies[Supplies.Food]==5,"Missing water never spends food");
+                    trip.Deploy();
+                }
+                else trip.Deploy();
+                float initialTime=i<2?60:180;
+                Check(trip.Stamina==initialTime && bag.supplies[Supplies.Food]==(i==2?2:5) &&
+                    bag.supplies[Supplies.Water]==(i==1?0:i==2?2:5),"Initial stamina and practice inventory");
                 var waves=trip.Waves;
                 var battle=trip.Combat;
                 Check(trip.Practice==(i>=3) && battle.enemies.Single().data.element==trip.ElementName,"Element and daily limit");
                 float scale=Time.timeScale;
                 trip.ReturnHome();
                 trip.Step(Vector2.zero,4);
-                Check(waves.Remaining==30,"Pause stops wave timer");
+                Check(waves.Remaining==30 && trip.Stamina==initialTime,"Pause stops wave and stamina timers");
                 if(i==2)
                 {
+                    trip.ReturnHome();
+                    CheckPortalCost(trip,home);
+                    trip.ReturnHome();
                     trip.transform.Find("HUD/Safe/Confirmation/Rim/Dialog/Confirm").GetComponent<Button>().onClick.Invoke();
                     Check(home.gameObject.activeSelf && !trip,"Abandon returns to home");
                     Check(!home.hud.transform.Find("Harvest"),"No settlement on abandon");
@@ -432,6 +467,8 @@ namespace Sanctuary.Home.Editor
                 if(i==0 || i==6)
                 {
                     battle.party.Single().cloakTime=1000;
+                    var runner=battle.party.Single();
+                    float baseAttack=runner.Attack,baseSpeed=runner.Speed;
                     for(int step=0;step<30;step++)
                     {
                         if(step%3==0)
@@ -440,7 +477,8 @@ namespace Sanctuary.Home.Editor
                             first.body.position=Vector3.zero;
                             first.hp=0;
                             trip.Step(Vector2.zero,0);
-                            Check(trip.GetComponentsInChildren<SpriteRenderer>().Count(r=>r.name=="MonsterCore")>=first.level,
+                            Check(trip.GetComponentsInChildren<SpriteRenderer>().Count(r=>r.name=="MonsterCore" &&
+                                Mathf.Approximately(r.sprite.bounds.size.y*r.transform.localScale.y,1.16f))>=first.level,
                                 "First kill scatters arena crystals");
                         }
                         trip.Step(Vector2.zero,10);
@@ -455,7 +493,23 @@ namespace Sanctuary.Home.Editor
                         {
                             int wave=waves.Wave;
                             Check(waves.PortalOpen && waves.PortalTime==5 && battle.enemies.Count==0,"Wave cleared");
+                            if(wave==2)
+                            {
+                                if(i==0)Check(trip.Stamina==0 && Mathf.Approximately(runner.Attack,baseAttack*.3f)
+                                    && Mathf.Approximately(runner.Speed,baseSpeed*.3f),"Exhaustion weakens without ending combat");
+                                var portal=trip.transform.Find("HUD/Safe/传送回基地");
+                                var meal=portal.Find("补给").GetComponent<Button>();
+                                float left=trip.Stamina;
+                                meal.onClick.Invoke();
+                                meal.onClick.Invoke();
+                                Check(!meal.interactable && trip.Stamina==left+120 &&
+                                    runner.Attack==baseAttack && runner.Speed==baseSpeed,"One paired meal per wave");
+                                if(trip.Practice)Check(bag.supplies[Supplies.Food]==5 && bag.supplies[Supplies.Water]==5,
+                                    "Practice meals do not spend warehouse inventory");
+                            }
+                            float remainingStamina=trip.Stamina;
                             trip.Step(Vector2.zero,4.75f);
+                            Check(trip.Stamina==remainingStamina,"Intermission pauses stamina");
                             Check(waves.Wave==wave && waves.PortalOpen && battle.enemies.Count==0,"Portal holds spawns");
                             trip.Step(Vector2.zero,.25f);
                             Check(waves.Wave==wave+1 && !waves.PortalOpen && battle.enemies.Count==1,"Portal timeout");
@@ -486,6 +540,7 @@ namespace Sanctuary.Home.Editor
                 }
                 else
                 {
+                    if(i==4)CheckFieldWeapons(trip,home);
                     if(i==3)
                     {
                         Check(battle.party.Count==5,"Five fighters for combat formation");
@@ -508,6 +563,101 @@ namespace Sanctuary.Home.Editor
                 result.Find("Done").GetComponent<Button>().onClick.Invoke();
             }
             Debug.Log("Arena checks passed, mean items "+drops/1000f);
+        }
+
+        static void CheckPortalCost(Expedition trip,HomeScene home)
+        {
+            var battle=trip.Combat;
+            foreach(var member in battle.party)member.cloakTime=100;
+            battle.party[2].hp=0;
+            trip.Step(Vector2.zero,30);
+            float chance=home.lootRules.rationChance;
+            try
+            {
+                // Exactly one carried ration is available when two survivors reach the gate.
+                home.lootRules.rationChance=1;
+                var nearby=battle.enemies[0];
+                nearby.body.position=Vector3.zero;
+                nearby.hp=0;
+                trip.Step(Vector2.zero,0);
+                home.lootRules.rationChance=0;
+                foreach(var enemy in battle.enemies)enemy.hp=0;
+                trip.Step(Vector2.zero,0);
+                var portal=trip.transform.Find("HUD/Safe/传送回基地");
+                Check(portal.gameObject.activeSelf && battle.party.Count==2,"Two survivors at portal");
+                var stock=home.Loot.supplies;
+                var meal=portal.Find("补给").GetComponent<Button>();
+                stock[Supplies.Food]=0;
+                meal.onClick.Invoke();
+                Check(stock[Supplies.Water]==2 && trip.Stamina==150,"Missing food never spends water");
+                stock[Supplies.Food]=2;
+                meal.onClick.Invoke();
+                Check(stock[Supplies.Food]+stock[Supplies.Water]==1 && trip.Stamina==270,
+                    "Pay four portions with one pickup and three stored portions");
+            }
+            finally{home.lootRules.rationChance=chance;}
+        }
+
+        static void CheckFieldWeapons(Expedition trip,HomeScene home)
+        {
+            var battle=trip.Combat;
+            var hero=battle.party.Single();
+            hero.cloakTime=100;
+            var stock=home.Loot.supplies;
+            stock[Supplies.Fire]=stock[Supplies.Frost]=stock[Supplies.Pulse]=1;
+            Use(trip,Supplies.Fire);
+            Check(!trip.transform.Find("燃烧瓶"),"No target preserves bottle");
+            Use(trip,Supplies.Frost);
+            Use(trip,Supplies.Pulse);
+            trip.Step(Vector2.zero,10);
+            var crew=battle.enemies;
+            Check(crew.Count==4,"Four enemies for targeting");
+            Vector3 origin=trip.transform.Find("Squad").position;
+            crew[0].body.position=origin-Vector3.forward*5;
+            for(int j=1;j<=3;j++)
+                crew[j].body.position=origin+Vector3.forward*8+Vector3.right*((j-2)*3.5f);
+            var before=crew.Select(f=>f.hp).ToArray();
+            battle.ClearPath=(a,b)=>false;
+            Use(trip,Supplies.Fire);
+            Check(!trip.transform.Find("燃烧瓶"),"Wall blocks bottle");
+            Use(trip,Supplies.Frost);
+            Use(trip,Supplies.Pulse);
+            Check(!trip.transform.Find("冰冻手雷") && crew[0].hp==before[0],"Walls block both items");
+            battle.ClearPath=null;
+            Use(trip,Supplies.Pulse);
+            Check(crew[0].hp<before[0] && crew[0].stun==2 && crew.Skip(1).All(f=>f.stun<=0),
+                "Pulse centered on formation includes five metre edge only");
+            Use(trip,Supplies.Frost);
+            trip.Step(Vector2.zero,.2f);
+            var grenade=trip.transform.Find("冰冻手雷");
+            Check(grenade && grenade.position.y>1 && crew[2].hp==before[2],"Arcing grenade before impact");
+            trip.Step(Vector2.zero,.25f);
+            Check(!grenade.gameObject.activeSelf && crew[0].Frozen==0,"Grenade ignores isolated enemy");
+            for(int j=1;j<=3;j++)
+                Check(crew[j].Frozen>2.9f && crew[j].stun>2.9f && crew[j].hp<before[j],"Freeze and hurt dense cluster");
+            trip.Step(Vector2.zero,3.1f);
+            Check(crew.All(f=>f.Frozen==0 && f.stun<=0),"Freeze expires");
+            before=crew.Select(f=>f.hp).ToArray();
+            Use(trip,Supplies.Fire);
+            trip.Step(Vector2.zero,.2f);
+            var bottle=trip.transform.Find("燃烧瓶");
+            Check(bottle && bottle.position.y>1 && bottle.position.z>origin.z && crew[2].hp==before[2],
+                "Bottle arcs toward densest group before igniting");
+            trip.Step(Vector2.zero,.25f);
+            Check(!bottle.gameObject.activeSelf && crew[0].hp==before[0] && crew[1].hp<before[1] &&
+                crew[2].hp<before[2] && crew[3].hp<before[3],"Fire lands on the cluster, not the squad");
+            float tick=before[2]-crew[2].hp;
+            float left=crew[3].hp;
+            crew[3].body.position=origin;
+            crew[0].body.position=origin+Vector3.forward*8;
+            trip.Step(Vector2.down,.5f);
+            Check(crew[0].hp<before[0] && crew[3].hp==left,"Enemies may enter or leave a stationary fire");
+            trip.Step(Vector2.zero,4.45f);
+            Check(Mathf.Abs(before[2]-crew[2].hp-10*tick)<.05f,"Five seconds produce ten half-strength ticks");
+            float after=crew[2].hp;
+            trip.Step(Vector2.zero,.6f);
+            Check(crew[2].hp==after,"Fire expires");
+            stock[Supplies.Fire]=stock[Supplies.Frost]=stock[Supplies.Pulse]=0;
         }
 
         static void CheckRescue(HomeScene home,bool loseEscort=false,bool loseParty=false)
@@ -599,6 +749,28 @@ namespace Sanctuary.Home.Editor
             home.hud.transform.Find("Harvest").GetComponent<HarvestView>().Advance(10);
         }
 
+        static void CheckFullWheel(HomeScene home,Expedition trip)
+        {
+            int[] stock=home.Loot.supplies;
+            var prior=(int[])stock.Clone();
+            var pack=trip.transform.Find("HUD/Safe/Field pack").GetComponent<WorldPack>();
+            var touch=new PointerEventData(EventSystem.current){position=pack.transform.position};
+            try
+            {
+                foreach(int index in Supplies.Equipment)stock[index]=1;
+                pack.OnPointerDown(touch);
+                var slots=pack.transform.Find("Wheel").GetComponentsInChildren<Image>()
+                    .Where(icon=>icon.name.StartsWith("Item ")).Select(icon=>icon.rectTransform.anchoredPosition).ToArray();
+                Check(slots.Length==14 && slots.All(p=>slots.Count(q=>Vector2.Distance(p,q)<152)==1),
+                    "Full wheel fits all combat supplies and one selected tool");
+            }
+            finally
+            {
+                pack.OnPointerUp(touch);
+                Array.Copy(prior,stock,stock.Length);
+            }
+        }
+
         static void CheckPack(HomeScene home,Expedition trip,Transform squad)
         {
             var inventory=home.Loot.supplies;
@@ -615,6 +787,18 @@ namespace Sanctuary.Home.Editor
                 trip.Step(Vector2.right,1);
                 Check(wheel.gameObject.activeSelf && Time.timeScale==0 && squad.position==point &&
                     wheel.Find("Item 5") && !wheel.Find("Item 6"),"Pause and exclude materials");
+                var kit=wheel.Find("Item "+Supplies.Medkit);
+                Check(kit.gameObject.activeSelf && kit.Find("医疗箱").GetComponent<RawImage>().texture,
+                    "Medkit on full wheel");
+                e.position=kit.position;
+                pack.OnPointerUp(e);
+                Check(inventory[Supplies.Medkit]==1,"Preserve kit at full health");
+                hero.hp=hero.Max*.4f;
+                pack.OnPointerDown(e);
+                e.position=kit.position;
+                pack.OnPointerUp(e);
+                Check(inventory[Supplies.Medkit]==0 && Mathf.Approximately(hero.Ratio,.7f),"Use one kit");
+                pack.OnPointerDown(e);
                 e.position=wheel.Find("Item 0").position;
                 pack.OnDrag(e);
                 e.position=pack.transform.position;
@@ -630,7 +814,7 @@ namespace Sanctuary.Home.Editor
                 pack.OnPointerDown(e);
                 e.position=wheel.Find("Item 2").position;
                 pack.OnPointerUp(e);
-                Check(inventory[2]==0 && Mathf.Approximately(hero.Ratio,.8f),"Consume one large potion");
+                Check(inventory[2]==0 && hero.hp==hero.Max,"Large potion caps at full health");
                 hero.guardTime=0;
                 hero.hp=hero.Max;
             }
@@ -662,6 +846,12 @@ namespace Sanctuary.Home.Editor
                 bag.supplies[Supplies.CoreStart]=rank-1;
                 Click("Special shelters/光");
                 Click("Confirmation/Rim/Dialog/Confirm");
+                Check(home.Confirmation.IsOpen && !home.hud.transform.Find("Shop") &&
+                    home.hud.transform.Find("Confirmation/Rim/Dialog/Message").GetComponent<Text>().text.Contains("500 能量"),
+                    "Quote one missing core");
+                home.Confirmation.Cancel();
+                Check(home.Confirmation.IsOpen,"Restore shelter after cancelling");
+                home.Confirmation.Cancel();
                 Check(bag.shelterRanks[0]==rank-1 && bag.supplies.Skip(Supplies.Blueprint).Take(5).All(q=>q==rank)
                     && bag.supplies[Supplies.CoreStart]==rank-1,"Reject insufficient matching cores without spending materials");
                 bag.supplies[Supplies.CoreStart]=rank;
@@ -687,10 +877,11 @@ namespace Sanctuary.Home.Editor
             legacy.Prepare(data,new int[0]);
             Check(legacy.supplies[8]==9 && legacy.supplies.Skip(9).All(n=>n==0),"Preserve old item IDs");
             var wildTarget=legacy.cards.First();
-            legacy.supplies[Supplies.Wild]=10;
+            legacy.supplies[Supplies.Wild]=4;
             var none=new System.Collections.Generic.HashSet<HeroCard>();
-            Check(!legacy.Upgrade(wildTarget,none,9) && legacy.Upgrade(wildTarget,none,10) &&
-                legacy.supplies[Supplies.Wild]==0 && wildTarget.level==2 && legacy.energy==0,"Wild card substitution");
+            Check(!legacy.Upgrade(wildTarget,none,2) && !legacy.Upgrade(wildTarget,none,4) &&
+                legacy.Upgrade(wildTarget,none,3) && legacy.supplies[Supplies.Wild]==1 &&
+                wildTarget.level==2 && legacy.energy==0,"Wild card substitution");
             old.supplies[2]=4;
             old.supplies[8]=7;
             var restored=JsonUtility.FromJson<LootBag>(JsonUtility.ToJson(old));
@@ -699,8 +890,28 @@ namespace Sanctuary.Home.Editor
             var team=new System.Collections.Generic.List<Fighter>{
                 new Fighter(data.Get(1001),null,1),new Fighter(data.Get(1002),null,1)};
             Check(!Supplies.Apply(0,team),"Full health preserves potion");
+            Check(!Supplies.Apply(Supplies.Medkit,team),"Full health preserves medkit");
+            team[0].hp=team[0].Max*.2f;
+            team[1].hp=team[1].Max*.8f;
+            team.Add(new Fighter(data.Get(1003),null,1){hp=0});
+            Check(Supplies.Apply(Supplies.Medkit,team) && Mathf.Approximately(team[0].Ratio,.5f)
+                && team[1].Ratio==1 && !team[2].Alive,"Medkit heals every survivor, capped at max");
+            team.RemoveAt(2);
+            team[0].hp=0;
+            Check(!Supplies.Apply(2,team) && team[0].hp==0,"Potion ignores fallen heroes");
+            for(int i=0;i<3;i++)
+            {
+                team[0].hp=team[0].Max*.35f;
+                team[1].hp=team[1].Max*.3f;
+                Check(team[0].hp<team[1].hp && Supplies.Apply(i,team) &&
+                    Mathf.Approximately(team[0].Ratio,.35f) && Mathf.Approximately(team[1].Ratio,.3f+.2f*(i+1)),
+                    "Potion targets lowest percentage, not lowest HP");
+            }
             foreach(var f in team)f.hp=f.Max*.5f;
-            for(int i=0;i<6;i++)Check(Supplies.Apply(i,team),"Consumable "+i);
+            Check(Supplies.Apply(0,team) && Mathf.Approximately(team[0].Ratio,.7f) && team[1].Ratio==.5f,
+                "Ties follow party order");
+            Check(Supplies.Apply(1,team) && Mathf.Approximately(team[1].Ratio,.9f),"Recheck target after healing");
+            for(int i=3;i<6;i++)Check(Supplies.Apply(i,team),"Consumable "+i);
             foreach(int i in Supplies.Materials)Check(!Supplies.Apply(i,team),"Material is never usable");
             foreach(int i in new[]{Supplies.Rage,Supplies.Cloak,Supplies.Barrier})
                 Check(Supplies.Apply(i,team),"Group supply "+i);
@@ -708,8 +919,7 @@ namespace Sanctuary.Home.Editor
                 Mathf.Approximately(f.shield,.3f*f.Max)),"New timed effects");
             foreach(var f in team)
             {
-                Check(Mathf.Approximately(f.Ratio,.93f) && f.bootsTime==10 && f.guardTime==10 &&
-                    f.swordTime==10,"Team healing and buffs");
+                Check(f.bootsTime==10 && f.guardTime==10 && f.swordTime==10,"Team buffs");
                 f.Tick(10);
                 Check(f.bootsTime<=0 && f.guardTime<=0 && f.swordTime<=0,"Timed effects expire");
             }
@@ -730,10 +940,26 @@ namespace Sanctuary.Home.Editor
             void Click(string path)=>home.hud.transform.Find(path).GetComponent<Button>().onClick.Invoke();
             Click("Backpack");
             var hero=bag.cards[1];
-            var materials=new System.Collections.Generic.HashSet<HeroCard>(bag.cards.Skip(2));
+            var materials=new System.Collections.Generic.HashSet<HeroCard>(bag.cards.Skip(9));
             Check(!bag.Upgrade(hero,materials) && bag.cards.Count==12,"No energy");
+            var initialStock=bag.supplies;
+            bag.supplies=new int[Supplies.Count];
             Click("Inventory/Tab 2");
-            Check(home.hud.transform.Find("Inventory/Cards/Content/Slot 0/小药瓶"),"Consumables follow shelters");
+            Check(home.hud.transform.Find("Inventory/Cards/Content").childCount==0 &&
+                home.hud.transform.Find("Inventory/暂无道具"),"Empty inventory hides all items");
+            bag.supplies[Supplies.Rage]=2;
+            bag.supplies[Supplies.Wild]=1;
+            bag.supplies[Supplies.Wood]=1;
+            Click("Inventory/Tab 2");
+            var items=home.hud.transform.Find("Inventory/Cards/Content");
+            Check(items.childCount==2 && items.Find("Slot 0/狂暴针剂") && items.Find("Slot 1/万能英雄卡"),
+                "Only owned items in catalog order");
+            Click("Inventory/Cards/Content/Slot 0");
+            Check(home.hud.transform.Find("Inventory/Supply detail/Panel").GetComponentsInChildren<Text>()
+                .Any(t=>t.text==Supplies.Effects[Supplies.Rage]),"Filtered item opens matching effect");
+            Click("Inventory/Supply detail/Panel/Dismiss");
+            Check(bag.supplies[Supplies.Rage]==2 && items.gameObject.activeInHierarchy,"Inspect without spending");
+            bag.supplies=initialStock;
             Click("Inventory/Tab 3");
             Check(home.hud.transform.Find("Inventory/Cards/Content/Slot 0/粮食") &&
                 !home.hud.transform.Find("Inventory/Tab 4"),"Materials are the last tab");
@@ -749,21 +975,43 @@ namespace Sanctuary.Home.Editor
             bag.cards.Last().level=2;
             Check(!bag.Upgrade(hero,materials) && bag.energy==100,"Reject mixed levels");
             bag.cards.Last().level=1;
+            bag.supplies[Supplies.Wild]=3;
             Click("Inventory/Tab 0");
+            Click("Inventory/Compact");
+            Check(home.hud.transform.Find("Inventory/Cards/Content").childCount==2,"One tile per hero");
             Click("Inventory/Cards/Content/Slot 1");
             var grid=home.hud.transform.Find("Inventory/Cards").GetComponent<ScrollRect>();
-            Check(grid.content.childCount==10 && grid.vertical,"Scroll matching materials");
-            for(int i=0;i<9;i++)Click("Inventory/Cards/Content/Slot "+i);
-            Canvas.ForceUpdateCanvases();
-            grid.verticalNormalizedPosition=0;
-            Click("Inventory/Cards/Content/Slot 9");
+            Check(grid.content.childCount==11 && grid.vertical,"All matching materials plus wild stack");
+            bool Ready()=>home.hud.transform.Find("Inventory/Upgrade").GetComponent<Button>().interactable;
+            Click("Inventory/Cards/Content/Slot 0/Plus");
+            Click("Inventory/Cards/Content/Slot 1");
+            Check(!Ready(),"No implicit wild consumption");
+            Click("Inventory/Cards/Content/Slot 2");
+            Check(Ready(),"Manual mixed selection");
+            Click("Inventory/Cards/Content/Slot 0/Minus");
+            Check(!Ready(),"Deselect wild");
+            Click("Inventory/AutoSelect");
+            Check(Ready(),"Auto select three heroes");
             Click("Inventory/Upgrade");
             Click("Confirmation/Rim/Dialog/Confirm");
-            Check(bag.cards.Count==2 && hero.level==2 && starter.level==1 && bag.energy==0,"Independent upgrade");
+            Check(bag.cards.Count==9 && hero.level==2 && starter.level==1 && bag.energy==0 &&
+                bag.supplies[Supplies.Wild]==3,"Prefer heroes and preserve target");
             var saved=JsonUtility.FromJson<LootBag>(JsonUtility.ToJson(bag));
             saved.Prepare(data,new int[0]);
-            Check(saved.cards.Last().Unit(data).level==2 && saved.cards.Last().key==hero.key,"Persist individual level");
-            bag.cards.Remove(hero);
+            Check(saved.cards.Single(c=>c.key==hero.key).Unit(data).level==2,"Persist individual level");
+            bag.cards.Last().level=2;
+            bag.energy=200;
+            Click("Inventory/Sort");
+            Click("Inventory/Cards/Content/Slot 1");
+            Check(home.hud.transform.Find("Inventory/Cards/Content").childCount==2,"Highest even when ascending");
+            Click("Inventory/AutoSelect");
+            Click("Inventory/Upgrade");
+            Click("Confirmation/Rim/Dialog/Confirm");
+            Check(hero.level==3 && bag.supplies[Supplies.Wild]==1 && bag.energy==0,"Fill only two missing cards");
+            Click("Inventory/All");
+            Check(home.hud.transform.Find("Inventory/Cards/Content").childCount==8,"Restore full list");
+            bag.cards.RemoveAll(c=>c!=starter);
+            bag.supplies[Supplies.Wild]=0;
             int free=Array.IndexOf(home.Board.Levels,0);
             if(free>=0)
             {
@@ -897,7 +1145,8 @@ namespace Sanctuary.Home.Editor
                 if(elemental>0)Check(Math.Abs(cores/(float)elemental-.6f)<.08f,"Elemental core split");
                 seen=active;
             }
-            Check(elements.Count==7 && items.Count==Supplies.CoreStart,"All supply and elemental drops reachable");
+            Check(elements.Count==7 && items.Count==28 && items.Contains(Supplies.First+Supplies.Medkit),
+                "All supply and elemental drops reachable");
         }
 
         static void ChestBundles()
@@ -927,6 +1176,39 @@ namespace Sanctuary.Home.Editor
         static void Rules()
         {
             ChestBundles();
+            var custom=new LootWeights{entries=new[]{
+                new LootWeights.Entry{id=Supplies.First,weight=1},
+                new LootWeights.Entry{id=Supplies.First+Supplies.Medkit,weight=3},
+                new LootWeights.Entry{id=Supplies.First+1,weight=0},
+                new LootWeights.Entry{id=Supplies.First+Supplies.Blueprint,weight=100}}};
+            var sample=new System.Random(86);
+            int kits=0;
+            for(int n=0;n<20000;n++)
+            {
+                int id=custom.Draw(LootWeights.Pool.Chest,3,sample);
+                if(id==Supplies.First+Supplies.Medkit)kits++;
+                else Check(id==Supplies.First,"Exclude disabled and locked drops");
+            }
+            Check(Math.Abs(kits-15000)<300,"Weight 3 out of 4");
+            foreach(var entry in LootWeights.Current.entries)
+                if(Supplies.IsItem(entry.id))Check(entry.name==Supplies.Names[entry.id-Supplies.First],"Loot table ID");
+            foreach(int tier in new[]{3,4})
+            {
+                int slots=tier==3?26:31;
+                var rolls=new System.Random(142+tier);
+                var totals=new System.Collections.Generic.Dictionary<int,int>();
+                for(int n=0;n<slots*10000;n++)
+                {
+                    int reward=LootRules.Reward(tier,rolls);
+                    // Group professions and shelter levels back into their original draw slots.
+                    int slot=LootRules.Recruit(reward)?LootRules.RecruitStart:
+                        Supplies.IsItem(reward)?reward:reward==0?0:1;
+                    totals.TryGetValue(slot,out int previous);
+                    totals[slot]=previous+1;
+                }
+                Check(totals.Count==slots && totals.Values.All(n=>Math.Abs(n-10000)<500),
+                    "Equal weights for each supply, both card categories and empty chests");
+            }
             var data=BattleData.Load();
             EnemyProgression(data);
             var rules=new LootRules();
@@ -957,8 +1239,9 @@ namespace Sanctuary.Home.Editor
                     else Check(Supplies.IsItem(reward) || reward==0 || (reward>=min && reward<=level),"Shelter reward bounds");
                 }
                 Check(level>3 || seen.All(id=>!Supplies.Advanced(id-Supplies.First)),"Advanced drops require level four");
-                Check(!seen.Any(id=>Supplies.IsItem(id) && id>=Supplies.First+Supplies.CoreStart),"No elemental cores in chests");
-                int supplyCount=level<=3?Supplies.Blueprint+1:Supplies.CoreStart;
+                Check(!seen.Any(id=>Supplies.IsCore(id-Supplies.First)) && seen.Contains(Supplies.First+Supplies.Medkit),
+                    "Medkits available, elemental cores excluded");
+                int supplyCount=level<=3?23:28;
                 Check(seen.Count==level-min+7+supplyCount,"Every reward reachable");
             }
             var depot=new CityPlan.Lot(Vector2.zero,Vector2.right,new Vector2(21,17.4f),CityPlan.Depot);

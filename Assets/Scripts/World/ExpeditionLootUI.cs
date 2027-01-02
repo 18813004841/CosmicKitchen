@@ -94,7 +94,7 @@ namespace Sanctuary.World
         {
             if(!coreCount)
             {
-                coreCount=Plate(safe,"Crystals",Bronze,-336,-217,320,70);
+                coreCount=Plate(safe,"Crystals",Bronze,-336,-299,320,70);
                 Plate(coreCount.transform,"Inset",Ink,0,0,316,66);
                 coreCount.rectTransform.anchorMin=coreCount.rectTransform.anchorMax=new Vector2(.5f,1);
                 Box(coreCount.transform,"Crystal",White,-108,0,60,60).sprite=sprite;
@@ -133,7 +133,7 @@ namespace Sanctuary.World
                 string name=Supplies.Names[i]+(material<0 && count>1?" x"+count:"");
                 Label(drop,name,30,Gold,0,-70,206).font=Supplies.Font;
             }
-            else if(LootRules.Recruit(reward))
+            else if(LootRules.HeroReward(reward))
             {
                 var art=Node(drop,"Hero mini",0,0,108,158).gameObject.AddComponent<RawImage>();
                 Home.WarehouseUI.BindHero(art,reward);

@@ -262,7 +262,7 @@ namespace Sanctuary.Home
                     Supplies.Icon(slot.transform,n,0,25,206);
                     Caption(slot.transform,Supplies.Names[n],0,-112,33,White).font=Supplies.Font;
                 }
-                else if(LootRules.Recruit(id))
+                else if(LootRules.HeroReward(id))
                 {
                     var card=GraphicAt<RawImage>(slot.transform,"Hero",0,0,height*252/368,height);
                     WarehouseUI.BindHero(card,id);
@@ -273,7 +273,7 @@ namespace Sanctuary.Home
                     ShelterCardView.Thumbnail(slot.transform,home,id,height);
                     Click(slot,()=>ShelterCardView.Show(home,id));
                 }
-                string label=LootRules.Recruit(id)?"Lv.1    x"+counts[id]:"x"+counts[id];
+                string label=LootRules.HeroReward(id)?"Lv.1    x"+counts[id]:"x"+counts[id];
                 Caption(slot.transform,label,0,-height*.5f-28,31,Gold);
             }
         }

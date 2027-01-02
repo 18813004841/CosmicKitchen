@@ -11,8 +11,11 @@ namespace Sanctuary.Home
 {
     internal sealed partial class WarehouseUI
     {
-        static readonly string[] ShopTabs={"道具","英雄卡","避难所卡"};
+        static readonly string[] ShopTabs={"道具","英雄卡","避难所卡","材料"};
+        static readonly string[] ShopHints={"获得过的道具可在这里补充","仅出售获得过的无属性英雄 · Lv.1",
+            "仅出售获得过的普通避难所","获得过的材料和属性核心可在这里补充"};
 
+        const int MaterialTab=3;
         void OpenShop()
         {
             if(home.Board.Moving || home.Confirmation.IsOpen || bag)return;
@@ -26,8 +29,8 @@ namespace Sanctuary.Home
         {
             var goods=new List<int>();
             void Add(int id){if(Inventory.CanBuy(id))goods.Add(id);}
-            if(section==0)
-                foreach(int i in Supplies.Equipment)Add(Supplies.First+i);
+            if(section==0 || section==MaterialTab)
+                foreach(int i in section==0?Supplies.Equipment:Supplies.Materials)Add(Supplies.First+i);
             else if(section==1)
             {
                 Add(LootBag.StarterId);
@@ -44,11 +47,10 @@ namespace Sanctuary.Home
             for(int i=0;i<ShopTabs.Length;i++)
             {
                 int next=i;
-                MetalButton(bag,"Tab "+i,ShopTabs[i],(i-1)*304,609,298,120,()=>DrawShop(next),i==section,size:38);
+                MetalButton(bag,"Tab "+i,ShopTabs[i],(i-1.5f)*242,609,238,118,()=>DrawShop(next),i==section,size:38);
             }
             var goods=Goods(section);
-            string hint=section==0?"获得过的道具可在这里补充":section==1?"仅出售获得过的无属性英雄 · Lv.1":"仅出售获得过的普通避难所";
-            Label(bag,receipt??hint,0,505,30,receipt==null?Parchment:Green,Supplies.Font);
+            Label(bag,receipt??ShopHints[section],0,505,30,receipt==null?Parchment:Green,Supplies.Font);
             if(goods.Count==0)
             {
                 Label(bag,"暂无可购买的"+ShopTabs[section],0,20,42,Cream,Supplies.Font);
@@ -62,7 +64,7 @@ namespace Sanctuary.Home
                 var slot=Box(bagContent,"Goods "+id,0x191512,(i%Columns-1)*302-8,-RowHeight*(i/Columns+.5f),276,393);
                 slot.rectTransform.anchorMin=slot.rectTransform.anchorMax=new Vector2(.5f,1);
                 string name;
-                if(section==0)
+                if(Supplies.IsItem(id))
                 {
                     int item=id-Supplies.First;
                     name=Supplies.Names[item];
@@ -95,8 +97,13 @@ namespace Sanctuary.Home
                 }
                 int price=LootBag.ShopPrice(id);
                 void Choose()=>ShopOrder(section,id,name);
-                MetalButton(slot.transform,"Price",price.ToString("N0")+" 能量",0,-149,250,94,Choose,
+                var priceButton=MetalButton(slot.transform,"Price",price.ToString("N0")+" 能量",0,-149,250,94,Choose,
                     Inventory.energy>=price,size:28);
+                var priceLabel=priceButton.GetComponentInChildren<Text>();
+                priceLabel.rectTransform.sizeDelta=new Vector2(196,42);
+                priceLabel.resizeTextForBestFit=true;
+                priceLabel.resizeTextMinSize=18;
+                priceLabel.resizeTextMaxSize=28;
                 Click(slot,Choose);
             }
         }
@@ -113,7 +120,7 @@ namespace Sanctuary.Home
             int price=LootBag.ShopPrice(id);
             WorkbenchArt.Engrave(Label(root,"确认购买",0,252,48,Cream,Supplies.Font));
             Label(root,name,0,166,40,White,Supplies.Font);
-            string detail=section==0?Supplies.Effects[id-Supplies.First]:section==1?"获得 1 级英雄卡，独立升级":"放入背包，可在仓库中使用";
+            string detail=Supplies.IsItem(id)?Supplies.Effects[id-Supplies.First]:section==1?"获得 1 级英雄卡，独立升级":"放入背包，可在仓库中使用";
             Label(root,detail,0,107,29,Parchment,Supplies.Font);
             var number=Label(root,"",0,13,42,Cream,Supplies.Font);
             var total=Label(root,"",0,-91,33,Gold,Supplies.Font);

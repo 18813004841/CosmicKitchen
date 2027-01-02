@@ -17,7 +17,9 @@ namespace Sanctuary.Home
         RectTransform bag,bagContent;
         int tab;
         float sourceOffset;
-        bool ascending;
+        bool ascending,compact;
+        int selectedWild;
+        Action repaintMaterials;
         static readonly Color Cream=ColorOf(0xFFE6B0);
         static readonly Color Parchment=ColorOf(0xE8CE9D);
         HeroCard target;
@@ -46,6 +48,7 @@ namespace Sanctuary.Home
 
         void ClearBag()
         {
+            repaintMaterials=null;
             if(!bag)return;
             bag.gameObject.SetActive(false);
             if(Application.isPlaying)UnityEngine.Object.Destroy(bag.gameObject);
@@ -126,7 +129,9 @@ namespace Sanctuary.Home
         List<HeroCard> OrderedCards()
         {
             // Stable ties keep copies in acquisition order without rearranging saved cards.
-            return (ascending?Inventory.cards.OrderBy(c=>c.level):Inventory.cards.OrderByDescending(c=>c.level)).ToList();
+            IEnumerable<HeroCard> cards=Inventory.cards;
+            if(compact)cards=cards.GroupBy(c=>c.id).Select(g=>g.OrderByDescending(c=>c.level).First());
+            return (ascending?cards.OrderBy(c=>c.level):cards.OrderByDescending(c=>c.level)).ToList();
         }
 
         void BagHeading(int count)
@@ -136,6 +141,8 @@ namespace Sanctuary.Home
                 var caption=Label(bag,"英雄卡  ·  "+count+" 张",-225,505,33,Parchment,Supplies.Font);
                 caption.alignment=TextAnchor.MiddleLeft;
                 caption.rectTransform.sizeDelta=new Vector2(442,55);
+                MetalButton(bag,"All","全部",-58,505,149,68,()=>{compact=false;DrawBag(0);},!compact,size:29);
+                MetalButton(bag,"Compact","精简",96,505,149,68,()=>{compact=true;DrawBag(0);},compact,size:29);
                 var sort=Box(bag,"Sort",0,332,505,232,68);
                 sort.color=Color.clear;
                 Label(sort.transform,ascending?"等级优先 ↑":"等级优先 ↓",0,0,30,ColorOf(0xDED6C9),Supplies.Font);
@@ -143,26 +150,27 @@ namespace Sanctuary.Home
                 return;
             }
             string hint=tab==1?"未放置 "+count+" 张  ·  "+(Array.IndexOf(home.Board.Levels,0)<0?"棋盘已满":"应用后放入棋盘首个空位"):
-                tab==2?"探索道具每局限带一件，万能英雄卡用于升级":"建筑图纸等高级材料从 4 级战场开始掉落";
+                tab==2?"已拥有 "+count+" 种道具  ·  点击查看详情":"建筑图纸等高级材料从 4 级战场开始掉落";
             Label(bag,hint,0,505,30,Parchment,Supplies.Font);
         }
 
-        int WildNeeded=>LootBag.Required-selected.Count;
+        int SelectedCount=>selected.Count+selectedWild;
         void UpdateCost()
         {
-            int owned=Inventory.supplies[Supplies.Wild];
-            materialCount.text=owned==0?"同英雄同等级  "+selected.Count+" / "+LootBag.Required:
-                "已选 "+selected.Count+" 张  ·  万能卡 "+Math.Min(owned,WildNeeded)+" / "+owned;
-            upgrade.interactable=WildNeeded<=owned && Inventory.energy>=LootBag.Cost(target.level);
+            materialCount.text="已选 "+SelectedCount+" / "+LootBag.Required+"\n万能卡 "+selectedWild+" 张";
+            upgrade.interactable=SelectedCount==LootBag.Required && Inventory.energy>=LootBag.Cost(target.level);
+            repaintMaterials?.Invoke();
         }
 
         void DrawBag(float offset)
         {
             ClearBag();
             BuildBagFrame();
-            var list=tab==0?OrderedCards():Inventory.cards;
+            var list=Inventory.cards;
+            int wild=0;
             if(target==null)
             {
+                if(tab==0)list=OrderedCards();
                 for(int i=0;i<Tabs.Length;i++)
                 {
                     int section=i;
@@ -171,27 +179,59 @@ namespace Sanctuary.Home
             }
             else
             {
+                selectedWild=0;
+                wild=Inventory.supplies[Supplies.Wild];
                 list=list.FindAll(c=>LootBag.CanUseMaterial(target,c));
                 string title=target.Unit(catalog).name+"  #"+Math.Abs(target.key)+"    Lv."+target.level+"  >  Lv."+(target.level+1);
                 WorkbenchArt.Engrave(Label(bag,title,0,689,42,Cream));
-                materialCount=Label(bag,"",-220,531,29,Parchment,Supplies.Font);
+                materialCount=Label(bag,"",-340,538,29,Parchment,Supplies.Font);
+                materialCount.rectTransform.sizeDelta=new Vector2(212,108);
+                MetalButton(bag,"AutoSelect","自动选择",-111,538,230,110,()=>{
+                    selected.Clear();
+                    selected.UnionWith(list.Take(LootBag.Required));
+                    selectedWild=Math.Min(wild,LootBag.Required-selected.Count);
+                    UpdateCost();
+                },enabled:list.Count+wild>0);
                 upgrade=MetalButton(bag,"Upgrade","升级  -"+LootBag.Cost(target.level)+" 能量",226,538,410,120,ConfirmUpgrade,true);
-                UpdateCost();
             }
-            int count=tab==0?list.Count:tab==1?Inventory.shelters.Count:
-                tab==2?Supplies.Equipment.Length:Supplies.Materials.Length;
+            var supplies=tab==2?Array.FindAll(Supplies.Equipment,i=>Inventory.supplies[i]>0):Supplies.Materials;
+            int count=tab==0?list.Count+(wild>0?1:0):tab==1?Inventory.shelters.Count:supplies.Length;
             if(target==null)BagHeading(count);
-            if(count==0)Label(bag,target==null?"暂无卡片":Inventory.supplies[Supplies.Wild]>0?
-                "可使用万能英雄卡补足升级材料":"暂无同一英雄的同等级卡片",0,0,40,Soft,Supplies.Font);
+            if(count==0)Label(bag,tab==2?"暂无道具":target==null?"暂无卡片":"暂无同一英雄的同等级卡片",0,0,40,Soft,Supplies.Font);
             BuildBagScroll(count,offset);
             for(int n=0;n<count;n++)
             {
                 var slot=Box(bagContent,"Slot "+n,0x171412,(n%Columns-1)*302-8,-RowHeight*(n/Columns+.5f),276,393);
                 slot.rectTransform.anchorMin=slot.rectTransform.anchorMax=new Vector2(.5f,1);
-                if(tab==0)HeroTile(slot,list[n]);
+                if(wild>0 && n==0)WildTile(slot,wild);
+                else if(tab==0)HeroTile(slot,list[wild>0?n-1:n]);
                 else if(tab==1)ShelterTile(slot,n);
-                else SupplyTile(slot,tab==2?Supplies.Equipment[n]:Supplies.Materials[n]);
+                else SupplyTile(slot,supplies[n]);
             }
+            if(target!=null)UpdateCost();
+        }
+
+        void WildTile(Image slot,int owned)
+        {
+            Label(slot.transform,"万能英雄卡",0,148,34,Cream,Supplies.Font);
+            Supplies.Icon(slot.transform,Supplies.Wild,0,38,166).raycastTarget=false;
+            var amount=Label(slot.transform,"",0,-63,27,Parchment,Supplies.Font);
+            var minus=MetalButton(slot.transform,"Minus","-",-64,-138,116,86,()=>{
+                if(selectedWild>0)selectedWild--;
+                UpdateCost();
+            });
+            void Add()
+            {
+                if(selectedWild<owned && SelectedCount<LootBag.Required)selectedWild++;
+                UpdateCost();
+            }
+            var plus=MetalButton(slot.transform,"Plus","+",64,-138,116,86,Add);
+            Click(slot,Add);
+            repaintMaterials+=()=>{
+                amount.text="已选 "+selectedWild+" / "+owned;
+                minus.interactable=selectedWild>0;
+                plus.interactable=selectedWild<owned && SelectedCount<LootBag.Required;
+            };
         }
 
         void BuildBagScroll(int count,float offset)
@@ -235,15 +275,46 @@ namespace Sanctuary.Home
         void SupplyTile(Image slot,int i)
         {
             int amount=Inventory.supplies[i];
+            Label(slot.transform,Supplies.Names[i],0,146,34,White,Supplies.Font);
+            if(tab==2)
+            {
+                Supplies.Icon(slot.transform,i,0,0,220).raycastTarget=false;
+                Label(slot.transform,"×"+amount,0,-146,35,Gold,Supplies.Font);
+                Click(slot,()=>ShowSupplyDetail(i));
+                return;
+            }
             var icon=Supplies.Icon(slot.transform,i,0,21,196,highlight:amount>0);
             if(amount==0)icon.color=Color.gray;
-            Label(slot.transform,Supplies.Names[i],0,146,34,White,Supplies.Font);
             var detail=Label(slot.transform,Supplies.Effects[i],0,-94,23,Parchment,Supplies.Font);
             detail.rectTransform.sizeDelta=new Vector2(266,50);
             detail.resizeTextForBestFit=true;
             detail.resizeTextMaxSize=23;
             detail.resizeTextMinSize=16;
             Label(slot.transform,"x"+amount,0,-149,35,amount>0?Gold:Parchment);
+        }
+
+        void ShowSupplyDetail(int i)
+        {
+            if(bag.Find("Supply detail"))return;
+            var shade=Box(bag,"Supply detail",0,0,0,6000,6000);
+            shade.sprite=null;
+            shade.color=new Color(.035f,.023f,.015f,.78f);
+            void CloseDetail()
+            {
+                shade.gameObject.SetActive(false);
+                if(Application.isPlaying)UnityEngine.Object.Destroy(shade.gameObject);
+                else UnityEngine.Object.DestroyImmediate(shade.gameObject);
+            }
+            Click(shade,CloseDetail);
+            var panel=WorkbenchArt.Plate(shade.transform,"Panel",WorkbenchArt.Panel,0,0,890,880).transform;
+            WorkbenchArt.Engrave(Label(panel,Supplies.Names[i],0,312,50,Cream,Supplies.Font));
+            Supplies.Icon(panel,i,0,148,222);
+            Label(panel,"拥有 "+Inventory.supplies[i]+" 件",0,-4,32,Gold,Supplies.Font);
+            Label(panel,Supplies.Effects[i],0,-92,42,White,Supplies.Font);
+            string usage=i==Supplies.Wild?"升级英雄时可替代同英雄、同等级的材料卡":
+                Supplies.Exploration(i)?"出战前选择携带，每局限带一件探索道具":"战斗中打开道具栏使用";
+            Label(panel,usage,0,-168,31,Parchment,Supplies.Font);
+            MetalButton(panel,"Dismiss","返回",0,-302,308,124,CloseDetail,size:39);
         }
 
         void HeroTile(Image slot,HeroCard card)
@@ -263,7 +334,8 @@ namespace Sanctuary.Home
                 mark.gameObject.SetActive(marked);
                 art.color=marked?ColorOf(0xD3CCB9):Color.white;
             }
-            Paint();
+            if(target!=null)repaintMaterials+=Paint;
+            else Paint();
             Click(slot,()=>{
                 if(target==null)
                 {
@@ -273,8 +345,7 @@ namespace Sanctuary.Home
                 }
                 else
                 {
-                    if(!selected.Remove(card) && selected.Count<LootBag.Required)selected.Add(card);
-                    Paint();
+                    if(!selected.Remove(card) && SelectedCount<LootBag.Required)selected.Add(card);
                     UpdateCost();
                 }
             });
@@ -283,7 +354,7 @@ namespace Sanctuary.Home
         void ConfirmUpgrade()
         {
             var card=target;
-            int wild=WildNeeded;
+            int wild=selectedWild;
             home.Confirmation.Show("确认升级",card.Unit(catalog).name+"  #"+Math.Abs(card.key)+
                 "  升至 Lv."+(card.level+1)+"\n消耗同名卡 "+selected.Count+" 张，万能英雄卡 "+wild+" 张"+
                 "\n消耗 "+LootBag.Cost(card.level)+" 能量，材料卡将移除",()=>{

@@ -7,6 +7,10 @@ namespace Sanctuary.Home
     public sealed partial class TownSite
     {
         const int Parts=24,Steel=23;
+        public const int Terrace=5,Well=7,ProductionMinutes=10;
+        public static int Interval(int level)=>(ProductionMinutes-2*(level-1))*60;
+        public static long UtcNow=>System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        public int Product=>id==Terrace?Food:id==Well?Water:-1;
         public readonly int id;
         public readonly string name,benefit;
         public readonly (int item,int quantity)[] costs;
@@ -21,12 +25,12 @@ namespace Sanctuary.Home
 
         public static readonly TownSite[] All={
             new TownSite(1,"建筑工坊","修复工坊，获得一级避难所卡 1 张",(Wood,3),(Stone,1)),
-            new TownSite(2,"风力发电站","点亮路灯，获得 200 能量",(Iron,25),(Parts,5)),
+            new TownSite(2,"风力发电站","恢复供电，获得 200 能量",(Iron,25),(Parts,5)),
             new TownSite(3,"招募电台","获得随机一级普通英雄卡 1 张",(Iron,6),(Water,3)),
             new TownSite(4,"山坡牧场","小羊回到牧场，获得粮食 3 份",(Wood,5),(Stone,3)),
-            new TownSite(5,"梯田","麦田成熟，获得粮食 2 份",(Water,3)),
+            new TownSite(Terrace,"梯田",$"首批粮食 2 份，之后每 {ProductionMinutes} 分钟产 1 份",(Water,3)),
             new TownSite(6,"玻璃温室","获得粮食 5 份",(Iron,5),(Water,5)),
-            new TownSite(7,"水井","获得净化水 2 份",(Stone,3)),
+            new TownSite(Well,"水井",$"首批净化水 2 份，之后每 {ProductionMinutes} 分钟产 1 份",(Stone,3)),
             new TownSite(8,"红顶住宅群","获得一级避难所卡 2 张",(Wood,10),(Stone,8)),
             new TownSite(9,"蓝顶宿舍群","获得随机一级普通英雄卡 1 张",(Wood,10),(Iron,10)),
             new TownSite(10,"小镇花园","樱花盛开，获得 100 能量",(Wood,2),(Water,2)),
@@ -43,6 +47,46 @@ namespace Sanctuary.Home
         };
 
         public bool Restored(LootBag bag)=>(bag.townRepairs & (1<<(id-1)))!=0;
+
+        public static bool StartLegacyProduction(LootBag bag,long now)
+        {
+            // Older saves already received their one-time repair rewards.
+            bool terrace=bag.terraceUtc==0 && All[Terrace-1].Restored(bag);
+            bool well=bag.wellUtc==0 && All[Well-1].Restored(bag);
+            if(terrace)bag.terraceUtc=now;
+            if(well)bag.wellUtc=now;
+            return terrace || well;
+        }
+
+        long ProductionStart(LootBag bag)=>id==Terrace?bag.terraceUtc:bag.wellUtc;
+
+        public int Pending(LootBag bag,long now)
+        {
+            if(Product<0 || !Restored(bag))return 0;
+            long start=ProductionStart(bag);
+            if(start<=0 || now<=start)return 0;
+            return (int)System.Math.Min(int.MaxValue,(now-start)/Interval(Level(bag)));
+        }
+
+        public long NextYield(LootBag bag,long now)
+        {
+            long start=ProductionStart(bag);
+            int period=Interval(Level(bag));
+            return start+((System.Math.Max(0,now-start)/period)+1)*period;
+        }
+
+        public int Collect(LootBag bag,long now)
+        {
+            int count=Pending(bag,now);
+            if(count==0)return 0;
+            count=System.Math.Min(count,int.MaxValue-bag.supplies[Product]);
+            bag.supplies[Product]+=count;
+            // Advance only by whole units collected so a partial interval survives.
+            long consumed=(long)count*Interval(Level(bag));
+            if(id==Terrace)bag.terraceUtc+=consumed;
+            else bag.wellUtc+=consumed;
+            return count;
+        }
 
         public static int Progress(LootBag bag)
         {
@@ -82,9 +126,10 @@ namespace Sanctuary.Home
                 case 2:bag.energy+=200;break;
                 case 3:case 9:case 18:Recruit(bag);break;
                 case 4:bag.supplies[Food]+=3;break;
-                case 5:bag.supplies[Food]+=2;break;
+                // Two units are ready for manual collection immediately after repair.
+                case Terrace:bag.terraceUtc=UtcNow-2*Interval(1);break;
                 case 6:bag.supplies[Food]+=5;break;
-                case 7:bag.supplies[Water]+=2;break;
+                case Well:bag.wellUtc=UtcNow-2*Interval(1);break;
                 case 8:bag.shelters.AddRange(new[]{1,1});break;
                 case 10:bag.energy+=100;break;
                 case 11:bag.energy+=50;break;

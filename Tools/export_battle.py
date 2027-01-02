@@ -37,14 +37,16 @@ for r in rows('角色'):
            speedGain=0 if hero else g['K'])
     for key,col in zip('hp attack armor hpGain attackGain armorGain'.split(),'BCDEFG' if hero else 'DEFGHI'):
         u[key]=g[col]
-    # The workbook stores the original V3 values. Apply the expedition balance
-    # once on export, keeping starter hero stats unchanged.
+    # The workbook stores the original V3 values. Apply expedition balance once on export.
     if not hero:
         u['hp']=round(u['hp']*1.4,2)
         u['attack']=round(u['attack']*2.2,2)
     gains=(3.5,3.75,2.5) if hero else (2.5,3.25,1.5)
     for key,factor in zip(('hpGain','attackGain','armorGain'),gains):
         u[key]=round(u[key]*factor,2)
+    if hero and (uid==1001 or u['job']=='Warrior'):
+        for key in ('hp','hpGain'):
+            u[key]=round(u[key]*1.15,3)
     for key,col in zip('power a b c cd duration range width radius velocity effectTime spread'.split(),'IKMWOPQRSTYZ'):
         u[key]=s.get(col,0)
     if u['job']=='Healer':

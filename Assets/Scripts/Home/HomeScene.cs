@@ -143,23 +143,24 @@ namespace Sanctuary.Home
         WarehouseUI warehouse;
         Material defaultHouse;
         internal Material WindowRain {get;private set;}
+        internal Material ShelterSelection {get;private set;}
+        internal Material TownSky {get;private set;}
         readonly Material[] animated = new Material[3];
 
         internal Material HouseMaterial(int level) => level>=13 ? animated[level-13] : defaultHouse;
 
         void OnDestroy()
         {
-            if(WindowRain)
+            void Release(Material material)
             {
-                if(Application.isPlaying) Destroy(WindowRain);
-                else DestroyImmediate(WindowRain);
+                if(!material)return;
+                if(Application.isPlaying) Destroy(material);
+                else DestroyImmediate(material);
             }
-            foreach(var material in animated)
-                if(material)
-                {
-                    if(Application.isPlaying) Destroy(material);
-                    else DestroyImmediate(material);
-                }
+            Release(ShelterSelection);
+            Release(TownSky);
+            Release(WindowRain);
+            foreach(var material in animated)Release(material);
         }
 
         public bool OwnsHero(World.UnitData unit) => Loot.Strongest(unit.id)!=null;
@@ -184,8 +185,14 @@ namespace Sanctuary.Home
 
         void Awake() { Initialize(); }
 
+#if UNITY_EDITOR
+        public interface IArtPreview { void Bind(HomeScene home); }
+#endif
         public void Initialize()
         {
+#if UNITY_EDITOR
+            if (ResourcesAPI.overrideAPI is IArtPreview previewArt) previewArt.Bind(this);
+#endif
             chineseFont = World.Supplies.Font;
             foreach (var text in hud.GetComponentsInChildren<Text>(true)) text.font = chineseFont;
             enter.onClick.AddListener(Enter);
@@ -219,8 +226,11 @@ namespace Sanctuary.Home
                 mat.SetVector("_Region",new Vector4(r.x/w,r.y/h,r.width/w,r.height/h));
             }
             Board = new ShelterBoard(start);
+            if(TownSite.StartLegacyProduction(Loot,TownSite.UtcNow))Save();
             WindowRain = new Material(Resources.Load<Shader>("Home/WindowRain")) { hideFlags=HideFlags.HideAndDontSave };
             ApplyRain();
+            ShelterSelection=new Material(Resources.Load<Shader>("Home/ShelterSelection")){hideFlags=HideFlags.HideAndDontSave};
+            TownSky=new Material(Resources.Load<Shader>("Home/TownSky")){hideFlags=HideFlags.HideAndDontSave};
             warehouse = new WarehouseUI(this);
             Confirmation = new ConfirmDialog(hud,chineseFont);
             RefreshResources();

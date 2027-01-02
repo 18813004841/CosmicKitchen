@@ -1,0 +1,23 @@
+#if UNITY_EDITOR
+using System.Collections.Generic;
+namespace Sanctuary
+{
+    // Added after export, inside the test project only. Never read or change a developer's save.
+    public static class PlayerPrefs
+    {
+        static Dictionary<string,string> data=new Dictionary<string,string>();
+        static PlayerPrefs(){
+            if(!UnityEditor.SessionState.GetBool("ABSavedGame",false))return;
+            SetInt("Shelter.Radio.Enabled",0);
+            SetString("Shelter.Home.v1","{\"levels\":[5,10,15,0,0,0,0,0,0,0,1,0,0,0,0,0]}");
+        }
+        public static bool HasKey(string key)=>data.ContainsKey(key);
+        public static void DeleteKey(string key)=>data.Remove(key);
+        public static void SetString(string key,string value)=>data[key]=value;
+        public static string GetString(string key,string fallback="")=>data.TryGetValue(key,out var s)?s:fallback;
+        public static void SetInt(string key,int value)=>SetString(key,value.ToString());
+        public static int GetInt(string key,int fallback=0)=>int.TryParse(GetString(key),out int n)?n:fallback;
+        public static void Save(){}
+    }
+}
+#endif

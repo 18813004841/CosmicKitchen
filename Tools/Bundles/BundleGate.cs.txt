@@ -1,0 +1,240 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using Object=UnityEngine.Object;
+
+public static partial class CdnArt
+{
+    partial class Item { public string phase; public string[] paths, deps; }
+    static readonly Dictionary<string,AssetBundle> Mounted=new Dictionary<string,AssetBundle>();
+    static readonly Dictionary<string,string> Paths=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string,string> Owners=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string,Object> Warm=new Dictionary<string,Object>();
+    static readonly List<string> Background=new List<string>();
+    static readonly HashSet<string> Retiring=new HashSet<string>();
+    static BundleGate gate;
+    static string active;
+    static bool working,collect;
+    static EventSystem blocked;
+    static bool wasEnabled;
+    sealed class Job
+    {
+        public string[] keys;
+        public int total;
+        public Action resume;
+    }
+    static readonly Queue<Job> Jobs=new Queue<Job>();
+    public static bool Busy=>Jobs.Count>0;
+    public static bool Idle=>!working && !Busy && Background.Count==0 && !collect;
+    public static bool Has(string key)=>Mounted.ContainsKey(key) && !Retiring.Contains(key) && active!=key;
+    static bool Optional(string key)=>gate && !Jobs.Any(j=>j.keys.Contains(key));
+    sealed class Router : ResourcesAPI
+    {
+        protected override Object Load(string key,Type type)
+        {
+            if (!Paths.TryGetValue(key,out var path))return base.Load(key,type);
+            var owner=Owners[key];
+            if (!Mounted.TryGetValue(owner,out var bundle))throw new InvalidOperationException("AB not ready: "+owner+" / "+key);
+            if(Warm.TryGetValue(path,out var obj) && obj && type.IsInstanceOfType(obj))return obj;
+            var result=bundle.LoadAsset(path,type);
+            if (!result)throw new InvalidOperationException("Missing AB asset: "+path+" / "+type);
+            return result;
+        }
+    }
+
+    static IEnumerator Mount(Item item,byte[] data)
+    {
+        var request=AssetBundle.LoadFromMemoryAsync(data);
+        yield return request;
+        var bundle=request.assetBundle;
+        if(!bundle)throw new InvalidOperationException("Failed to open "+item.key);
+        Mounted.Add(item.key,bundle);
+        foreach(var path in item.paths)
+        {
+            if(!path.Contains("/Packed/"))continue;
+            bool image=path.EndsWith(".bytes");
+            if(!image && !path.EndsWith(".asset") && !path.EndsWith(".ogg") && !path.EndsWith(".ttf"))continue;
+            var op=bundle.LoadAssetAsync<Object>(path);
+            yield return op;
+            if(!op.asset)throw new InvalidOperationException("Missing "+path);
+            Warm[path]=op.asset;
+            // Decode only immediate visual dependencies, one image per frame.
+            if(image && (item.phase=="home" || item.phase=="lineup" || item.phase=="window" ||
+                item.phase=="town" || item.phase.StartsWith("arena") || item.key=="formation_stage"))
+            {
+                string key=Key(path);
+                var tex=ReleaseArt.Load(key);
+                if(!tex)throw new InvalidOperationException(key);
+                Warm[path+"#texture"]=tex;
+                yield return null;
+            }
+        }
+        if(item.phase=="tier2" || item.phase=="tier3" || item.phase=="legacy")
+            LocalAtlas.Current?.Bind(item.phase);
+    }
+    static string Key(string path){
+        var rel=path.Substring(path.IndexOf("/Packed/",StringComparison.Ordinal)+8);
+        return rel.Substring(0,rel.LastIndexOf('.'));
+    }
+    static string[] Plan(string[] phases)
+    {
+        var result=new List<string>();
+        var visited=new HashSet<string>();
+        void Visit(string key)
+        {
+            if(Has(key) || !visited.Add(key))return;
+            foreach(var dep in Items[key].deps)Visit(dep);
+            result.Add(key);
+        }
+        foreach(var phase in phases.Distinct())
+        {
+            bool known=false;
+            foreach(var item in catalog.files)
+                if(item.phase==phase){Visit(item.key);known=true;}
+            if(!known)throw new InvalidOperationException("Unknown AB phase "+phase);
+        }
+        return result.ToArray();
+    }
+    public static string Tier(int level)=>level>10?"tier3":level>5?"tier2":"home";
+    public static string[] Buildings(IEnumerable<int> levels,bool next=false)
+    {
+        // The warehouse now samples WorkshopSky directly in the window material.
+        var phases=new HashSet<string>{"home","window"};
+        foreach(var level in levels){
+            phases.Add(Tier(level));
+            if(next)phases.Add(Tier(level+1));
+        }
+        return phases.ToArray();
+    }
+    public static IEnumerator Boot()
+    {
+        Init();
+        foreach(var item in catalog.files)
+        foreach(var path in item.paths)
+        {
+            if(!path.Contains("/Packed/"))continue;
+            var key=Key(path);
+            Paths.Add(key,path); Owners.Add(key,item.key);
+        }
+        ResourcesAPI.overrideAPI=new Router();
+        var startup=Plan(Buildings(Sanctuary.Home.HomeScene.SavedLevels(),true));
+        Debug.Log("AB START bytes="+startup.Sum(k=>Items[k].bytes));
+        yield return Prepare(startup);
+        gate=new GameObject("Bundle downloads").AddComponent<BundleGate>();
+        Object.DontDestroyOnLoad(gate.gameObject);
+    }
+
+    public static bool Delay(Action resume,params string[] phases)
+    {
+        if(!gate)return false;
+        var keys=Plan(phases);
+        if(keys.Length==0)return false;
+        if(!Busy){
+            blocked=EventSystem.current;
+            wasEnabled=blocked && blocked.enabled;
+            if(wasEnabled)blocked.enabled=false;
+        }
+        Jobs.Enqueue(new Job{keys=keys,total=keys.Sum(k=>Items[k].bytes),resume=resume});
+        return true;
+    }
+    public static void Prefetch(params string[] phases)
+    {
+        if(!gate)return;
+        foreach(var key in Plan(phases))
+            if(key!=active && !Background.Contains(key)) Background.Add(key);
+    }
+
+    public static void ReleaseWorld()
+    {
+        if(!gate)return;
+        foreach(var i in catalog.files)
+        {
+            if(i.phase!="models" && i.phase!="stage" && i.phase!="lineup" && i.phase!="battle" &&
+               i.phase!="world" && i.phase!="battleMusic" && !i.phase.StartsWith("arena"))continue;
+            Background.Remove(i.key);
+            if(Mounted.ContainsKey(i.key)||i.key==active)Retiring.Add(i.key);
+        }
+        collect=true;
+    }
+    static IEnumerator Retire()
+    {
+        foreach(var key in Retiring.ToArray()){
+            if(Mounted.TryGetValue(key,out var bundle)){
+                Mounted.Remove(key);
+                foreach(var path in Items[key].paths){
+                    Warm.Remove(path); Warm.Remove(path+"#texture");
+                }
+                yield return bundle.UnloadAsync(false);
+            }
+            Retiring.Remove(key);
+        }
+        collect=false;
+        yield return Resources.UnloadUnusedAssets();
+        Debug.Log("AB RELEASE remaining="+Mounted.Count);
+        working=false;
+    }
+    static IEnumerator Fetch(string key)
+    {
+        active=key;
+        Background.Remove(key);
+        try { yield return Prepare(new[]{key}); }
+        finally { active=null; working=false; }
+        if(!Mounted.ContainsKey(key))Background.Clear();
+    }
+    public static void Tick()
+    {
+        if(working)return;
+        if(collect){working=true;gate.StartCoroutine(Retire());return;}
+        string key=null;
+        if(Busy){
+            var job=Jobs.Peek();
+            key=job.keys.FirstOrDefault(k=>!Has(k));
+            if(key==null){
+                Jobs.Dequeue();
+                if(!Busy && blocked && wasEnabled)blocked.enabled=true;
+                job.resume();
+                return;
+            }
+        }
+        else if(Background.Count>0)key=Background[0];
+        if(key!=null){working=true;gate.StartCoroutine(Fetch(key));}
+    }
+
+    public static void Draw()
+    {
+        if(!Busy)return;
+        var job=Jobs.Peek();
+        float done=0;
+        foreach(var k in job.keys)
+            done+=Items[k].bytes*(Has(k)?1f:k==active?Progress:0f);
+        float p=Mathf.Clamp01(done/job.total);
+        GUI.depth=-10000;
+        float w=Mathf.Min(Screen.width*.84f,Screen.height*.65f),x=(Screen.width-w)/2,y=Screen.height*.5f;
+        var old=GUI.color;
+        void Fill(float left,float top,float width,float height,Color color){
+            GUI.color=color;
+            GUI.DrawTexture(new Rect(left,top,width,height),Texture2D.whiteTexture);
+        }
+        Fill(0,0,Screen.width,Screen.height,new Color(0,0,0,.55f));
+        Fill(x,y-w*.16f,w,w*.32f,new Color32(207,155,84,255));
+        Fill(x+2,y-w*.16f+2,w-4,w*.32f-4,new Color32(25,24,27,255));
+        Fill(x+w*.07f,y,w*.86f,w*.018f,new Color32(79,64,50,255));
+        Fill(x+w*.07f,y,w*.86f*p,w*.018f,new Color32(255,198,89,255));
+        GUI.color=Color.white;
+        var style=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,fontSize=Mathf.Max(13,(int)(w*.05f))};
+        style.font=Resources.Load<Font>("Home/GameUI");
+        style.normal.textColor=new Color32(255,234,193,255);
+        GUI.Label(new Rect(x,y-w*.139f,w,w*.12f),Retry?"下载失败，点击重试":"正在加载资源  "+Mathf.FloorToInt(p*100)+"%",style);
+        style.fontSize=Mathf.Max(11,(int)(w*.038f));
+        GUI.Label(new Rect(x,y+w*.035f,w,w*.1f),$"{done/1e6f:F2} / {job.total/1e6f:F2} MB",style);
+        GUI.color=old;
+    }
+}
+public sealed class BundleGate:MonoBehaviour
+{
+    void Update()=>CdnArt.Tick();
+    void OnGUI(){if(Event.current.type==EventType.Repaint)CdnArt.Draw();}
+}
