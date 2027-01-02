@@ -8,12 +8,20 @@
 2. 在[腾讯云开发控制台](https://console.cloud.tencent.com/tcb)选择或创建 CloudBase 环境。开通前核对套餐和用量费用。进入静态网站托管，记录环境 ID 和 HTTPS 访问域名。确认资源可以匿名下载。生产环境建议配置自定义域名，参见[静态托管说明](https://docs.cloudbase.net/hosting/manage)。
 3. 在微信后台把托管域名加入 downloadFile 合法域名。在发布窗口展开 **发布配置**，填入上面三项并保存。域名包含 https://，不带路径。工具自动拼接 `/wxgame/PatternSanctuary/`。配置保存在 Git 忽略的 `Tools/WeChatTarget.json`，字段为 `app`、`envId`、`origin`。
 4. 在微信开发者工具扫码登录，在安全设置开启服务端口。若启用了 CLI 令牌，让编辑器继承 `WECHAT_DEVTOOLS_CLI_TOKEN`。在发布窗口点 **腾讯云登录** 完成浏览器授权，再点 **检查连接**。读取成功后，首次上传才能验证写权限。
-5. 点 **构建并生成预览码**。也可以先 **仅本地构建**，在历史页选 **仅同步云资源** 单独验证托管，再点 **重新预览**。检查真机首次下载、加载页版本、安全区、进入避难所、战斗、前后台恢复及二次启动。确认开发者工具显示的实际包体和真机内存占用。
+5. 点 **构建并生成预览码**。也可以先 **仅本地构建**，在历史页选 **增量同步 CDN**（旧版为 **仅同步云资源**） 单独验证托管，再点 **重新预览**。检查真机首次下载、加载页版本、安全区、进入避难所、战斗、前后台恢复及二次启动。确认开发者工具显示的实际包体和真机内存占用。
 6. 在 **历史与回滚** 对同一构建上传开发版。核对微信后台的版本号和备注，再按需设置体验版、提交审核、正式发布。脚本止于开发版上传。若上传超时，先核对后台再重试。
 
-## 增量 CDN 图片缓存（试验）
+## AssetBundle 按需加载 · 增量 CDN
 
-在「构建与上传」勾选「增量 CDN 图片缓存」，或给 BuildWeChat.ps1 增加 -Incremental。仅作用于新构建，默认关闭。旧版归档无需迁移。这个开关独立于编辑器无损预览，使用常规微信构建的图片和导入设置。
+在「余烬小屋 → 微信发布管理 → 构建与上传」默认选择此模式。保存项目后点「仅本地构建」，在 Builds/AsyncTrial-编号 副本完成无损编码、功能分包、每个 Boss 独立打包、微信导出和离线检查。环境准备见 [AB 构建说明](Bundles/README.md)，可用 PS_ART_PYTHON 指定 Python，PS_WX_SDK 指定 SDK。
+
+- 发布历史保留 Builds/Releases/1.0.0_017，独立备份在 Builds/Baselines/1.0.0_017。后续编号跳过历史归档、基准及已用试验目录。仅本地构建不会上传。
+- 在历史详情打开包体报告。后续同 CDN 构建可打开相对 Build 017 的增量对比。基准差异用于估算已有缓存的复用量，首次部署到空环境仍需全部 CDN 文件。
+- 点击「查看待上传（只读）」才会查询云端清单并列出缺失文件及体积。执行增量同步时会重新查询、上传缺失文件并校验。预览和上传也会先同步 CDN，随后调用微信工具。只需离线对比时请使用本地报告。
+
+## 图片增量 CDN（旧版）
+
+在「构建与上传」选择「图片增量 CDN（旧版）」，或给 BuildWeChat.ps1 增加 -Incremental。仅作用于新构建，默认关闭。旧版归档无需迁移。这个开关独立于编辑器无损预览，使用常规微信构建的图片和导入设置。
 
 - 常规构建已转成 .bytes 且不小于 64 KiB 的图片独立打包。启动封面、原生图集、音频、模型、场景等仍在基础数据中。外置图片目录是 wxgame/PatternSanctuary/art/，文件名由实际内容 SHA256 决定。代码包携带 ps-art.json，固定当前版本的资源清单及加载页版本号。不会改写线上共享版本指针。
 - 发布前按云端文件清单排除已上传对象，先部署缺失的图片，再部署缺失的基础包。首次公网 SHA256 校验后在本机 Builds/Releases 保存校验记录。域名、环境、路径、SHA256、大小、ETag 或修改时间不匹配时需要重新核对。远端长度异常会阻止同名覆盖。日志统计成功同步的文件字节数，不含请求头和失败重试。
@@ -37,9 +45,9 @@ pwsh -NoProfile -File Tools/TestCdnArt.ps1 -Stage Builds/Optimization/WXOptimize
 本地构建和生成预览码都会先在独立副本中整理图片。首次构建请按[发布资源整理](ReleaseArt.md)准备 Python 依赖，检查逐图报告和解码结果。
 
 - 构建读取磁盘文件，开始前请保存场景和资源。版本号为三段数字，构建时同步到 Player Settings。导出成功并完成打包校验后递增 `Tools/WeChatBuild.txt`。打包时不要并行改动源文件。
-- 仅在 `Builds/Optimization/WXOptimized/PatternSanctuary` 副本注入微信 SDK、胶囊安全区宏和版本标签。使用 FirstScene → ShelterHome，默认随未压缩的引擎数据包下载，可通过增量选项拆分大图。构建日志在副本的上一级。
-- `Builds/WeChat-Optimized` 是默认导出位置。旧目录被占用时新导出会带时间戳，最近成功打包的目录名见 `Builds/WeChatLatest.txt`。正常情况下旧导出改名为 `Previous-时间戳`。归档在 `Builds/Releases/版本_编号`，包含 minigame、wxgame/PatternSanctuary 和 manifest.json。请单独备份归档。手动导入微信工具时使用副本，避免改动归档。
-- 上传只部署缺失的基础数据与增量图片，校验通过后才调用微信 CLI。成功后保存 preview.png、preview.jpg 或 upload.json。可用历史包重新预览或上传，无法直接回退线上版本。切换账号或环境后请重新构建。
+- 旧模式仅在 `Builds/Optimization/WXOptimized/PatternSanctuary` 副本注入微信 SDK、胶囊安全区宏和版本标签。使用 FirstScene → ShelterHome，默认随未压缩的引擎数据包下载，可通过增量选项拆分大图。构建日志在副本的上一级。
+- `Builds/WeChat-Optimized` 是旧模式默认导出位置。旧目录被占用时新导出会带时间戳，最近成功打包的目录名见 `Builds/WeChatLatest.txt`。正常情况下旧导出改名为 `Previous-时间戳`。归档在 `Builds/Releases/版本_编号`，包含 minigame、wxgame/PatternSanctuary 和 manifest.json。请单独备份归档。手动导入微信工具时使用副本，避免改动归档。
+- 上传只部署缺失的基础数据、AB 或增量图片，校验通过后才调用微信 CLI。成功后保存 preview.png、preview.jpg 或 upload.json。可用历史包重新预览或上传，无法直接回退线上版本。切换账号或环境后请重新构建。
 - **云端资源** 默认只读扫描。版本状态由本机手工标记。确认微信后台和旧客户端不再引用后才可退役。普通包保护 7 天，曾标记正式的包保护 30 天，最近两个退役稳定包保留。多机发布须先汇总归档。删除需单文件确认、重新扫描和校验备份。
 
 ## 在另一台 Windows 机器准备工具

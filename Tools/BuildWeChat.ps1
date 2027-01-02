@@ -2,6 +2,7 @@ param(
     [string]$Editor='D:/WorkSpace/GAPEN/Tools/Tuanjie/1.11.1/Editor/Tuanjie.exe',
     [string]$Sdk=$env:PS_WX_SDK,
     [int]$ReleasePid=0,
+    [int]$MinimumBuildNumber=1,
     [switch]$Incremental
 )
 $ErrorActionPreference='Stop'
@@ -66,7 +67,7 @@ try {
     if (!$versionLine) { throw 'Expected a game version such as 0.1.0' }
     $version=$versionLine.Matches[0].Groups[1].Value
     $counter="$PSScriptRoot/WeChatBuild.txt"
-    $number=1 + [int](Get-Content -LiteralPath $counter -Raw)
+    $number=[Math]::Max($MinimumBuildNumber,1 + [int](Get-Content -LiteralPath $counter -Raw))
     $label="v$version (Build {0:D3})" -f $number
     Write-Host $label
     $art="$project/Assets/Art/Resources"

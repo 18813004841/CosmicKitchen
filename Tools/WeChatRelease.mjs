@@ -65,6 +65,13 @@ function catalog(game) {
         ensure(!objects.has(name)||objects.get(name).bytes===bytes,'图片长度冲突')
         objects.set(name,{key:prefix+'/'+name,bytes,sha256:hex,url:cdn+'/'+name})
     }
+    if(index.files.some(i=>i.phase!==undefined)){
+        for(const i of index.files){
+            ensure(typeof i.phase==='string' && i.phase && Array.isArray(i.paths) && i.paths.length &&
+                Array.isArray(i.deps) && i.deps.every(d=>names.has(d) && d!==i.key),'AB 依赖清单异常 '+i.key)
+        }
+        ensure(names.has('home_scene') && index.files.some(i=>i.phase==='home'),'缺少仓库场景或启动包')
+    }
     return [...objects.values()]
 }
 export function inspect(dir) {
@@ -89,7 +96,7 @@ export function inspect(dir) {
     const extra=art.length?{art,artBytes:art.reduce((s,a)=>s+a.bytes,0)}:{}
     return {key,bytes:size,sha256:sha(file),url:cdn+'/'+path.basename(key),...extra,...digest(game)}
 }
-export function archive(base,source,note,role='测试',revision=null) {
+export function archive(base,source,note,role='测试',revision=null,reports=null) {
     const label=text(path.join(source,'version.txt'))
     const match=/^v(\d+\.\d+\.\d+) \(Build (\d{3,})\)$/.exec(label)
     ensure(match,'缺少构建版本号')
@@ -117,6 +124,27 @@ export function archive(base,source,note,role='测试',revision=null) {
     const art = path.join(source,'art-report.json')
     if (fs.existsSync(art)) fs.copyFileSync(art,path.join(temp,'art-report.json'))
     const m={id,app,envId,version,number,label,note,role,revision,created:now(),updated:now(),status:'已归档',events:[],...inspect(temp)}
+    if(reports){
+        const index=json(path.join(src,'ps-art.json'))
+        ensure(index.files.every(i=>i.phase && i.paths && i.deps),'不是 AB 构建')
+        const summary=json(plain(path.join(reports,'summary.json')))
+        ensure(summary.id===id && summary.sizes['全部 AB']===m.artBytes &&
+            summary.sizes['全量含代码']===m.bytes+m.codeBytes+m.artBytes,'AB 构建报告与文件不一致')
+        m.bundleCount=index.files.length
+        m.startBytes=summary.coldStart['新玩家首次到仓库（含代码和基础数据）']
+        for(const f of ['summary.json','sizes.csv','包体报告.md'])
+            fs.copyFileSync(plain(path.join(reports,f)),path.join(temp,f))
+        if(id!=='1.0.0_017' && fs.existsSync(path.join(reports,'delta.json'))){
+            const d=json(plain(path.join(reports,'delta.json')))
+            ensure(d.to===id && d.from==='1.0.0_017' && d.full===m.bytes+m.artBytes,'增量对比版本异常')
+            m.baseline=d.from
+            m.deltaBytes=d.cdn
+            m.reused=d.unchanged
+            m.updateBytes=d.routes[0].cdn
+            for(const f of ['delta.json','delta.csv','更新对比.md'])
+                fs.copyFileSync(plain(path.join(reports,f)),path.join(temp,f))
+        }
+    }
     save(path.join(temp,'manifest.json'),m)
     fs.renameSync(temp,dest)
     return m
@@ -231,13 +259,22 @@ function identity(file,row) {
     if(!row || Number(row.size)!==file.bytes || !row.eTag || !row.lastModified) return null
     return hash(JSON.stringify([envId,file.url,file.sha256,file.bytes,row.eTag,row.lastModified]))
 }
-export async function syncObjects(m,rows,receipts,upload,refresh,verifyRemote=verify) {
+export function planObjects(m,rows) {
     const objects=[...(m.art||[]),m], known=new Map(rows.map(r=>[r.key,r]))
     const missing=objects.filter(o=>!known.has(o.key))
     for(const item of objects){
         const remote=known.get(item.key)
         if(remote) ensure(Number(remote.size)===item.bytes,'远端同名文件长度不符，停止发布 '+item.key)
     }
+    return {objects,known,missing,bytes:missing.reduce((s,o)=>s+o.bytes,0)}
+}
+function describePlan(m,rows){
+    const plan=planObjects(m,rows)
+    console.log('云端缺少 '+plan.missing.length+' 个文件，待上传 '+(plan.bytes/1e6).toFixed(3)+' MB')
+    return plan
+}
+export async function syncObjects(m,rows,receipts,upload,refresh,verifyRemote=verify) {
+    const {objects,known,missing}=planObjects(m,rows)
     if(missing.length){
         await upload(missing)
         rows=await refresh()
@@ -317,13 +354,54 @@ function latestExport() {
     ensure(/^WeChat-Optimized(?:-\d{8}-\d{6})?$/.test(name),'导出目录名异常')
     return plain(path.join(builds,name))
 }
+export function nextNumber(root=builds,counter=text(path.join(tools,'WeChatBuild.txt'))){
+    ensure(/^\d+$/.test(counter),'构建计数器异常')
+    let last=Number(counter)
+    for(const [folder,pattern] of [['',/^AsyncTrial-(\d+)$/],['Baselines',/^\d+\.\d+\.\d+_(\d+)$/],['Releases',/^\d+\.\d+\.\d+_(\d+)$/]]){
+        const dir=path.join(root,folder)
+        if(!fs.existsSync(dir))continue
+        for(const item of fs.readdirSync(dir,{withFileTypes:true})){
+            const match=pattern.exec(item.name)
+            if(item.isDirectory() && match)last=Math.max(last,Number(match[1]))
+        }
+    }
+    ensure(last<999999,'构建编号超出范围')
+    return last+1
+}
+function bundleArchive(number,version,note,rev){
+    const work=plain(path.join(builds,'AsyncTrial-'+number))
+    const src=plain(path.join(work,'Export'))
+    const id=version+'_'+number
+    ensure(text(path.join(src,'version.txt'))==='v'+version+' (Build '+number+')','导出版本与发布请求不一致')
+    const expected=json(plain(path.join(work,'Distribution',id,'manifest.json')))
+    const kit=json(path.join(src,'minigame/wx-game-kit/config.json'))
+    ensure(expected.id===id && expected.codeHash===digest(path.join(src,'minigame')).codeHash &&
+        expected.sha256===sha(plain(path.join(src,'webgl',kit.launch.data.fileMD5+'.data.bin'))),'AB 导出文件已变化')
+    if(id==='1.0.0_017'){
+        const baseline=json(path.join(builds,'Baselines',id,'manifest.json'))
+        ensure(baseline.codeHash===expected.codeHash && baseline.sha256===expected.sha256,'与 Build 017 基准不一致')
+    }
+    return archive(home,src,note,'测试',rev,work)
+}
 function build(q) {
     const version=text(path.join(project,'ProjectSettings/ProjectSettings.asset')).match(/^\s*bundleVersion:\s*(\d+\.\d+\.\d+)\s*$/m)?.[1]
     ensure(version===q.version,'版本号未同步，请保存团结引擎 Player 设置')
     const rev={commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--','.')!==''}
     const bundled=path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe')
     const shell=process.env.PS_WX_PWSH||(fs.existsSync(bundled)?bundled:'pwsh.exe')
-    run(shell,['-NoProfile','-File',path.join(tools,'BuildWeChat.ps1'),'-Editor',q.editor,'-ReleasePid',String(process.pid),...(q.incremental===true?['-Incremental']:[])],
+    const next=nextNumber()
+    if(q.bundles===true){
+        ensure(!q.incremental,'不能混用图片增量和 AB 模式')
+        const number=String(next).padStart(3,'0')
+        console.log('本地构建 AB · v'+version+' Build '+number)
+        run(shell,['-NoProfile','-File',path.join(tools,'Bundles/Build.ps1'),'-Editor',q.editor,'-BuildNumber',number],
+            {cwd:project,timeout:0,stdio:['ignore','inherit','inherit']})
+        const m=bundleArchive(number,version,q.note,rev)
+        check(m)
+        save(path.join(tools,'WeChatBuild.txt'),next)
+        return m
+    }
+    run(shell,['-NoProfile','-File',path.join(tools,'BuildWeChat.ps1'),'-Editor',q.editor,'-ReleasePid',String(process.pid),'-MinimumBuildNumber',String(next),...(q.incremental===true?['-Incremental']:[])],
         {cwd:project,timeout:0,stdio:['ignore','inherit','inherit']})
     const source=latestExport()
     ensure((q.incremental===true)===fs.existsSync(path.join(source,'minigame/ps-art.json')),'构建与增量选项不一致')
@@ -331,6 +409,12 @@ function build(q) {
 }
 async function execute(q) {
     const {action,id,mode}=q
+    if(action==='import017' && mode==='local'){
+        const baseline=bundleArchive('017','1.0.0','Build 017 · AB 本地对比基准',null)
+        check(baseline)
+        record(baseline,'本地基准已归档')
+        return
+    }
     if(offline && !(action==='import'||action==='role'||(['new','reuse'].includes(action)&&mode==='local')))
         throw Error('离线模式，请先配置 Tools/WeChatTarget.json 并重新构建')
     if(action==='import'){
@@ -352,6 +436,18 @@ async function execute(q) {
     if(action==='login'){
         run(process.execPath,[cli,'login','--flow','web'],{timeout:300000})
         console.log('腾讯云授权完成')
+        return
+    }
+    if(action==='plan'){
+        const m=load(id)
+        check(m)
+        const plan=describePlan(m,list())
+        const files=m.art?json(path.join(home,id,'minigame/ps-art.json')).files:[]
+        for(const o of plan.missing){
+            const name=o===m?'基础数据':files.find(f=>o.key.endsWith('/'+f.hash+'.bin'))?.key
+            console.log((name||o.key)+'  '+(o.bytes/1e6).toFixed(3)+' MB')
+        }
+        console.log('只读清单检查完成。未上传文件，未下载公网资源校验。')
         return
     }
     if(action==='role'){
@@ -393,12 +489,17 @@ async function execute(q) {
     const m=action==='new'?build(q):load(id)
     try {
         check(m)
+        if(m.bundleCount){
+            console.log(m.bundleCount+' 个 AB，CDN 全量 '+((m.bytes+m.artBytes)/1e6).toFixed(3)+' MB')
+            if(m.baseline)console.log('对比 '+m.baseline+'，可复用 '+m.reused+' 个 AB，预计新增 CDN '+(m.deltaBytes/1e6).toFixed(3)+' MB。实际同步按云端文件清单执行。')
+        }
         if(mode==='local'){record(m,'本地校验通过');return}
         if(m.role==='退役' && mode!=='cloud') m.role='测试'
         record(m,'正在核对腾讯云')
         const rows=list()
         const receiptFile=path.join(home,'verified-'+hash(envId+cdn)+'.json')
         const receipts=fs.existsSync(receiptFile)?json(plain(receiptFile)):{}
+        describePlan(m,rows)
         const stats=await syncObjects(m,rows,receipts,items=>uploadObjects(m,items),list)
         save(receiptFile,receipts)
         record(m,'云资源校验通过，上传 '+stats.uploaded+' 字节，公网校验下载 '+stats.downloaded+' 字节')

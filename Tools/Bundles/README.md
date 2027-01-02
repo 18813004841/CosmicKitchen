@@ -1,21 +1,21 @@
 # 微信小游戏异步资源本地构建
 
-在仓库根目录用 PowerShell 7 运行下面的命令。需要团结引擎 1.11.1 及微信模块、Node、Python 3.12+ 和 Pillow。沿用已有的 Builds/WXBuild/SDK 与 Builds/DeepLocal/libwebp-1.6.0.tar.gz。按编号创建独立目录。若同一编号目录已存在，先保留旧目录并换用新编号。保留 Builds/Baselines/1.0.0_015 作为比较基线。
+在仓库根目录用 PowerShell 7 运行下面的命令。需要团结引擎 1.11.1 及微信模块、Node、Python 3.12+ 和 Pillow。沿用已有的 Builds/WXBuild/SDK 与 Builds/DeepLocal/libwebp-1.6.0.tar.gz。按编号创建独立目录。若同一编号目录已存在，先保留旧目录并换用新编号。保留 Builds/Baselines/1.0.0_017 作为比较基线。
 
 ```powershell
-./Tools/Bundles/Build.ps1 -BuildNumber 16
+./Tools/Bundles/Build.ps1 -BuildNumber 18
 ```
 
-可用 -Editor 和 -Python 指定可执行文件。-PackageOnly 仅整理已有且通过检查的构建。编号仅用于本地标签，不递增正式版本，不改最新版本指针，不调用微信上传或云端部署。编辑器的原发布入口保持原流程。
+可用 -Editor 和 -Python 指定可执行文件。-PackageOnly 仅整理已有且通过检查的构建。编号仅用于本地标签，不递增正式版本，不改最新版本指针，不调用微信上传或云端部署。微信发布管理默认调用此脚本，成功归档后由发布管理更新编号。
 
 ## 输出
 
-- Builds/AsyncTrial-016/Bundles 中是按功能命名的 AB 和引擎清单。
+- Builds/AsyncTrial-018/Bundles 中是按功能命名的 AB 和引擎清单。
 - Export 是本地微信导出。Distribution 中是按已有发布工具格式生成的归档，minigame 包含代码与 ps-art.json，wxgame 包含基础数据与按 SHA-256 命名的 AB。ZIP 保留该目录结构。未部署时线上地址无法加载新文件。
 - 包体报告.md、sizes.csv、summary.json 为体积和模拟结果。构建日志为 build.log，编辑器测试为 check.log。调试符号单独保存在 Symbols。
-- 用 `./Tools/TestCdnArt.ps1 Builds/AsyncTrial-016/Game/CdnStaging -BaselineZip Builds/Baselines/1.0.0_015/PatternSanctuary-AB-1.0.0_015.zip` 可离线测试客户端缓存复用、损坏重试和写入失败处理。
+- 用 `./Tools/TestCdnArt.ps1 Builds/AsyncTrial-018/Game/CdnStaging -BaselineZip Builds/Baselines/1.0.0_017/PatternSanctuary-AB-1.0.0_017.zip` 可离线测试客户端缓存复用、损坏重试和写入失败处理。
 
-- 更新对比.md、delta.csv、delta.json 按 Build 015 本地清单模拟增量，列出分阶段下载量与更新对象。模拟不查询云端。原 Build 015 未发布，实际增量取决于线上已有对象和用户缓存。
+- 更新对比.md、delta.csv、delta.json 按 Build 017 本地清单模拟增量，列出分阶段下载量与更新对象。模拟不查询云端。Build 017 只在本地归档，实际增量取决于线上已有对象和用户缓存。
 
 ## 加载策略
 
@@ -24,12 +24,18 @@
 | 阶段 | 行为 |
 |---|---|
 | 启动 | 内置封面，异步加载仓库所需资源、窗外天空和场景。读取存档，按场上建筑和下一级预览补齐图集。旧界面隐藏角色不会自动加载。 |
-| 仓库 | 开启音乐时异步加载音轨。仓库保持活动两秒后，在引擎报告局域网连接时预取阵容。网络类型判断依赖平台返回值。 |
-| 出战准备 | 先准备阵容图、窗口和所需等级图集。选人期间准备模型、战斗通用包和所选地图。阵容展示背景只在用户打开预览时加载。 |
+| 仓库 | 开启音乐时异步加载音轨。仓库保持活动两秒后，在引擎报告局域网连接时预取阵容与英雄卡牌。背包、图鉴、商店和城镇也会按需请求英雄卡牌。网络类型判断依赖平台返回值。 |
+| 出战准备 | 先准备阵容图、窗口和所需等级图集。选人期间准备模型、战斗通用包、所选地图与本局 Boss。阵容展示背景只在用户打开预览时加载。 |
 | 战斗 | 进入前检查必需依赖，战斗中预取结算包。根据实际战利品补齐卡片和建筑。 |
 | 返回 | 移除未开始的战斗预取，当前单包任务完成后释放战斗、地图、模型、阵容和战斗音乐的包及预热引用，再扫描未使用资源。磁盘缓存和仓库共享资源继续保留。 |
 
 BundleGate 按包串行调度，前台操作优先，已启动的单包任务会先完成。相同资源的后台请求合并。前台按缺失包大小加权显示进度，包含读取缓存、网络下载和挂载阶段，MB 代表本次准备量。失败时可点击重试。部分资源通过 LoadAssetAsync 预读，常用图片按帧解码。单张图片解码、部分对象创建和同步读取本地缓存仍会占用主线程。
+
+## Boss 资源
+
+构建副本按 BossRoster 的八种模型分别打包。BundleBuild 先从副本的 BattleAssets 中移除 Boss 引用，保留普通怪物。若任一 AB 仍硬依赖 Boss 包，构建会失败。原工程和模型未改动。
+
+外界沿用原有随机种子算法，出战准备阶段只抽取一次，并把抽中的单位、同一随机数生成器传给 WorldPopulation。1～3 级无 Boss，4 级起每局有三分之一概率遇到一只。竞技场根据属性固定选一只，第 5、10 波共享。出战前等待本局需要的包，离场后释放该包，磁盘缓存可跨局复用。
 
 ## 本地验证范围
 

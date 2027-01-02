@@ -1,10 +1,14 @@
 param(
     [string]$Editor='D:/WorkSpace/GAPEN/Tools/Tuanjie/1.11.1/Editor/Tuanjie.exe',
-    [string]$Python='python',
-    [ValidateRange(1,999999)][int]$BuildNumber=16,
+    [string]$Python=$env:PS_ART_PYTHON,
+    [ValidateRange(1,999999)][int]$BuildNumber=18,
     [switch]$PackageOnly
 )
 $ErrorActionPreference='Stop'
+if (!$Python) {
+    $Python="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe"
+    if (!(Test-Path -LiteralPath $Python)) { $Python='python' }
+}
 $tools=Split-Path $PSScriptRoot
 $work=[IO.Path]::GetFullPath("$tools/../Builds/AsyncTrial-$($BuildNumber.ToString('000'))")
 $project="$work/Game"
@@ -16,12 +20,15 @@ $env:PS_WX_CDN=$config.cdn
 $env:PS_WX_OUTPUT="$work/Export"
 function Invoke-BundleEditor([string]$step,[string]$flags) {
     $log="$work/$step.log"
+    Write-Host "AB $step  $log"
     $process=Start-Process -FilePath $Editor -ArgumentList "-batchmode -nographics -forgetProjectPath -projectPath `"$project`" -buildTarget MiniGame -minigamesubplatform weixin $flags -logFile `"$log`"" -WindowStyle Hidden -PassThru
     $process.WaitForExit()
     if ($process.ExitCode) {throw "Failed at $step. See $log"}
 }
 if (!$PackageOnly) {
     if (Test-Path $work) {throw "Preserve the previous directory before building again: $work"}
+    if (!(Test-Path "$tools/../Builds/DeepLocal/libwebp-1.6.0.tar.gz")) {throw 'Missing Builds/DeepLocal/libwebp-1.6.0.tar.gz'}
+    Write-Host "AB build $BuildNumber - lossless staging"
     & $Python "$tools/DeepLocal/stage.py" $Editor --bundles $BuildNumber
     if ($LASTEXITCODE) {throw 'Lossless preparation failed'}
     Invoke-BundleEditor import '-quit'

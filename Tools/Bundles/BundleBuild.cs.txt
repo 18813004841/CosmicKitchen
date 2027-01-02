@@ -29,6 +29,16 @@ public static class BundleBuild
         Directory.CreateDirectory(dir);
         Directory.CreateDirectory(stage+"/art");
 
+        // Remove hard references in the disposable project before dependency collection.
+        var models=Sanctuary.World.BossRoster.Models.ToArray();
+        var bosses=index.files.Where(i=>i.key.StartsWith("boss_")).ToArray();
+        if(!models.OrderBy(s=>s).SequenceEqual(bosses.Select(i=>Path.GetFileNameWithoutExtension(i.paths.Single())).OrderBy(s=>s)))
+            throw new Exception("Boss bundle roster mismatch");
+        var units=AssetDatabase.LoadAssetAtPath<Sanctuary.World.BattleAssets>("Assets/Configs/Packed/BattleAssets.asset");
+        units.monsters=units.monsters.Where(m=>!models.Contains(m.name)).ToArray();
+        EditorUtility.SetDirty(units);
+        AssetDatabase.SaveAssets();
+
         // Bake bindings before dependency collection, so no source atlas texture enters the scene AB.
         var scene=EditorSceneManager.OpenScene("Assets/Scenes/ShelterHome.unity");
         if(!UnityEngine.Object.FindObjectOfType<LocalAtlas>()){
@@ -45,6 +55,7 @@ public static class BundleBuild
         foreach(var item in index.files){
             string name=item.key+".ab";
             item.deps=manifest.GetDirectDependencies(name).Select(s=>Path.GetFileNameWithoutExtension(s)).OrderBy(s=>s).ToArray();
+            if(item.deps.Any(d=>d.StartsWith("boss_")))throw new Exception("Unexpected hard Boss dependency: "+name);
             var bytes=File.ReadAllBytes(dir+"/"+name);
             item.bytes=bytes.Length;
             item.hash=Hash(bytes);

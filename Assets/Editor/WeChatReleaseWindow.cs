@@ -15,14 +15,16 @@ namespace Sanctuary.EditorTools
     {
         [Serializable] class Request
         {
-            public bool incremental;
+            public bool incremental, bundles;
             public string action, mode, id, role, key, version, note, editor;
         }
 #pragma warning disable 0649
         [Serializable] class Release
         {
             public string app, envId, id, label, note, role, status, key, updated;
-            public long bytes, codeBytes, artBytes;
+            public long bytes, codeBytes, artBytes, startBytes, deltaBytes, updateBytes;
+            public int bundleCount, reused;
+            public string baseline;
         }
         [Serializable] class Resource
         {
@@ -46,7 +48,10 @@ namespace Sanctuary.EditorTools
         Scan report;
         Process task;
         int tab;
-        bool failed, incremental;
+        bool failed;
+        int buildMode, reservedNumber;
+        static readonly string[] BuildModes = { "AssetBundle 按需加载 · 增量 CDN", "整包资源", "图片增量 CDN（旧版）" };
+        static string MB(long n) => (n/1000000d).ToString("F3")+" MB";
         string qrId;
         bool Busy => task != null;
 
@@ -81,6 +86,17 @@ namespace Sanctuary.EditorTools
             report = null;
             try
             {
+                reservedNumber=0;
+                foreach(var folder in new[]{Path.Combine(Project,"Builds"),Path.Combine(Project,"Builds/Baselines"),Home})
+                {
+                    if(!Directory.Exists(folder)) continue;
+                    foreach(var entry in Directory.EnumerateDirectories(folder))
+                    {
+                        var match=Regex.Match(Path.GetFileName(entry),@"^(?:AsyncTrial-|\d+\.\d+\.\d+_)(\d+)$");
+                        if(match.Success && int.TryParse(match.Groups[1].Value,out var n))
+                            reservedNumber=Math.Max(reservedNumber,n);
+                    }
+                }
                 if (!Directory.Exists(Home)) return;
                 foreach (string dir in Directory.GetDirectories(Home))
                 {
@@ -143,6 +159,8 @@ namespace Sanctuary.EditorTools
                 EditorUtility.DisplayDialog("版本号格式错误", "请填写三段数字，例如 0.1.4。", "确定");
                 return;
             }
+            if (mode == "preview" && !EditorUtility.DisplayDialog("生成微信预览码",
+                "将同步缺失的腾讯云资源并调用微信预览。只需本地检查时请选择仅本地构建。","同步并预览","取消")) return;
             if (mode == "upload" && !EditorUtility.DisplayDialog("上传微信开发版本",
                 (build ? version : id) + " 将同步腾讯云资源并上传开发版。可能更新此开发者关联的体验版。不会提交审核或公开发布。",
                 "上传开发版", "取消")) return;
@@ -154,7 +172,7 @@ namespace Sanctuary.EditorTools
                     if (PlayerSettings.bundleVersion != version) PlayerSettings.bundleVersion = version;
                     AssetDatabase.SaveAssets();
                 }
-                var request = new Request {action=action,mode=mode,id=id,role=role,key=key,incremental=incremental,
+                var request = new Request {action=action,mode=mode,id=id,role=role,key=key,incremental=buildMode==2,bundles=buildMode==0,
                     version=version, note=build ? note.Trim() : "", editor=EditorApplication.applicationPath};
                 string input = Path.Combine(Home,"request-"+Guid.NewGuid().ToString("N")+".json");
                 File.WriteAllText(input, JsonUtility.ToJson(request), new UTF8Encoding(false));
@@ -254,6 +272,7 @@ namespace Sanctuary.EditorTools
         {
             string counter = Path.Combine(Project,"Tools/WeChatBuild.txt");
             int.TryParse(File.Exists(counter)? File.ReadAllText(counter).Trim() : "0", out int last);
+            last=Math.Max(last,reservedNumber);
             GUILayout.Space(10);
             GUILayout.Label($"项目版本   {PlayerSettings.bundleVersion}       下次构建   Build {last+1:000}",EditorStyles.boldLabel);
             version = EditorGUILayout.TextField("新版本号",version);
@@ -266,8 +285,15 @@ namespace Sanctuary.EditorTools
             }
             EditorGUILayout.EndHorizontal();
             note = EditorGUILayout.TextField("更新说明",note);
-            incremental = EditorGUILayout.ToggleLeft("增量 CDN 图片缓存（试验，仅新构建）", incremental);
-            if (incremental) EditorGUILayout.HelpBox("大图按内容独立上传。首次进入前下载，更新时复用本机缓存。基础数据仍整包更新。", MessageType.Info);
+            buildMode=EditorGUILayout.Popup("资源方案",buildMode,BuildModes);
+            if (buildMode==0)
+            {
+                bool hasBaseline=File.Exists(Path.Combine(Project,"Builds/Baselines/1.0.0_017/ps-art.json"));
+                EditorGUILayout.HelpBox("无损编码、按功能分包、Boss 按关卡加载。仅本地构建不会连接发布平台。"+
+                    (hasBaseline?" 构建后与 Build 017 对比，实际上传按云端缺失文件计算。":" 缺少 Build 017 本地基准，无法估算增量。"),
+                    hasBaseline?MessageType.Info:MessageType.Warning);
+            }
+            if (buildMode==2) EditorGUILayout.HelpBox("旧版图片增量模式，首次进入前下载大图，更新时复用本机缓存。", MessageType.Info);
             EditorGUILayout.HelpBox("构建时会保存项目版本号，在工程副本中导出、校验并归档。预览和上传会先检查授权，再同步腾讯云并校验公网文件。微信登录请在开发者工具中完成。", MessageType.Info);
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button("仅本地构建",GUILayout.Height(34))) Run("new","local");
@@ -281,18 +307,33 @@ namespace Sanctuary.EditorTools
         {
             EditorGUILayout.HelpBox("状态仅在本机记录。请按微信后台实际情况标记。回滚会重新上传历史开发包，不会切换正式线上版本。", MessageType.Info);
             if (GUILayout.Button("导入现有 WeChat-Optimized 构建（不覆盖历史）")) Run("import");
+            if (!history.Any(m=>m.id=="1.0.0_017") && File.Exists(Path.Combine(Project,"Builds/AsyncTrial-017/Export/version.txt")) &&
+                GUILayout.Button("导入 Build 017 本地基准")) Run("import017","local");
             if (history.Count==0) GUILayout.Label("暂无归档");
             foreach (var m in history)
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 GUILayout.Label(m.label+"   ["+m.role+"]   "+m.status,EditorStyles.boldLabel);
-                GUILayout.Label($"{m.note}    代码目录 {m.codeBytes/1048576f:F2} MiB    云资源 {(m.bytes+m.artBytes)/1048576f:F2} MiB",EditorStyles.wordWrappedLabel);
-                GUILayout.Label(m.key);
+                if(m.bundleCount>0) GUILayout.Label($"{m.note}    微信代码 {MB(m.codeBytes)}    基础数据 {MB(m.bytes)}",EditorStyles.wordWrappedLabel);
+                else GUILayout.Label($"{m.note}    代码目录 {m.codeBytes/1048576f:F2} MiB    云资源 {(m.bytes+m.artBytes)/1048576f:F2} MiB",EditorStyles.wordWrappedLabel);
+                if(m.bundleCount>0)
+                {
+                    GUILayout.Label($"{m.bundleCount} 个 AB    首屏 {MB(m.startBytes)}    CDN 全量 {MB(m.bytes+m.artBytes)}",EditorStyles.wordWrappedLabel);
+                    if(!string.IsNullOrEmpty(m.baseline))
+                        GUILayout.Label($"对比 {m.baseline}    复用 {m.reused} 个 AB    预计增量 {MB(m.deltaBytes)}    旧缓存首屏 CDN {MB(m.updateBytes)}",EditorStyles.wordWrappedLabel);
+                    EditorGUILayout.BeginHorizontal();
+                    using(new EditorGUI.DisabledScope(m.envId=="offline" || m.app!=target.app || m.envId!=target.envId))
+                        if(GUILayout.Button("查看待上传（只读）")) Run("plan","",m.id);
+                    if(GUILayout.Button("打开包体报告")) EditorUtility.OpenWithDefaultApp(Path.Combine(Home,m.id,"包体报告.md"));
+                    if(!string.IsNullOrEmpty(m.baseline) && GUILayout.Button("打开增量对比")) EditorUtility.OpenWithDefaultApp(Path.Combine(Home,m.id,"更新对比.md"));
+                    EditorGUILayout.EndHorizontal();
+                }
+                else GUILayout.Label(m.key);
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button("校验归档")) Run("reuse","local",m.id);
                 using (new EditorGUI.DisabledScope(m.envId=="offline" || m.app!=target.app || m.envId!=target.envId))
                 {
-                    if (GUILayout.Button("仅同步云资源") && EditorUtility.DisplayDialog("同步腾讯云资源",
+                    if (GUILayout.Button(m.bundleCount>0?"增量同步 CDN":"仅同步云资源") && EditorUtility.DisplayDialog("同步腾讯云资源",
                         m.label+" 将上传缺失资源并校验公网文件。不会上传微信代码。","同步","取消"))
                         Run("reuse","cloud",m.id);
                     if (GUILayout.Button("重新预览")) Run("reuse","preview",m.id);

@@ -18,6 +18,17 @@ public static class ABChecks
     static Expedition trip;
     static int frame;
     static string error;
+    static int arena;
+    static string[] MountedBosses()=>BossRoster.Models.Where(m=>CdnArt.Has(CdnArt.BossKey(m))).ToArray();
+    static void VerifySpawn(UnitData unit)
+    {
+        var assets=Resources.Load<BattleAssets>("BattleAssets");
+        Require(!assets.monsters.Any(m=>BossRoster.Models.Contains(m.name)),"Boss hard reference");
+        var actor=assets.Spawn(unit,Vector3.zero,null);
+        Require(actor && actor.name.StartsWith(unit.model),"Wrong prefab "+unit.model);
+        Object.Destroy(actor.gameObject);
+        Debug.Log("AB BOSS OK "+unit.model);
+    }
     static ABChecks(){
         EditorApplication.update+=Tick;
         Application.logMessageReceived+=(msg,trace,type)=>{
@@ -26,7 +37,7 @@ public static class ABChecks
     }
     public static void Run(){
         EditorSceneManager.OpenScene("Assets/Scenes/FirstScene.scene");
-        SessionState.SetFloat(Key,(float)EditorApplication.timeSinceStartup+160);
+        SessionState.SetFloat(Key,(float)EditorApplication.timeSinceStartup+300);
         EditorApplication.EnterPlaymode();
     }
     public static void Saved(){
@@ -83,6 +94,7 @@ public static class ABChecks
                 if(!home||home.Board==null)return;
                 Require(home.shelters.Take(5).All(s=>s)&&home.shelters.Skip(5).All(s=>!s),"Cold home tiers");
                 Require(!CdnArt.Has("battle_units")&&!CdnArt.Has("world_loot"),"Early battle");
+                Require(!CdnArt.Has("hero_cards") && !MountedBosses().Any(),"Unneeded startup assets");
                 CdnArt.Prefetch("lineup","window");
                 CdnArt.Prefetch("lineup","window");
                 Expedition.Open(home,1);
@@ -94,7 +106,7 @@ public static class ABChecks
                 trip=Object.FindObjectOfType<Expedition>();
                 if(!trip)return;
                 Require(trip.Selection.Count>0 && !trip.Exploring,"No party");
-                Require(!CdnArt.Has("arena_2"),"Wrong arena");
+                Require(!MountedBosses().Any(),"Boss leaked from previous battle");
                 home.Loot.supplies[Supplies.Food]=home.Loot.supplies[Supplies.Water]=20;
                 Next("lineup ready "+trip.ArenaElement);
                 trip.Deploy(trip.IsArena);
@@ -107,7 +119,19 @@ public static class ABChecks
                     "Supply choice changed while waiting for assets");
                 if(!trip.IsArena)Require(home.Loot.supplies[Supplies.Food]==20 &&
                     home.Loot.supplies[Supplies.Water]==20,"Unexpected meal charge");
-                Require(step==2?CdnArt.Has("world_loot"):CdnArt.Has("arena_0")&&!CdnArt.Has("world_loot"),"Map isolation");
+                Require(trip.IsArena?CdnArt.Has("arena_"+arena)&&!CdnArt.Has("world_loot"):CdnArt.Has("world_loot"),"Map isolation");
+                var boss=(UnitData)typeof(Expedition).GetField("StageBoss",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(trip);
+                if(trip.IsArena)Require(boss.model==BossRoster.Models.ElementAt(arena),"Arena mismatch");
+                else if(trip.Level<=3)Require(boss==null,"Boss at low level");
+                else {
+                    int seed=(int)typeof(Expedition).GetField("stageSeed",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(trip);
+                    var rolled=(UnitData)typeof(BossRoster).GetMethod("Roll",BindingFlags.NonPublic|BindingFlags.Static)
+                        .Invoke(null,new object[]{BattleData.Load(),trip.Level,new System.Random(seed^0x39b71)});
+                    Require(rolled?.model==boss?.model,"Boss roll changed");
+                }
+                Require(MountedBosses().SequenceEqual(boss==null?Array.Empty<string>():new[]{boss.model}),"Wrong boss set");
+                if(boss!=null)VerifySpawn(boss);
+                Debug.Log("AB ROUTE "+trip.Level+" arena="+trip.ArenaElement+" boss="+(boss?.model??"none"));
                 typeof(Expedition).GetMethod("Leave",BindingFlags.NonPublic|BindingFlags.Instance)
                     .Invoke(trip,new object[]{false,null});
                 Next("deployed and returned");
@@ -117,10 +141,13 @@ public static class ABChecks
             if(step==3 || step==6){
                 Require(!CdnArt.Has("battle_units")&&!CdnArt.Has("arena_0")&&!CdnArt.Has("formation_lineup")&&!CdnArt.Has("world_loot"),"Release");
                 Require(home.gameObject.activeInHierarchy && CdnArt.Has("home_scene"),"Home lost");
-                if(step==3){
+                Require(!MountedBosses().Any(),"Boss still mounted");
+                if(step==6)arena++;
+                if(arena<=7){
+                    step=3;
                     typeof(Expedition).GetMethod("Open",BindingFlags.Static|BindingFlags.NonPublic)
-                        .Invoke(null,new object[]{home,1,0});
-                    Next("re-enter via arena");
+                        .Invoke(null,new object[]{home,arena==7?4:1,arena==7?-1:arena});
+                    Next("next route "+arena);
                     return;
                 }
                 home.Board.Levels[0]=5;
@@ -131,6 +158,20 @@ public static class ABChecks
             }
             if(step==7){
                 Require(home.shelters.Take(15).All(s=>s),"Unlock tiers");
+                CdnArt.Delay(()=>{},"models",CdnArt.BossKey(BossRoster.Models.Last()));
+                Next("neutral boss in isolation");
+                return;
+            }
+            if(step==8){
+                Require(MountedBosses().Single()==BossRoster.Models.Last(),"Neutral isolation");
+                VerifySpawn((UnitData)typeof(BossRoster).GetMethod("Create",BindingFlags.Static|BindingFlags.NonPublic)
+                    .Invoke(null,new object[]{BattleData.Load(),7}));
+                CdnArt.ReleaseWorld();
+                Next("neutral released");
+                return;
+            }
+            if(step==9){
+                Require(!MountedBosses().Any(),"Neutral retained");
                 var c=JsonUtility.FromJson<BundleBuild.Catalog>(File.ReadAllText("CdnStaging/ps-art.json"));
                 CdnArt.Delay(()=>{},c.files.Select(i=>i.phase).Distinct().ToArray());
                 Next("check every bundle");

@@ -45,6 +45,13 @@ public static partial class CdnArt
         }
     }
 
+    public static string BossKey(string model)=>"boss_"+model.ToLowerInvariant();
+    public static GameObject BossPrefab(string model)
+    {
+        var key=BossKey(model);
+        if(!Has(key))throw new InvalidOperationException("Boss not ready: "+key);
+        return (GameObject)Warm[Items[key].paths[0]];
+    }
     static IEnumerator Mount(Item item,byte[] data)
     {
         var request=AssetBundle.LoadFromMemoryAsync(data);
@@ -54,6 +61,13 @@ public static partial class CdnArt
         Mounted.Add(item.key,bundle);
         foreach(var path in item.paths)
         {
+            if(item.key.StartsWith("boss_")){
+                var prefab=bundle.LoadAssetAsync<GameObject>(path);
+                yield return prefab;
+                if(!prefab.asset || BossKey(prefab.asset.name)!=item.key)throw new InvalidOperationException(path);
+                Warm[path]=prefab.asset;
+                continue;
+            }
             if(!path.Contains("/Packed/"))continue;
             bool image=path.EndsWith(".bytes");
             if(!image && !path.EndsWith(".asset") && !path.EndsWith(".ogg") && !path.EndsWith(".ttf"))continue;
@@ -62,7 +76,7 @@ public static partial class CdnArt
             if(!op.asset)throw new InvalidOperationException("Missing "+path);
             Warm[path]=op.asset;
             // Decode only immediate visual dependencies, one image per frame.
-            if(image && (item.phase=="home" || item.phase=="lineup" || item.phase=="window" ||
+            if(image && (item.phase=="home" || item.phase=="heroes" || item.phase=="lineup" || item.phase=="window" ||
                 item.phase=="town" || item.phase.StartsWith("arena") || item.key=="formation_stage"))
             {
                 string key=Key(path);
@@ -153,7 +167,7 @@ public static partial class CdnArt
         foreach(var i in catalog.files)
         {
             if(i.phase!="models" && i.phase!="stage" && i.phase!="lineup" && i.phase!="battle" &&
-               i.phase!="world" && i.phase!="battleMusic" && !i.phase.StartsWith("arena"))continue;
+               i.phase!="world" && i.phase!="battleMusic" && !i.phase.StartsWith("arena") && !i.phase.StartsWith("boss_"))continue;
             Background.Remove(i.key);
             if(Mounted.ContainsKey(i.key)||i.key==active)Retiring.Add(i.key);
         }

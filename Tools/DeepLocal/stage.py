@@ -1,5 +1,5 @@
 """Prepare a disposable local build only. Never call release or upload workflows."""
-import concurrent.futures, hashlib, io, json, re, shutil, subprocess, sys, tarfile
+import concurrent.futures, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile
 from pathlib import Path
 from PIL import Image
 
@@ -15,7 +15,7 @@ project = work / 'Game'
 assets = project / 'Assets'
 art = project / release.ART
 lib = work / 'libwebp-1.6.0'
-sdk = root / 'Builds/WXBuild/SDK'
+sdk = Path(os.environ.get('PS_WX_SDK') or root / 'Builds/WXBuild/SDK')
 ems = Path(sys.argv[1]).parent / 'Data/PlaybackEngines/WeixinMiniGameSupport/BuildTools/Emscripten'
 archive = root/'Builds/DeepLocal/libwebp-1.6.0.tar.gz'
 work.mkdir(exist_ok=True)

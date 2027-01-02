@@ -75,7 +75,14 @@ add('hero_equipment','battle',model/'Equipment/Heroes.wardrobe')
 for p in sorted(model.rglob('*')):
     if p.suffix in ('.anim','.controller','.fbx'): add('hero_animation','battle',p)
 for p in sorted((assets/'Monsters').glob('*.prefab')): add('monsters','battle',p)
+# Only roster prefabs, never the comparison meshes or preview assets.
+roster=(scripts/'World/BossRoster.cs').read_text(encoding='utf8')
+for model_name in re.findall(r'^\s*\("([a-zA-Z0-9]+)","',roster,re.M):
+    prefab,=(assets/'Monsters').rglob(model_name+'.prefab')
+    key='boss_'+model_name.lower()
+    add(key,key,prefab)
 for phase,keys in {
+    'heroes':['hero_cards'],
     'tier2':['building_shelterindustry'],'tier3':['building_shelterorbit'],
     'legacy':['building_shelters'],'radio':['music_home'],'lineup':['formation_lineup'],
     'stage':['formation_stage'],'battleMusic':['music_battle'],
@@ -83,8 +90,11 @@ for phase,keys in {
     'rewards':['rewards']
 }.items():
     for key in keys: groups[key]['phase']=phase
-number=int(sys.argv[1]) if len(sys.argv)>1 else 15
-(game/'plan.json').write_text(json.dumps(dict(label=f'v1.0.0 (Build {number:03d})',files=list(groups.values())),indent=2))
+number=int(sys.argv[1]) if len(sys.argv)>1 else 17
+settings=(game/'ProjectSettings/ProjectSettings.asset').read_text(encoding='utf-8-sig')
+version=re.search(r'^\s*bundleVersion:\s*(\d+\.\d+\.\d+)\s*$',settings,re.M)
+if not version: raise ValueError('Expected a three-part Player version')
+(game/'plan.json').write_text(json.dumps(dict(label=f'v{version[1]} (Build {number:03d})',files=list(groups.values())),indent=2))
 with (assets/'csc.rsp').open('a') as f:f.write('\n-define:PS_BUNDLES\n')
 for template,dest in [(here/'BundleBuild.cs.txt','Editor/BundleBuild.cs'),(here/'BundleGate.cs.txt','Scripts/BundleGate.cs'),(tools/'CdnArt.cs.txt','Scripts/CdnArt.cs')]:
     shutil.copyfile(template,assets/dest)
@@ -153,7 +163,7 @@ patch(scripts/'Home/HomeScene.cs',
             yield return new WaitForSecondsRealtime(2f);
             if(Board!=null && gameObject.activeInHierarchy &&
                 Application.internetReachability==NetworkReachability.ReachableViaLocalAreaNetwork)
-                CdnArt.Prefetch("lineup","window");
+                CdnArt.Prefetch("lineup","window","heroes");
         }'''),
     ('var shader=Resources.Load<Shader>("Home/ShelterEnergy");','''BindEnergy();
             InitializeBoard(start);
@@ -190,7 +200,26 @@ patch(scripts/'Home/HarvestView.cs',
             if(bag.shelters.Count>0)phases.Add("card");
             if(CdnArt.Delay(()=>Show(home,bag,fallen,defeated,arenaResult),phases.ToArray()))return;
             var bg=GraphicAt<Image>(home.hud.transform,"Harvest"'''))
+patch(scripts/'World/BattleAssets.cs',
+    ('Instantiate(Array.Find(monsters,m=>m.name==u.model),point,rotation,parent)',
+     'Instantiate(BossRoster.IsBoss(u)?CdnArt.BossPrefab(u.model):Array.Find(monsters,m=>m.name==u.model),point,rotation,parent)'))
+patch(scripts/'World/WorldPopulation.cs',
+    ('var bossRng=new System.Random(seed^0x39b71);','var bossRng=trip.BossRandom;'),
+    ('var boss=trip.IsArena?null:BossRoster.Roll(data,trip.Level,bossRng);','var boss=trip.StageBoss;'),
+    ('BossRoster.Create(data,trip.ArenaElement)','trip.StageBoss'))
 patch(scripts/'World/Expedition.cs',
+    ('int seed=System.Guid.NewGuid().GetHashCode()&int.MaxValue;', 'int seed=stageSeed;'),
+    ('void Setup()','''int stageSeed;
+        internal System.Random BossRandom;
+        internal UnitData StageBoss;
+        string[] stagePhases;
+        void Setup()'''),
+    ('data=BattleData.Load();','''data=BattleData.Load();
+            stageSeed=System.Guid.NewGuid().GetHashCode()&int.MaxValue;
+            BossRandom=new System.Random(stageSeed^0x39b71);
+            StageBoss=IsArena?BossRoster.Create(data,ArenaElement):BossRoster.Roll(data,Level,BossRandom);
+            stagePhases=StageBoss==null?new[]{"models","battle",MapPhase}:
+                new[]{"models","battle",MapPhase,CdnArt.BossKey(StageBoss.model)};'''),
     ('trip.PlayBattleMusic();','''trip.StartCoroutine(trip.Preload());
         }
         string MapPhase=>IsArena?"arena"+ArenaElement:"world";
@@ -200,7 +229,7 @@ patch(scripts/'World/Expedition.cs',
             var radio=home.GetComponent<RadioBuddy>();
             bool play=!radio || radio.Listening;
             if(play)CdnArt.Prefetch("battleMusic");
-            CdnArt.Prefetch("models","battle",MapPhase);
+            CdnArt.Prefetch(stagePhases);
             if(!play)yield break;
             while(!CdnArt.Has("music_battle") && !CdnArt.Idle)yield return null;
             if(CdnArt.Has("music_battle"))PlayBattleMusic();'''),
@@ -210,19 +239,19 @@ patch(scripts/'World/Expedition.cs',
             if(CdnArt.Delay(ToggleStage,"models","stage"))return;
             assets=Resources.Load<BattleAssets>("BattleAssets");
             if(!preview)'''),
-    ('PlayerPrefs.SetString(FormationKey,', '''if(CdnArt.Delay(()=>Deploy(supplied),"models","battle",MapPhase))return;
+    ('PlayerPrefs.SetString(FormationKey,', '''if(CdnArt.Delay(()=>Deploy(supplied),stagePhases))return;
             assets=Resources.Load<BattleAssets>("BattleAssets");
             pavement.mainTexture=ReleaseArt.Load("World/MeadowGrass");
             CdnArt.Prefetch("rewards");
             PlayerPrefs.SetString(FormationKey,'''),
     ('if(unloading!=null)unloading.completed+=_=>Resources.UnloadUnusedAssets();','CdnArt.ReleaseWorld();'))
 for script,signature,call in [
-    ('Home/TownUI','void OpenTown()', 'OpenTown,"town"'),
-    ('Home/GalleryUI','void Open()', 'Open,"window","gallery"'),
-    ('Home/ShopUI','void OpenShop()', 'OpenShop,"window"'),
-    ('Home/BackpackUI','void OpenBag(int section)', '()=>OpenBag(section),"window"'),
+    ('Home/TownUI','void OpenTown()', 'OpenTown,"town","heroes"'),
+    ('Home/GalleryUI','void Open()', 'Open,"window","gallery","heroes"'),
+    ('Home/ShopUI','void OpenShop()', 'OpenShop,"window","heroes"'),
+    ('Home/BackpackUI','void OpenBag(int section)', '()=>OpenBag(section),"window","heroes"'),
     ('Home/ShelterCardView','public static void Show(HomeScene home,int level)', '()=>Show(home,level),"card",CdnArt.Tier(level)'),
-    ('World/Expedition','static void Open(HomeScene source, int level,int element)', '()=>Open(source,level,element),"lineup","window",CdnArt.Tier(level)')]:
+    ('World/Expedition','static void Open(HomeScene source, int level,int element)', '()=>Open(source,level,element),"lineup","window","heroes",CdnArt.Tier(level)')]:
     anchor=signature+'\n        {'
     patch(scripts/(script+'.cs'),(anchor,anchor+'\n            if(CdnArt.Delay('+call+'))return;'))
 (assets/'link.xml').write_text('''<linker>

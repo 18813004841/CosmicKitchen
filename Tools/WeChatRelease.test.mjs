@@ -7,7 +7,20 @@ import os from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {spawnSync} from 'node:child_process'
 import {app,cdn} from './WeChatTarget.mjs'
-import {archive,inspect,scan,deploy,savePreview} from './WeChatRelease.mjs'
+import {archive,inspect,scan,deploy,planObjects,syncObjects,savePreview} from './WeChatRelease.mjs'
+
+test('AB plan and sync share the same missing files and reject size conflicts',async()=>{
+    const items=['hero','boss','base'].map((key,i)=>({key,bytes:i+1}))
+    const m={...items[2],art:items.slice(0,2)}
+    const rows=items.map(({key,bytes})=>({key,size:bytes}))
+    assert.equal(planObjects(m,[]).bytes,6)
+    assert.equal(planObjects(m,rows).bytes,0)
+    assert.throws(()=>planObjects(m,[{key:'hero',size:4}]),/长度不符/)
+    const partial=[rows[0],rows[2]]
+    assert.equal(planObjects(m,partial).bytes,2)
+    const result=await syncObjects(m,partial,{},batch=>assert.deepEqual(batch,[items[1]]),()=>rows,async()=>{})
+    assert.equal(result.uploaded,2)
+})
 
 test('DevTools JPEG in a .png file replaces stale preview, invalid output is rejected',t=>{
     const {dir}=fixture(t)
@@ -137,6 +150,8 @@ test('Windows CLI contract: preview, upload receipt, rollback, tamper and cleanu
     fs.renameSync(path.join(dir,src),path.join(dir,'Builds',exportName))
     write('Builds/WeChatLatest.txt',exportName+'\r\n')
     invoke({action:'import'})
+    invoke({action:'plan'})
+    assert.deepEqual(read(base+'/objects.json'),[])
     invoke({mode:'cloud'})
     assert.equal(fs.existsSync(path.join(dir,base,'.wx-'+m.id)),false)
     write(base+'/no-access','')
@@ -183,6 +198,58 @@ test('incremental archive verifies each file and rejects an unlisted or altered 
     assert.deepEqual(inspect(root).art,m.art)
     write(base+'/'+m.id+'/'+m.art[0].key,'bad')
     assert.throws(()=>inspect(root),/图片校验失败/)
+})
+
+test('AB build numbering respects the baseline, existing history, and incomplete workspaces',async t=>{
+    const {dir,write}=fixture(t)
+    const {nextNumber}=await import('./WeChatRelease.mjs')
+    const root=path.join(dir,'Builds')
+    write('Builds/Baselines/1.0.0_017/manifest.json',{})
+    assert.equal(nextNumber(root,'12'),18)
+    write('Builds/AsyncTrial-018/import.log','failed')
+    assert.equal(nextNumber(root,'12'),19)
+    write('Builds/Releases/1.2.3_023/manifest.json',{})
+    assert.equal(nextNumber(root,'12'),24)
+    assert.equal(nextNumber(root,'29'),30)
+    assert.throws(()=>nextNumber(root,'broken'))
+})
+
+test('AB release archive keeps local reports outside the game and checks dependencies',async t=>{
+    const {dir,base,src,write}=fixture(t)
+    const {createHash}=await import('node:crypto')
+    const sha=s=>createHash('sha256').update(s).digest('hex')
+    const label='v2.1.0 (Build 018)', id='2.1.0_018'
+    const kit=JSON.parse(fs.readFileSync(path.join(dir,src,'minigame/wx-game-kit/config.json')))
+    kit.loadingPage.textConfig.initText=label
+    write(src+'minigame/wx-game-kit/config.json',kit)
+    write(src+'version.txt',label)
+    const items=['home_scene','boss_test'].map((key,i)=>({
+        key,slot:sha(key).slice(0,32),phase:i?'boss_test':'home',paths:[key],deps:[],hash:sha(key),bytes:key.length
+    }))
+    const catalog={cdn,label,files:items}
+    for(const item of items)write(src+'art/'+item.hash+'.bin',item.key)
+    write(src+'minigame/ps-art.json',catalog)
+    const total=items.reduce((s,i)=>s+i.bytes,0)
+    const game=path.join(dir,src,'minigame')
+    const code=fs.readdirSync(game,{recursive:true}).filter(n=>!n.includes('private')).reduce((s,n)=>{
+        const f=fs.statSync(path.join(game,n))
+        return s+(f.isFile()?f.size:0)
+    },0)
+    write('reports/summary.json',{id,sizes:{'全部 AB':total,'全量含代码':total+code+4},
+        coldStart:{'新玩家首次到仓库（含代码和基础数据）':code+4+items[0].bytes}})
+    write('reports/delta.json',{from:'1.0.0_017',to:id,full:total+4,cdn:9,unchanged:1,routes:[{cdn:0}]})
+    for(const name of ['包体报告.md','sizes.csv','delta.csv','更新对比.md'])write('reports/'+name,'test')
+    const publish=()=>archive(path.join(dir,base),path.join(dir,src),'AB','测试',null,path.join(dir,'reports'))
+    const m=publish()
+    assert.equal(m.bundleCount,2)
+    assert.equal(m.deltaBytes,9)
+    assert.equal(m.codeBytes,code)
+    assert.equal(m.baseline,'1.0.0_017')
+    assert(fs.existsSync(path.join(dir,base,id,'更新对比.md')))
+    assert(!fs.existsSync(path.join(dir,base,id,'minigame','更新对比.md')))
+    items[0].deps=['missing']
+    write(base+'/'+id+'/minigame/ps-art.json',catalog)
+    assert.throws(()=>inspect(path.join(dir,base,id)),/AB 依赖/)
 })
 
 test('public verification reuses exact receipts and uploads only missing objects',async()=>{
